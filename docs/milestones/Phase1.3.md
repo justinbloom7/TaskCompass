@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through D accepted. Stage E source and procedure approved. Linux offline tiers passed. Native Windows and interactive evidence are pending.**
+**Current status — Stages A through D accepted. Stage E Linux and native Windows offline gates and both interactive checklists passed. Formal Stage E acceptance is pending.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -2640,3 +2640,43 @@ Only this milestone changed. `git status --short --branch`,
 `git rev-parse HEAD`, `sha256sum` of the Linux fixture and
 `git diff --check` were checked. No native build, interactive test,
 database operation or Stage F work was performed in this handoff.
+
+### 2026-12-02 — Stage E owner validation results
+
+The owner ran the following commands on native Windows 10 build 19045 in
+MSYS2 UCRT64 with GNU C++ 16.2.0 and Qt Widgets 6.12.0.
+
+```bash
+bash scripts/phase13/07-build.sh
+bash scripts/phase13/08-test.sh
+```
+
+- Both runs reported a clean checkout at
+  `21f2b59fe4e27aa147c31d1731b3500eef8561b1` on `jb_20261122_ms1p3`
+  and source SHA-256 `11402bfdb31727bc51f2383c14ec04ce2e72900ba5910069f28b75bdb1acb24c`.
+- Stage 07 completed all 102 Ninja steps. CMake reported the existing
+  unused-variable warnings for `TASKCOMPASS_ENABLE_DB_TESTS` and
+  `TASKCOMPASS_ENABLE_PHASE12_DB_TESTS`. Stage 08 validated the offline
+  inventory and the default acceptance tier passed 12/12 in 7.65 seconds,
+  with 22 tests deferred to the full regression gates in Stages F and G.
+  The server was not queried.
+- Evidence root on Windows:
+  `C:/Users/justin/repo/TaskCompass/build-ucrt64-stage-e/run.0RUu3sUt/evidence`.
+  Build notes are in `BuildNotes.md`, acceptance evidence is in
+  `acceptance.wuZtp3uY/`, and the environment snapshots are
+  `environment-2026-12-02T044142.859034_0000-7b7bbb14.json` (build) and
+  `environment-2026-12-02T044311.746252_0000-cf74d667.json` (test).
+- The owner reported PASS for each [interactive checkpoint](#manual-stage-e-checklist-linux-and-windows)
+  E-01 through E-08 on Linux (8/8) and Windows (8/8). The manual report
+  did not include separate revision, elapsed time or artifact paths.
+
+The previously recorded Linux focused (4/4) and acceptance (12/12) results
+complete the automated gates together with the Windows result above.
+This update changes only the milestone record. Documentation references
+and the diff were checked. Application tests were not repeated for this
+evidence update. Live MariaDB compatibility remains unverified.
+
+**Approval Requested**
+
+Formally accept Stage E based on the completed offline and interactive
+gates. Stage F and database execution remain subject to separate approval.
