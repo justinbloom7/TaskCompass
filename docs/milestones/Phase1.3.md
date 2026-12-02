@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted. Stage F Linux offline regression passed. Native Windows regression and review of the isolated database plan are pending.**
+**Current status — Stages A through E accepted. Stage F Linux and native Windows offline regression passed. Review of the isolated database plan and approval for live validation are pending.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -2776,7 +2776,7 @@ The validator checks the entire inventory before executing the selected tier
 and rejects the database suites. For defect iteration, use
 `bash scripts/phase13/10-test.sh --focused` or `--acceptance`. The default
 and explicit `--full` run the complete suite. A documentation-only change
-does not warrant another full run. Native Windows execution is pending.
+does not warrant another full run. See the [owner-reported native result](#native-windows-stage-f-result).
 
 Both launchers passed `bash -n` and refused execution on Linux even with
 `MSYSTEM=UCRT64` inherited. A copied offline Windows simulation exercised
@@ -2787,6 +2787,36 @@ a stale build revision and reuse of a previous build after a build failure.
 The simulated tools were `uname`, `git`, `cygpath`, CMake, Ninja, CTest and
 the environment reporter. Only the mocked CTest executed simulated cases.
 Evidence is `/tmp/taskcompass-stage-f/evidence/windows-launcher-mock.log`.
+
+#### Native Windows Stage F result
+
+On 2026-12-02 the owner reported that `bash scripts/phase13/09-build.sh`
+completed all 102 Ninja steps and `bash scripts/phase13/10-test.sh` passed
+34/34 offline tests in 1682.21 seconds, with zero failures or deferrals.
+Both commands reported a clean checkout at
+`d8725e529293823f7a23e584e05fdae237bd0290` on `jb_20261122_ms1p3`.
+The reported source SHA-256 was
+`b7f73461a872dd1852a66f27ad2b413f35c9a7b8aa7b7db1ea9e80f09322fa1f`.
+The build used native Windows 10 build 19045, MSYS2 UCRT64, GNU C++ 16.2.0
+and Qt Widgets 6.12.0. The scripts reported that MariaDB was not queried.
+
+The reported evidence root is
+`C:/Users/justin/repo/TaskCompass/build-ucrt64-stage-f/run.6keG8gWe/evidence`.
+It contains `BuildNotes.md` and the environment snapshots
+`environment-2026-12-02T220111.698331_0000-cbc18943.json` for the build and
+`environment-2026-12-02T220835.349372_0000-dc942e53.json` for the test. The
+reported full-tier evidence directory is `full.smPnQ3qS/`.
+
+The slowest suites were Phase12DevelopmentUpgradeScripts (469.30 s),
+Phase12Schema2BackupScripts (395.38 s), and Phase12GuiAcceptanceScripts
+(194.85 s). Together they accounted for about 63% of the Windows run,
+supporting continued use of the reduced tiers during development.
+
+The Windows result and the previously recorded Linux 32/32 result complete
+the Stage F offline regression gates. Only the milestone record changed for
+this evidence update. References and the diff were checked without rerunning
+application tests. The live schema-3 validation plan still requires review
+and separate approval.
 
 ### Proposed isolated MariaDB 003 validation
 
