@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A, B and C accepted. Stage D Linux and Windows offline validation passed. Both platforms passed all eight interactive GUI checkpoints. Windows confirmation of the subsequent UI refinements and owner acceptance are pending.**
+**Current status — Stages A, B and C accepted. Stage D Linux and Windows offline validation passed. Both platforms passed all eight interactive GUI checkpoints. The owner confirmed the Windows UI refinements. Formal Stage D acceptance is pending.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -2116,11 +2116,22 @@ cmake -S . -B /tmp/taskcompass-stage-d -DBUILD_TESTING=ON
 cmake --build /tmp/taskcompass-stage-d --target OrganizationDesktopTests -j 2
 ```
 
-On Windows, use the exact build from the automated pass. From the repository
-root in UCRT64, launch:
+On Windows, the original automated run `run.4LfTmlR6` preserves the
+baseline evidence at `73347c3`. For the current interactive spot-check,
+use a clean UCRT64 checkout containing `ae5cf60` or a descendant and build a
+fresh run. The following block launches only the run just built from that
+checkout:
 
 ```bash
-./build-ucrt64-stage-d/run.4LfTmlR6/OrganizationDesktopTests.exe --manual-task-order
+(
+   set -euo pipefail
+   git merge-base --is-ancestor ae5cf60 HEAD
+   bash scripts/phase13/05-build.sh
+   runName=$(cat build-ucrt64-stage-d/latest)
+   runPath="build-ucrt64-stage-d/$runName"
+   test "$(cat "$runPath/source-revision")" = "$(git rev-parse HEAD)"
+   "./$runPath/OrganizationDesktopTests.exe" --manual-task-order
+)
 ```
 
 Confirm the window is titled **TaskCompass — Stage D offline fixture**.
@@ -2276,8 +2287,8 @@ The earlier full suites and original interactive results remain recorded
 above. Full CTest and native Windows were not rerun for this UI refinement.
 
 **Windows spot-check before acceptance.** From a clean checkout containing
-the refinements, run `bash scripts/phase13/05-build.sh` and launch the
-memory-only fixture from that run as in the interactive checklist. Hover
+the refinements, use the revision-checked Windows launch block in the
+[interactive checklist](#stage-d-interactive-checkpoints-linux-and-windows). Hover
 during D-02 and confirm there is one preview below the table and a visible
 insertion line. Toggle **View → Show Context Pane** off, verify an ordinary
 between-row move or the keyboard dialog still works, and toggle it back
@@ -2288,3 +2299,36 @@ a window within the same memory-backed test session.
 Stage D awaits owner acceptance of these refinements. No database
 operation, Git publication or Stage E work was performed. Stage E and
 database execution require separate authorization.
+
+#### Windows launch-path clarification
+
+The owner reported a repeated preview and no View → Show Context Pane
+option on Windows, while the Linux option was present. This matches the
+original Windows fixture behavior. The previous checklist still launched
+`run.4LfTmlR6` directly. That preserved run was built at `73347c3`, before
+`ae5cf60` added the menu item and stopped mirroring the preview in the
+status bar. The actual revision of the executable last launched on
+Windows was not supplied. The current instructions rebuild and compare
+the selected run's source revision to HEAD before launching. The original
+run and its evidence remain untouched.
+
+Agent checks used `git log -5 --oneline`, source inspection and
+`git diff --check`. This change affects documentation only. No build,
+native test or database operation was run.
+
+#### 2026-12-01 Windows Stage D refinement confirmation
+
+The owner confirmed that launching the fresh Windows build resolved the
+duplicate drag preview and missing **View → Show Context Pane** option.
+This closes the Windows follow-up to the earlier 8/8 interactive pass.
+The confirmation did not include a new run ID, revision or CTest transcript.
+The previously recorded automated evidence and original Windows run
+remain unchanged.
+
+**Approval Requested — Stage D acceptance.** Linux and Windows offline
+automation and interactive checks have passed, and the owner confirmed
+the two Windows refinements. Please formally accept Stage D. Stage E and
+database execution require separate explicit approval.
+
+Only this milestone was updated. `git diff --check` passed. No build,
+test or database operation was needed to record the confirmation.
