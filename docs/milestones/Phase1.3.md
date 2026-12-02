@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted. Stage F Linux and native Windows offline regression passed. Review of the isolated database plan and approval for live validation are pending.**
+**Current status — Stages A through E accepted. The Stage F offline gate is formally accepted. The Linux isolated fixture is prepared in source and awaits F-DB-01 execution approval.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -3086,7 +3086,7 @@ down migration or automatic replay. Compare same-platform dumps via stable
 logical projections where formatting differs, retaining original bytes and
 checksums as evidence.
 
-### Approval Requested — Stage F offline review and isolated plan
+### Historical approval request — Stage F offline review and isolated plan
 
 The Linux and native Windows offline gates have passed. The next decision
 is whether to proceed with **F-DB-01 on one isolated fixture**. Linux
@@ -3116,3 +3116,162 @@ F-DB-02 bootstrap, migration 003 apply, runtime write and fault probes,
 restore, and Stage G each remain separate approval decisions. A response
 with fixture details is enough to prepare the execution request. Live
 work starts only after explicit approval of that request.
+
+### 2026-12-02 — Formal Stage F offline acceptance and Linux preparation authorization
+
+The owner formally accepted the Stage F offline integration review and the
+Linux 32/32 and native Windows 34/34 full regression results. The owner approved
+the isolated validation architecture in principle and authorized preparation
+of F-DB-01 through F-DB-05, starting on Linux. Formal Stage F acceptance and
+execution of any live checkpoint remain pending. The focused, acceptance and
+full offline tiers remain approved. No full suite was repeated for this work.
+
+### Linux fixture selection and read-only discovery
+
+The Linux checkout is on CentOS Stream 9. The operator account is `justin`
+(UID 1000). The host has `/usr/sbin/mariadbd` (10.5.29), the packaged
+`/usr/bin/mariadb-install-db`, `/usr/bin/mariadb`, `/usr/bin/mariadb-dump`,
+and `/usr/sbin/ss`. The initializer's help confirms fresh data-directory
+bootstrap and socket authentication options. Reviewed these using `id`,
+`cat /etc/os-release`, `command -v`, `mariadbd --no-defaults --version`,
+and `mariadb-install-db --no-defaults --help`.
+
+The read-only command
+`ss -H -ltn '( sport = :3313 or sport = :3314 or sport = :3306 )'`
+showed only `*:3306`. Sandboxed netlink access failed and the authorized
+read-only retry succeeded. Recheck at execution because a later process could
+occupy either candidate port. `/etc/my.cnf`, `/etc/my.cnf.d`, the
+`/var/lib/mysql/mysql.sock` socket and `/run/mariadb/mariadb.pid` exist.
+The sandbox could not query the service manager or read the default PID file.
+Their contents and process identity are unnecessary for fixture selection.
+No default instance command or SQL client connection was used.
+
+Proposed first run uses
+`/home/justin/repo/TaskCompass/build-phase13-db/run-linux-01` on this host.
+The fixture base was absent at inspection. The script creates private
+`3313/data`, `3313/tmp`, `3313/server.cnf`, `3313/server.sock`,
+`3313/server.pid`, `3313/server.log` and `3313/launcher.log` paths. The
+PID is assigned by the kernel at launch and verified against `/proc` and
+the listener owner. The restore checkpoint uses separate `3314/` equivalents.
+Evidence goes under the same run root in numbered `*-evidence/` directories.
+The initializer runs as the operator with `--no-defaults --basedir=/usr`,
+a dedicated `--datadir` and `--tmpdir`, socket authentication for the
+operator, `--skip-test-db` and `--skip-name-resolve`. The server starts as a
+user-owned standalone process with `--defaults-file=<instance>/server.cnf`.
+That file binds 127.0.0.1 only, sets the private paths and strict SQL modes,
+and disables local infile. No system service or existing instance is part
+of the procedure.
+
+### Numbered operator procedure and approval gates
+
+The numbered scripts print their purpose without an execution option.
+Run from the repository root. The reviewed checkout must be clean, with
+the explicit revision pinned throughout the fixture lifetime. The following
+preparation is offline and writes only the new build directory. The
+`<reviewed-revision>` placeholder is the committed revision of this
+procedure after review.
+
+```bash
+revision='<reviewed-revision>'
+fixture='/home/justin/repo/TaskCompass/build-phase13-db/run-linux-01'
+build='/home/justin/repo/TaskCompass/build-phase13-db-tools-linux-01'
+bash scripts/phase13/11-provisioning.sh --prepare-build --revision "$revision" --build-dir "$build"
+```
+
+The build command records revision, binary SHA-256 values and an offline
+environment report. Each live stage below requires approval of its specific
+operation, and the option `--execute` selects the already approved operation.
+The selectors take arguments and do not ask the operator to retype an
+approval phrase. Credential prompts require a terminal and use secret input.
+
+| Gate | Proposed invocation and verification |
+| --- | --- |
+| **F-DB-01 — Provision primary only** | `bash scripts/phase13/11-provisioning.sh --execute --revision "$revision" --fixture "$fixture"`. Rechecks both ports, creates the new instance, confirms PID/config/port/socket/data directory/version/modes, then provisions the empty synthetic schema and two narrowly scoped TCP logins. Confirms authenticated identities, empty catalog and expected schema grants. |
+| **F-DB-02 — Bootstrap and seed** | `bash scripts/phase13/12-bootstrap.sh --execute --revision "$revision" --fixture "$fixture" --build-dir "$build"`. Verifies an empty fixture, runs 001/002, grants schema-2 runtime DML and seeds two tasks with an audited complete/reopen round trip. Records the dataset, version-2 fingerprint and SHA-256 of the rollback dump. Use `--empty` only for a separately approved empty-schema migration case. |
+| **F-DB-03 — Apply 003** | `bash scripts/phase13/13-migration.sh --execute --revision "$revision" --fixture "$fixture" --build-dir "$build" --baseline-sha256 '<reviewed-sha256>'`. Requires matching baseline evidence, then applies and verifies 003 with the dedicated migrator. For an approved disposable interruption fixture, add `--migration-fault <ordinal>`. Negative ordinals −1 through −8 inject after DDL and before acknowledgment, while positive ordinals 1 through 11 use the existing journal hooks. Expected interruption records catalog and journal summaries and leaves the normal success marker absent. Use a fresh fixture for each interruption. |
+| **F-DB-04 — Runtime and restart** | `bash scripts/phase13/14-native-probes.sh --execute --revision "$revision" --fixture "$fixture" --build-dir "$build"`. Grants the schema-3 runtime DML and tests explicit denial of prohibited SQL, strict native bindings, rollback at repository write boundaries, two-connection stale preview, correction history, midnight undo/redo and matched receipt lookup. A separate approved invocation with `--restart` stops and starts only the verified 3313 process and compares ordered row projections before and after. |
+| **F-DB-05 — Backup and restore** | `bash scripts/phase13/15-restore.sh --execute --revision "$revision" --fixture "$fixture" --build-dir "$build"` captures and hashes schema 3. A separate approved invocation with `--restore --backup-sha256 '<reviewed-sha256>'` creates only the fresh 3314 fixture, restores the exact dump with a dedicated restorer, verifies schema/dataset through a SELECT-only verifier and compares byte-ordered logical row exports. |
+
+At provisioning the migration account receives schema-scoped SELECT, CREATE,
+ALTER, INSERT and UPDATE. This supersedes the earlier candidate INDEX grant.
+All index creation in 001–003 appears inside CREATE TABLE or ALTER TABLE.
+The runtime account receives schema SELECT at provisioning and only the
+table or column DML listed in F-DB-01 at the appropriate later checkpoint.
+Audit and outbox writes are INSERT-only. WorkEntry updates are limited to
+void fields and revision. The 3314 restorer receives only SELECT, CREATE and
+INSERT. These privileges still require native confirmation. SQL for provisioning
+and grants is generated in `scripts/phase13/linux-db-validation.py`.
+Secrets stay out of command arguments and logs. Provisioning SQL errors
+suppress client output that could echo secret-bearing statements.
+
+Checkpoint directories and result files are created exclusively. A lock
+excludes concurrent numbered scripts on the same fixture. The scripts compare
+the listener PID and loopback address, exact configuration, ownership and
+absolute paths before each client invocation, then verify actual SQL identity
+before consequential operations. The standalone probe also verifies its
+configured dedicated account, port, native server data directory, and dataset.
+Keep uncoordinated clients closed during backup, migration and restart.
+If a checkpoint fails, preserve its private fixture, checkpoint log and
+instance logs. Inspect the real process and database state under a separate
+recovery approval before any retry, cleanup, rollback restore or reuse of a port.
+No script removes a failed fixture.
+
+### Native probe coverage and offline checks
+
+`TaskCompassSchema3Probe` is an explicit CMake target under
+`EXCLUDE_FROM_ALL`, with no CTest registration. Its Linux preparation covers
+synthetic schema-2 seeding, QMYSQL rank byte limits, signed priority, valid and
+invalid dates, NULL and UTF-8 note data, two connections interleaved to test
+stale-anchor rejection, application clock crossing midnight, transaction
+failure injection for move/correction/closure, and committed/absent receipt
+lookup. The migration hook exercises controlled interruption points.
+The suite does not yet simulate loss of a real COMMIT acknowledgment or all
+raw composite-key, generated-column and SQL mode permutations listed in the
+proposed plan. Those cases, simultaneous lock contention and native Windows
+adaptation remain pending. Bytewise restart/restore checks and native grant
+compatibility are prepared procedures, with no live result yet.
+
+Preparation started at clean HEAD
+`04faad0c61aa9c0191835becd537755902216e38` and was tested with the listed
+changes in the working tree. Added the five numbered launchers, the shared
+Linux operator driver, `tests/Schema3NativeProbe.cpp`,
+`tests/Phase13LinuxValidationMocks.py` and the opt-in CMake target. This
+milestone is the only documentation change. Earlier migrations, numbered
+scripts and evidence were preserved.
+
+```bash
+cmake -S . -B /tmp/taskcompass-stage-f-db-prep -G Ninja -DBUILD_TESTING=ON
+cmake --build /tmp/taskcompass-stage-f-db-prep --target TaskCompassSchema3Probe TaskCompassMigrate --parallel 3
+python3 tests/Phase13LinuxValidationMocks.py
+python3 -m py_compile scripts/phase13/linux-db-validation.py
+ctest --test-dir /tmp/taskcompass-stage-f-db-prep -N --show-only=json-v1
+cmake --build /tmp/taskcompass-stage-f-db-prep --target StorageSafetyTests --parallel 2
+bash scripts/environment-report.sh --build-dir /tmp/taskcompass-stage-f-db-prep \
+   --output-dir /tmp/taskcompass-stage-f-db-prep/evidence --context stage-f-linux-isolated-preparation
+ctest --test-dir /tmp/taskcompass-stage-f-db-prep \
+   -R '^(DatabaseSchemaTests|MigrationSqlPreview|StorageSafetyTests)$' --output-on-failure
+git diff --check
+```
+
+The explicit build and rebuild passed, the seven mocked guards passed, and
+the listed CTest inventory retained 32 offline entries with neither the new
+probe nor the earlier live suites. All numbered scripts passed `bash -n`
+and purpose-only invocations. The built probe rejected a synthetic configuration
+for the development database on port 3306 before creating a connection.
+Targeted offline CTest passed 3/3 in 0.16 seconds. The environment snapshot
+is `/tmp/taskcompass-stage-f-db-prep/evidence/environment-2026-12-02T231348.277842_0000-6beb3bdf.json`.
+The CTest inventory is `/tmp/taskcompass-stage-f-db-prep/ctest-inventory.json`.
+No database was contacted, no instance initialized or started, and no live
+statement was executed.
+
+### Approval Requested — F-DB-01 Linux provisioning only
+
+Approve the exact Stage 11 execution listed above for this CentOS Stream 9
+host, after the reviewed revision is committed. The requested action creates
+only `run-linux-01/3313` and evidence in the named repository-local fixture,
+starts a user-owned MariaDB 10.5.29 process on `127.0.0.1:3313`, and creates the
+empty `taskcompass_phase13_test` schema and the two named fixture accounts and
+initial grants. An occupied port, existing run directory, identity mismatch,
+unexpected grant or nonempty schema blocks the gate. Preserve any partial
+state for review. F-DB-02 bootstrap, migration 003, runtime writes, restart,
+restore, and Stage G require separate explicit approval.

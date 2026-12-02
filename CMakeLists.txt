@@ -151,6 +151,10 @@ target_link_libraries(TaskStorage PUBLIC TaskCore Qt6::Sql)
 add_executable(TaskCompassMigrate src/infrastructure/storage/MigrateMain.cpp)
 target_link_libraries(TaskCompassMigrate PRIVATE TaskStorage)
 
+# Explicit isolated-fixture operator build. Never registered with CTest.
+add_executable(TaskCompassSchema3Probe EXCLUDE_FROM_ALL tests/Schema3NativeProbe.cpp)
+target_link_libraries(TaskCompassSchema3Probe PRIVATE TaskStorage)
+
 if(BUILD_TESTING)
    add_executable(TaskCoreTests tests/TaskCoreTests.cpp)
    set_target_properties(TaskCoreTests PROPERTIES AUTOMOC OFF)
