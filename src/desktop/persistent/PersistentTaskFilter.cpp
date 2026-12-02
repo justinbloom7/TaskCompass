@@ -3,6 +3,17 @@
 #include <tuple>
 #include <QMimeData>
 
+void PersistentTaskFilter::setClosedOnly(bool enabled) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+   beginFilterChange();
+   closedOnly = enabled;
+   endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+   closedOnly = enabled;
+   invalidateFilter();
+#endif
+}
+
 void PersistentTaskFilter::setIncludeCompleted(bool enabled) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
    beginFilterChange();
@@ -16,7 +27,8 @@ void PersistentTaskFilter::setIncludeCompleted(bool enabled) {
 
 bool PersistentTaskFilter::filterAcceptsRow(int row, const QModelIndex &parent) const {
    const auto *tasks = static_cast<PersistentTaskModel *>(sourceModel());
-   return (includeCompleted || tasks->taskAt(row).status == taskcompass::TaskStatus::ACTIVE)
+   return (!closedOnly || tasks->closedToday(row))
+          && (includeCompleted || tasks->taskAt(row).status == taskcompass::TaskStatus::ACTIVE)
           && (includeArchived || !tasks->effectivelyArchived(row))
           && tasks->matchesScope(row, scope, independentOnly)
           && QSortFilterProxyModel::filterAcceptsRow(row, parent);

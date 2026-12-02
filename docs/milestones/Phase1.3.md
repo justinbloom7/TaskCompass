@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A, B and C accepted. Stage D Linux and Windows offline validation passed. Both platforms passed all eight interactive GUI checkpoints. The owner confirmed the Windows UI refinements. Formal Stage D acceptance is pending.**
+**Current status — Stages A through D accepted. Stage E source and validation procedure are ready for review.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -10,7 +10,8 @@ The owner authorized Stage C source work. See the [Stage C record](#stage-c-task
 See the [Stage C native Windows result](#2026-11-23-native-windows-stage-c-result).
 The owner authorized Stage D source work. See the [Stage D review](#stage-d-grouped-task-reordering).
 See the [Stage D interactive checkpoints](#stage-d-interactive-checkpoints-linux-and-windows).
-Stage E and every database execution require separate explicit authorization.
+The owner authorized Stage E source and offline validation. See the [Stage E record](#stage-e-daily-work-and-disposition).
+Stage F and every database execution require separate explicit authorization.
 
 ## Baseline and authorization
 
@@ -2332,3 +2333,271 @@ database execution require separate explicit approval.
 
 Only this milestone was updated. `git diff --check` passed. No build,
 test or database operation was needed to record the confirmation.
+
+### 2026-12-01 Stage D formal owner acceptance
+
+The owner formally accepted Stage D, superseding its approval request.
+The original full database-free CTest runs passed **31/31 on Linux**
+and **33/33 on native Windows UCRT64**. The native run was at
+`73347c319577a6dc55ff4b2fe0f9aefed898c045`. The owner reported all eight
+interactive checkpoints passed on each platform. The subsequent preview and
+context-pane refinements passed the **3/3 targeted Linux tests**, and the
+owner confirmed the Windows UI spot-check after launching a fresh build.
+The refinement spot-check was not another full regression run.
+The original test revision, console results and evidence locations remain
+in their dated entries above. The owner separately authorized Stage E
+source work and offline validation.
+
+## Stage E daily work and disposition
+
+Stage E began on a clean `jb_20261122_ms1p3` at
+`82bc85b935afdd758822f895c4fc9210592b471a`.
+
+### Scope interpretation
+
+The approved interaction design distinguishes continuing work, today's
+disposition and permanent completion. The Stage E schema has no
+repeatable/consumable task-kind field. A task may collect multiple
+sessions or be worked on again on a later date while active. It leaves the
+default active view only on explicit completion. Done for Today always
+closes the captured date and does not complete the task. Reopen restores
+active lifecycle and preserves a closed day until Resume Today. Recurrence,
+allocation, consumption rules and scheduling remain outside Stage E.
+This resolves the task-type wording using the existing approved behaviors
+without adding a type or inferring completion from a work entry.
+
+### Implementation and persistence
+
+- Schema 3 exposes a separate **Worked Today** checkbox, a **Today** badge,
+  Task → **Done for Today / Resume Today**, **Add Work Session** and
+  **Work History**. The existing completion checkbox and Complete/Reopen
+  command stay distinct. Schema 2 retains its earlier presentation and
+  writes. Completed tasks remain hidden by default. Done-for-today tasks
+  remain in canonical order, with an optional closed-only filter. That
+  filter disables grouped moves while active.
+- Worked Today derives from live quick markers, sessions and closure
+  markers. Check adds one quick marker for the day. Uncheck voids only
+  the quick marker. Other live entries can keep the box checked. The
+  history dialog allows voiding or replacing work with a new session on
+  the original day. Correction rows remain immutable and auditable.
+  Done for Today creates a closure marker when no live progress exists.
+  Resume Today permits new work and preserves history. You can correct
+  historical work on a closed day, including its last marker, without
+  changing the disposition. Completion adds a separate lifecycle event
+  that never counts as work. Reopen preserves that event. Work History
+  shows legacy completion/reopen audit events with their UTC timestamp
+  and no invented local date.
+- The desktop seeds a per-user calendar zone from the device, persists
+  a valid zone, and offers View → Calendar Time Zone. It captures IANA
+  zone, ISO date and UTC issue time. Midnight and resume refresh the
+  display without writing. If the displayed date is stale when a quick
+  daily action is invoked, the row is refreshed without submitting it.
+  If a new session dialog crosses a date or zone boundary, the user can
+  explicitly keep the original date or cancel. A correction remains on
+  its selected entry’s date and zone. Undo/redo uses the original date
+  even on a later day. The application has a UTC fallback for older
+  non-GUI lifecycle callers without an explicit captured day.
+- The task CAS is the aggregate revision guard. A schema-3 receipt
+  includes captured date/zone/time, original and resulting work/disposition
+  patches, the task snapshot and inverse linkage. The MariaDB adapter
+  writes the task and audit row, applies daily inserts and CAS projection
+  updates, then writes the outbox in the same transaction. It inserts
+  the audit before any FK references it and clears old quick-marker
+  uniqueness before reactivation. Duplicate intent returns without a
+  write or history entry. Out-of-date task revisions fail closed before
+  compensation. Undo/redo advances projections and writes correction
+  audit for voided and restored progress. Undo of a first closure leaves
+  an open projection while preserving its history. Immutable work
+  payloads keep their original capture dates. Completion compensation
+  changes the completion event’s void state through lifecycle commands.
+- No DDL changes. The adapter uses the WorkEntry and TaskDayDisposition
+  structures already specified in migration 003. Native QMYSQL DATE and
+  FK behavior, runtime grants, transaction-loss recovery and durable
+  MariaDB restart are unverified. New storage behavior was tested with
+  codec and in-memory command fixtures. The implementation currently
+  loads daily history as part of the schema-3 workspace snapshot, as it
+  does for other workspace records. No performance claim is made for a
+  large live dataset.
+
+### File inventory
+
+- `CMakeLists.txt` adds the DailyWorkTests executable and registration.
+- Application and domain: `src/application/DailyWork.{h,cpp}`,
+  `CommandService.{h,cpp}`, `TaskCommand.h`, `WorkspaceRepository.h`,
+  and `src/domain/Task.{h,cpp}`.
+- Qt: `src/desktop/persistent/PersistentTaskController.{h,cpp}`,
+  `PersistentTaskFilter.{h,cpp}`, `PersistentTaskModel.{h,cpp}`,
+  and `PersistentTaskWindow.{h,cpp}`.
+- Storage and codec: `src/infrastructure/storage/MariaDbWorkspaceRepository.cpp`
+  and `WorkspaceCodec.{h,cpp}`.
+- Tests and memory fixture: `tests/DailyWorkTests.cpp`,
+  `tests/MemoryWorkspaceRepository.h`, and `tests/OrganizationDesktopTests.cpp`.
+- Operator: `scripts/phase13/07-build.sh`, `08-test.sh`,
+  `run-stage-e-offline.py`, and this milestone.
+
+### Database-free test tiers and timing basis
+
+The available Windows timing data is the owner-supplied console output
+already shared during Stage D and earlier stage reviews. Raw Windows CTest
+XML and native per-test logs were not available in this Linux workspace.
+Stage D full native CTest took **1657.52 seconds**. The six largest entries
+in its supplied output were:
+
+| Offline suite | Stage D Windows seconds |
+| --- | ---: |
+| Phase12DevelopmentUpgradeScripts | 462.40 |
+| Phase12Schema2BackupScripts | 391.29 |
+| Phase12GuiAcceptanceScripts | 195.55 |
+| Phase12ReviewedCompletionScripts | 178.90 |
+| Phase12RuntimeRehearsalScripts | 167.92 |
+| Phase12MigrationRehearsalScripts | 91.83 |
+
+Those six took **1487.89 seconds**, about **89.8%** of the reported wall
+time. The earlier Stage B and C Windows full runs took 1653.22 and 1665.16
+seconds respectively. The expensive suites validate Phase 1.2 offline
+operator and evidence workflows. Stage E changes daily modeling, desktop
+behavior and the schema-3 storage adapter. It retains those suites and
+all their assertions, and defers their routine execution to the full
+Stage F and G offline regressions. The reduced tier does not replace their
+distinct backup/restore, ACL, migration rehearsal and evidence coverage.
+Run affected infrastructure regressions sooner when source changes
+warrant it. Acceptance includes focused tests, so a Windows acceptance
+run alone avoids repeating the same four tests in a separate invocation.
+
+| Tier | Selection |
+| --- | --- |
+| Focused (4) | DailyWorkTests, OrganizationDesktopTests, WorkspaceCodecTests, CommandServiceTests. |
+| Acceptance (12) | Focused plus PersistentDesktopTests, ContextStageTests, TaskCoreTests, DatabaseSchemaTests, StorageSafetyTests, GuiStartup, MigrationSqlPreview, SchemaConstraintsTests. |
+| Full (32 Linux / 34 Windows) | Existing complete platform offline inventory plus DailyWorkTests. Required in Stage F and final Stage G. |
+
+Every tier checks the complete platform inventory before CTest starts.
+Unreviewed, missing or duplicated entries, missing commands, and live or
+database-backed names, executables and labels fail the guard. The runner
+records the selected and deferred names, revision, actual count,
+individual times, wall time, failures and skips in `selection.json` and
+saves full inventory JSON, CTest log and JUnit XML. An existing evidence
+directory gets a fresh child run so previous results remain available.
+The test-runner fixture covers default, focused, full, guard refusals and
+skipped-test refusal with no native or database execution.
+
+### Windows and Linux operator instructions
+
+Use a clean Stage E checkout in native Windows MSYS2 UCRT64:
+
+```bash
+bash scripts/phase13/07-build.sh
+bash scripts/phase13/08-test.sh
+```
+
+07 builds a fresh run under `build-ucrt64-stage-e/` and records its source
+revision and offline environment. 08 checks that revision, validates the
+inventory and defaults to the 12-test acceptance tier. It prints the
+evidence directory and stores each tier invocation separately.
+For a targeted retry use `bash scripts/phase13/08-test.sh --focused`.
+The explicit full option is `bash scripts/phase13/08-test.sh --full`,
+reserved for an approved full-regression checkpoint or justified issue.
+Earlier Stage B, C and D scripts and evidence remain intact.
+
+Linux offline build and tier commands:
+
+```bash
+cmake -S . -B /tmp/taskcompass-stage-e -DBUILD_TESTING=ON
+cmake --build /tmp/taskcompass-stage-e -j 8
+scripts/environment-report.sh --build-dir /tmp/taskcompass-stage-e \
+   --output-dir /tmp/taskcompass-stage-e-review --context stage-e-linux-review
+python3 scripts/phase13/run-stage-e-offline.py --platform linux --tier focused \
+   --build-dir /tmp/taskcompass-stage-e --evidence-dir /tmp/taskcompass-stage-e-review/focused
+python3 scripts/phase13/run-stage-e-offline.py --platform linux --tier acceptance \
+   --build-dir /tmp/taskcompass-stage-e --evidence-dir /tmp/taskcompass-stage-e-review/acceptance
+```
+
+### Manual Stage E checklist
+
+Launch the memory-only fixture from a normal desktop terminal. On Linux:
+
+```bash
+/tmp/taskcompass-stage-e/OrganizationDesktopTests --manual-daily-work
+```
+
+On Windows, after stage 07:
+
+```bash
+run="build-ucrt64-stage-e/$(cat build-ucrt64-stage-e/latest)"
+test "$(cat "$run/source-revision")" = "$(git rev-parse HEAD)" &&
+   "./$run/OrganizationDesktopTests.exe" --manual-daily-work
+```
+
+The title is **TaskCompass — Stage E offline fixture**. Each launch starts
+fresh at **2026-01-15 23:59 UTC** with the same tasks and no database. The
+fixture-only **F12** key advances its clock by one day. Relaunch for each
+checkpoint. Use **Home A** unless noted. Scroll horizontally if needed
+to see the Worked Today and Today columns.
+
+| Checkpoint | Actions and expected result |
+| --- | --- |
+| E-01 — Baseline | Select Home A. Worked Today and Completed are unchecked and Today is blank. Task → Work History shows a legacy completion timestamp in UTC. The completed Office anchor is hidden. |
+| E-02 — Quick work and sessions | Check Worked Today, then use Task → Add Work Session with note `first session`. Uncheck Worked Today. It remains checked because the session is live. Work History shows the voided quick marker, a correction, and the live session. Task remains active. |
+| E-03 — Close and resume | Invoke Task → Done for Today before recording work. Expect Done for today, Worked Today checked, and Completed unchecked. Enable Only tasks done for today and verify only Home A is visible. Turn the filter off. Try Add Work Session and expect a Resume Today notice. Resume and confirm the badge clears while work stays checked. |
+| E-04 — Date boundary and undo | Close today with no prior work. Press F12. Expect the badge and Worked Today to clear on the new date. Undo and redo the closure. The new date stays open and unchecked. Work History shows the closure marker/correction dated January 15 throughout. |
+| E-05 — Correction | Add a session with note `draft`. In Work History select that session and choose Replace with Session. Enter `reviewed`. Reopen history and verify draft is voided and reviewed is live. Undo and check draft is live and reviewed voided. Redo restores the replacement; audit rows remain. |
+| E-06 — Complete and reopen | Complete Home A before recording work. It leaves the default list. Turn on Show completed tasks and select Home A. Completed is checked, Worked Today is unchecked, and history shows a Completion. Reopen from Task menu, then hide completed tasks. Home A is active and still unchecked for work. |
+| E-07 — Independent lifecycle and day | Close today, then permanently complete the task. Show completed tasks and reopen it. Its done-for-today badge remains. Resume Today explicitly. The badge clears while the closure marker still counts as work. |
+| E-08 — Zone boundary | Check Worked Today in UTC. Choose Asia/Tokyo under View → Calendar Time Zone. At the fixture instant the local date is January 16, and the box clears. History still shows the original January 15 UTC entry. Return to UTC and the box is checked again. |
+
+Report PASS, FAIL or NOT RUN by checkpoint and platform, the tested
+revision, and pertinent preview, badge or history details. The real
+midnight dialog confirmation is exercised by the fake-clock Qt test.
+The memory fixture tests presentation and session history within a run.
+
+### Stage E evidence and remaining approval
+
+The agent ran the focused and acceptance tiers on CentOS Stream 9 with
+GCC 11.5.0 and Qt 6.10.3. No full regression, database connection,
+migration, privileges, provisioning or database-backed test was
+performed. Earlier migrations, manifests, backups, accepted evidence
+and operator scripts were preserved. Native Windows Stage E and manual
+runs await review. MariaDB and QMYSQL execution still require separate
+isolated approval.
+
+Final Linux results, based on HEAD
+`82bc85b935afdd758822f895c4fc9210592b471a` plus this Stage E working tree:
+
+| Tier | Executed | Passed | Failed / skipped | Deferred | Runner wall time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Focused | 4 | 4 | 0 / 0 | 28 | 2.004 s |
+| Acceptance | 12 | 12 | 0 / 0 | 20 | 3.624 s |
+
+The previous development runs passed the focused 4/4 and acceptance 12/12
+tiers. The final environment report is
+`/tmp/taskcompass-stage-e-review/environment-2026-12-02T041759.178883_0000-182188ac.json`
+and the build log is `/tmp/taskcompass-stage-e-build.log`. Each tier's
+`selection.json`, inventory, CTest log and JUnit XML are under
+`/tmp/taskcompass-stage-e-review/{focused,acceptance}/`. The deferred lists
+include the expensive Phase 1.2 operator mocks and other offline suites
+outside the reviewed Stage E selection on Linux. Windows will defer 22
+entries in its acceptance tier, including the two Windows-specific ACL
+suites. No assertions or earlier registrations were removed.
+
+DailyWorkTests covers date validation, idempotent quick markers,
+multiple sessions, closure/resume/complete/reopen, legacy schema-2
+isolation, rollback, stale task/undo conflicts, clock rollback, historical
+correction, version-3 codecs and in-memory restart. The Qt regression
+exercises the checkbox, disposition badge, filter, rollover, undo on the
+original day and the original-date confirmation after a session dialog
+crosses midnight, including cancel and keep-date paths.
+
+`bash -n` passed on scripts 07 and 08. A temporary Python mock
+(`/tmp/taskcompass-stage-e-mock-8anuma4s`) passed 13 dispatch/refusal
+cases with explicitly simulated UCRT64 and Linux, Windows backslash
+executable paths, a path with spaces and UTF-8, CRLF inventory output,
+and inherited placeholder database and MSYS settings. It exercised tier
+selection, missing or unreviewed entries, a live executable alias, stale
+revision, skipped cases and a build failure invalidating the selector.
+The only full-tier execution in the mock was synthetic CTest output.
+`git diff --check`, the preservation diff and Markdown reference/fence
+checks passed.
+
+**Approval Requested — Stage E source and validation procedure.** Review
+the implementation, reduced offline tiers and manual checklist. Native
+Windows and interactive evidence are pending. Stage F and all database
+execution require separate explicit approval.

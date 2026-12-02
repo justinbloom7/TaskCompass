@@ -33,6 +33,7 @@ struct Task {
 bool isUuid(const std::string &value);
 std::string normalizeTitle(const std::string &title);
 std::optional<std::int64_t> parseTaskPriority(std::string_view input);
+void validateTaskNote(const std::optional<std::string> &note);
 void validateTask(const Task &task);
 
 }

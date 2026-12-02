@@ -2,6 +2,7 @@
 
 #include "OrganizationCommand.h"
 #include "TaskMove.h"
+#include "DailyWork.h"
 #include "domain/Context.h"
 #include "CommitOutcomeUnknown.h"
 #include <functional>
@@ -9,7 +10,7 @@
 namespace taskcompass {
 
 using EntitySnapshot = std::variant<Task, Pillar, Project, Objective, Context, TaskContext>;
-enum class CommandOperation { CREATE, EDIT, COMPLETE, REOPEN, MOVE, ARCHIVE, RESTORE, UNDO, REDO, DELETE_CONTEXT, ASSIGN, REORDER };
+enum class CommandOperation { CREATE, EDIT, COMPLETE, REOPEN, MOVE, ARCHIVE, RESTORE, UNDO, REDO, DELETE_CONTEXT, ASSIGN, REORDER, WORK, CORRECT_WORK, DAY_CLOSE, DAY_RESUME };
 enum ChangedField : unsigned { TITLE = 1, NOTES = 2, OWNER = 4, ARCHIVE = 8, REMOVAL = 16, LIFECYCLE = 32, RANK = 64, PRIORITY = 128 };
 struct WorkspacePatch {
    std::optional<EntitySnapshot> before;
@@ -52,6 +53,8 @@ struct WorkspaceReceipt {
    Timestamp issuedAt = 0;
    std::optional<AssignmentIntent> assignment = {};
    std::optional<TaskMovePreview> move = {};
+   std::optional<DailyChanges> daily = {};
+   bool noChange = false;
 };
 struct WorkspaceSnapshot {
    std::vector<Task> tasks; // Includes tombstones for history/dependency validation.
@@ -59,6 +62,9 @@ struct WorkspaceSnapshot {
    std::vector<Context> contexts = {};
    std::vector<TaskContext> taskContexts = {};
    int schemaVersion = 2;
+   std::vector<WorkEntry> workEntries = {};
+   std::vector<DayDisposition> dispositions = {};
+   std::vector<LegacyCompletion> legacyCompletions = {};
    bool operator==(const WorkspaceSnapshot &) const = default;
 };
 

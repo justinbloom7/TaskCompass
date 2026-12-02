@@ -16,6 +16,7 @@ public:
    taskcompass::WorkspaceReceipt transact(const Prepare &prepare) override {
       using namespace taskcompass;
       const auto receipt = prepare(snapshot);
+      if (receipt.noChange) { return receipt; }
       auto next = snapshot;
       const auto apply = [&](const WorkspacePatch &patch) {
          const auto prior = findEntity(next, entityKey(patch.after));
@@ -29,6 +30,7 @@ public:
          apply(receipt.patches[index]);
          if (failAfter == static_cast<int>(index + 1)) { throw std::runtime_error("Injected participant failure"); }
       }
+      if (receipt.daily) { applyDailyChanges(next, *receipt.daily, std::get<Task>(receipt.after), receipt.id); }
       validateContextState(next, entityDataset(receipt.after));
       if (failAfter >= 0) { throw std::runtime_error("Injected rolled-back workspace transaction"); }
       snapshot = std::move(next);

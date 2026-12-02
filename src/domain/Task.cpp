@@ -84,6 +84,12 @@ std::optional<std::int64_t> parseTaskPriority(std::string_view input) {
    return priority;
 }
 
+void validateTaskNote(const std::optional<std::string> &note) {
+   if (note && (!validUtf8(*note) || note->size() > 65535 || note->find('\0') != std::string::npos)) {
+      throw std::invalid_argument("Notes must contain at most 65535 UTF-8 bytes and no NUL characters.");
+   }
+}
+
 void validateTask(const Task &task) {
    validateTaskOwner(task.owner);
    if (task.priority <= 0 || !validRank(task.manualOrderKey)) { throw std::invalid_argument("Invalid task priority or rank."); }
@@ -93,9 +99,7 @@ void validateTask(const Task &task) {
    if (normalizeTitle(task.title) != task.title) {
       throw std::invalid_argument("Title must be trimmed.");
    }
-   if (task.notes && (!validUtf8(*task.notes) || task.notes->size() > 65535 || task.notes->find('\0') != std::string::npos)) {
-      throw std::invalid_argument("Notes must contain at most 65535 UTF-8 bytes and no NUL characters.");
-   }
+   validateTaskNote(task.notes);
    if (task.status != TaskStatus::ACTIVE && task.status != TaskStatus::COMPLETED) {
       throw std::invalid_argument("Unsupported task status.");
    }

@@ -132,7 +132,7 @@ endif()
 
 # Phase 1.1: standard-C++ core, Qt SQL adapter and separate persistent desktop.
 add_library(TaskCore STATIC src/domain/Task.cpp src/domain/OrganizationRules.cpp src/domain/FractionalRank.cpp src/domain/Context.cpp
-            src/application/CommandService.cpp src/application/ContextCommands.cpp src/application/TaskService.cpp)
+            src/application/CommandService.cpp src/application/ContextCommands.cpp src/application/DailyWork.cpp src/application/TaskService.cpp)
 set_target_properties(TaskCore PROPERTIES AUTOMOC OFF)
 target_include_directories(TaskCore PUBLIC src)
 
@@ -226,4 +226,11 @@ if(BUILD_TESTING)
    add_test(NAME ContextStageTests COMMAND ContextStageTests
             "${CMAKE_CURRENT_SOURCE_DIR}/migrations/mariadb/003_ContextsAndDailyWork.sql" $<TARGET_FILE:TaskCompassMigrate>)
    set_tests_properties(ContextStageTests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+   add_executable(DailyWorkTests tests/DailyWorkTests.cpp)
+   target_link_libraries(DailyWorkTests PRIVATE TaskStorage)
+   add_test(NAME DailyWorkTests COMMAND DailyWorkTests)
+   set_tests_properties(DailyWorkTests PROPERTIES TIMEOUT 30)
 endif()

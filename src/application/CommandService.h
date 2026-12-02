@@ -15,6 +15,7 @@ public:
                   Clock clock, IdGenerator generateId);
    WorkspaceSnapshot read();
    WorkspaceReceipt execute(const TaskCommand &command);
+   WorkspaceReceipt execute(const DailyCommand &command);
    WorkspaceReceipt execute(const TaskPriorityCommand &command);
    void execute(const TaskMovePreview &preview);
    WorkspaceReceipt execute(const OrganizationCommand &command);
@@ -33,6 +34,9 @@ private:
       std::string lastCommandId;
    };
    void prepareTaskCaptureRank(WorkspaceReceipt &receipt, const WorkspaceSnapshot &snapshot);
+   void prepareLifecycleWork(WorkspaceReceipt &result, const TaskCommand &command, const WorkspaceSnapshot &snapshot);
+   WorkspaceReceipt compensateDaily(const WorkspaceReceipt &original, const WorkspaceSnapshot &snapshot,
+                                    bool forward, const std::string &lastCommandId);
    void remember(const WorkspaceReceipt &receipt);
    WorkspaceReceipt compensateContext(const WorkspaceReceipt &original, const WorkspaceSnapshot &snapshot, bool forward, const std::string &lastCommandId);
    WorkspaceReceipt executePrepared(const WorkspaceRepository::Prepare &prepare);

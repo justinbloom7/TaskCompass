@@ -9,7 +9,7 @@
 class PersistentTaskModel : public QAbstractTableModel {
    Q_OBJECT
 public:
-   enum Column { TITLE_COLUMN, STATUS_COLUMN, CREATED_COLUMN, UPDATED_COLUMN, COMPLETED_COLUMN, ORGANIZATION_COLUMN, CONTEXT_COLUMN, PRIORITY_COLUMN, COLUMN_COUNT };
+   enum Column { TITLE_COLUMN, STATUS_COLUMN, CREATED_COLUMN, UPDATED_COLUMN, COMPLETED_COLUMN, ORGANIZATION_COLUMN, CONTEXT_COLUMN, PRIORITY_COLUMN, WORKED_COLUMN, DAY_COLUMN, COLUMN_COUNT };
    explicit PersistentTaskModel(QObject *parent = nullptr);
    int rowCount(const QModelIndex &parent = {}) const override;
    int columnCount(const QModelIndex &parent = {}) const override;
@@ -25,9 +25,12 @@ public:
    const taskcompass::Context *contextAt(int row, bool includeArchived) const;
    void setArchivedContextsVisible(bool enabled);
    bool hasContexts() const;
+   void setWorkDate(const std::string &date);
+   bool closedToday(int row) const;
    void setWritable(bool enabled);
 
 signals:
+   void workRequested(const QString &id, bool worked);
    void completionRequested(const QString &id, bool completed);
 
 private:
@@ -36,5 +39,6 @@ private:
    taskcompass::WorkspaceSnapshot contextSnapshot;
    std::unordered_map<std::string, std::size_t> contextIndexes;
    bool archivedContextsVisible = false;
+   std::string workDate;
    bool writable = false;
 };

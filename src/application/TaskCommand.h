@@ -2,6 +2,7 @@
 
 #include "domain/Task.h"
 #include "OrganizationCommand.h"
+#include "DailyWork.h"
 
 namespace taskcompass {
 
@@ -22,6 +23,7 @@ struct TaskCommand {
    std::optional<TaskOwner> ownerChange = {};
    bool allowArchivedDestination = false;
    std::optional<std::vector<RevisionCheck>> expectedWorkspace = {};
+   std::optional<WorkDay> workDay = {};
 };
 
 }

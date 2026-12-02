@@ -24,6 +24,9 @@ QVariant PersistentTaskModel::data(const QModelIndex &index, int role) const {
       }
       return QString::fromStdString(task.notes.value_or(""));
    }
+   if (role == Qt::CheckStateRole && index.column() == WORKED_COLUMN && hasContexts() && !workDate.empty()) {
+      return taskcompass::workedOn(contextSnapshot, task.id, workDate) ? Qt::Checked : Qt::Unchecked;
+   }
    if (role == Qt::CheckStateRole && index.column() == STATUS_COLUMN) {
       return task.status == taskcompass::TaskStatus::COMPLETED ? Qt::Checked : Qt::Unchecked;
    }
@@ -35,6 +38,7 @@ QVariant PersistentTaskModel::data(const QModelIndex &index, int role) const {
    };
    switch (index.column()) {
       case TITLE_COLUMN: return QString::fromStdString(task.title);
+      case DAY_COLUMN: return closedToday(index.row()) ? "Done for today" : QString{};
       case STATUS_COLUMN: return task.status == taskcompass::TaskStatus::ACTIVE ? "Active" : "Completed";
       case CREATED_COLUMN: return date(task.createdAt);
       case UPDATED_COLUMN: return date(task.updatedAt);
@@ -68,13 +72,15 @@ QVariant PersistentTaskModel::headerData(int section, Qt::Orientation orientatio
    if (orientation == Qt::Vertical) {
       return section + 1;
    }
-   const QStringList headers = {"Task name", "Status", "Created", "Last modified", "Completed at", "Organization", "Context", "Priority"};
+   const QStringList headers = {"Task name", "Status", "Created", "Last modified", "Completed at", "Organization", "Context", "Priority", "Worked Today", "Today"};
    return section >= 0 && section < headers.size() ? QVariant(headers.at(section)) : QVariant();
 }
 
 Qt::ItemFlags PersistentTaskModel::flags(const QModelIndex &index) const {
    auto result = QAbstractTableModel::flags(index);
-   if (index.isValid() && index.column() == STATUS_COLUMN && writable) {
+   if (index.isValid() && writable && (index.column() == STATUS_COLUMN
+       || (index.column() == WORKED_COLUMN && hasContexts() && !workDate.empty()
+           && taskAt(index.row()).status == taskcompass::TaskStatus::ACTIVE && !effectivelyArchived(index.row())))) {
       result |= Qt::ItemIsUserCheckable;
    }
    return result;
@@ -82,12 +88,17 @@ Qt::ItemFlags PersistentTaskModel::flags(const QModelIndex &index) const {
 
 bool PersistentTaskModel::setData(const QModelIndex &index, const QVariant &value, int role) {
    if (!writable || !index.isValid() || index.row() < 0 || index.row() >= rowCount()
-       || index.column() != STATUS_COLUMN || role != Qt::CheckStateRole
+       || role != Qt::CheckStateRole || !flags(index).testFlag(Qt::ItemIsUserCheckable)
        || (value.toInt() != Qt::Checked && value.toInt() != Qt::Unchecked)) {
       return false;
    }
    const auto &task = tasks.at(index.row());
    const bool completed = value.toInt() == Qt::Checked;
+   if (index.column() == WORKED_COLUMN) {
+      if (completed == taskcompass::workedOn(contextSnapshot, task.id, workDate)) { return false; }
+      emit workRequested(QString::fromStdString(task.id), completed);
+      return true;
+   }
    if (completed == (task.status == taskcompass::TaskStatus::COMPLETED)) {
       return false;
    }
@@ -114,6 +125,8 @@ void PersistentTaskModel::replaceWorkspace(const taskcompass::WorkspaceSnapshot 
    contextSnapshot.contexts = replacement.contexts;
    contextSnapshot.taskContexts = replacement.taskContexts;
    contextSnapshot.schemaVersion = replacement.schemaVersion;
+   contextSnapshot.workEntries = replacement.workEntries;
+   contextSnapshot.dispositions = replacement.dispositions;
    contextIndexes.clear();
    std::unordered_map<std::string, std::size_t> contexts;
    for (std::size_t index = 0; index < contextSnapshot.contexts.size(); ++index) {
@@ -150,5 +163,14 @@ void PersistentTaskModel::setArchivedContextsVisible(bool enabled) {
    if (archivedContextsVisible == enabled) { return; }
    archivedContextsVisible = enabled;
    if (rowCount()) { emit dataChanged(index(0, CONTEXT_COLUMN), index(rowCount() - 1, CONTEXT_COLUMN)); }
+}
+void PersistentTaskModel::setWorkDate(const std::string &date) {
+   if (workDate == date) { return; }
+   workDate = date;
+   if (rowCount()) { emit dataChanged(index(0, WORKED_COLUMN), index(rowCount() - 1, DAY_COLUMN)); }
+}
+bool PersistentTaskModel::closedToday(int row) const {
+   const auto *day = taskcompass::findDayDisposition(contextSnapshot, taskAt(row).id, workDate);
+   return day && day->closureCommandId;
 }
 void PersistentTaskModel::setWritable(bool enabled) { writable = enabled; }

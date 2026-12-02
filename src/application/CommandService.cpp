@@ -51,6 +51,10 @@ std::string operationDescription(CommandOperation operation) {
       case CommandOperation::DELETE_CONTEXT: return "Delete";
       case CommandOperation::ASSIGN: return "Assign context to";
       case CommandOperation::REORDER: return "Reorder";
+      case CommandOperation::WORK: return "Record work for";
+      case CommandOperation::CORRECT_WORK: return "Correct work for";
+      case CommandOperation::DAY_CLOSE: return "Done for today:";
+      case CommandOperation::DAY_RESUME: return "Resume today:";
       default: return "";
    }
 }
@@ -145,6 +149,7 @@ WorkspaceReceipt CommandService::executePrepared(const WorkspaceRepository::Prep
       const auto known = knownRevisions.find(entityKey(record));
       return known != knownRevisions.end() && known->second != entityRevision(record);
    };
+   if (result.noChange) { return result; }
    bool external = result.before && mismatched(*result.before);
    for (const auto &patch : result.patches) { external = external || (patch.before && mismatched(*patch.before)); }
    for (const auto &guard : result.contextGuards) {
@@ -213,6 +218,7 @@ WorkspaceReceipt CommandService::execute(const TaskCommand &command) {
       if (command.operation == TaskOperation::CREATE && snapshot.schemaVersion == 3) {
          prepareTaskCaptureRank(result, snapshot);
       }
+      if (snapshot.schemaVersion == 3 && (fields & LIFECYCLE)) { prepareLifecycleWork(result, command, snapshot); }
       const bool unchangedOwner = before && std::get<Task>(*before).owner == std::get<Task>(result.after).owner;
       validateChange(snapshot, result.after, unchangedOwner || (command.operation != TaskOperation::CREATE && command.allowArchivedDestination));
       return result;
@@ -275,6 +281,7 @@ WorkspaceReceipt CommandService::compensate(bool forward) {
    WorkspaceReceipt result;
    try {
       result = repository.transact([&](const WorkspaceSnapshot &snapshot) {
+         if (original.daily) { return compensateDaily(original, snapshot, forward, entry.lastCommandId); }
          if (!original.contextGuards.empty() || !original.patches.empty() || std::holds_alternative<Context>(original.after)) {
             return compensateContext(original, snapshot, forward, entry.lastCommandId);
          }

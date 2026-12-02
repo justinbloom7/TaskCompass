@@ -19,6 +19,7 @@ public:
    void execute(const taskcompass::OrganizationCommand &command);
    void execute(const taskcompass::ContextCommand &command);
    void execute(const taskcompass::TaskMovePreview &preview);
+   void execute(const taskcompass::DailyCommand &command);
    void undo();
    void redo();
    bool isBusy() const;

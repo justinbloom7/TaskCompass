@@ -13,6 +13,11 @@
 
 namespace taskcompass {
 namespace {
+const QStringList WORK_COLUMNS{"id", "datasetId", "taskId", "commandId", "workDate", "timeZone", "recordedAt", "kind",
+                              "note", "correctsEntryId", "voidedAt", "voidedByCommandId", "localRevision"};
+const QStringList DAY_COLUMNS{"datasetId", "taskId", "workDate", "timeZone", "dayStatus", "closureCommandId",
+                             "lastCommandId", "updatedAt", "localRevision"};
+
 void require(bool condition, const char *message) { if (!condition) { throw std::runtime_error(message); } }
 QString table(EntityKind kind) {
    switch (kind) {
@@ -83,6 +88,36 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
       if (!organizationFields(entity).deletedAt) { graph.requireAvailableParent(entity, true); }
    }
    for (const auto &task : snapshot.tasks) { if (!task.deletedAt) { graph.requireTaskOwner(task, true); } }
+   if (version == 3) {
+      const auto loadDaily = [&](const QString &name, const QStringList &fields, const QString &order, auto append) {
+         QSqlQuery query(database);
+         auto projection = fields;
+         projection[fields.indexOf("workDate")] = "DATE_FORMAT(workDate,'%Y-%m-%d')";
+         query.prepare("SELECT " + projection.join(',') + " FROM " + name + " WHERE datasetId=? ORDER BY " + order);
+         query.addBindValue(QString::fromStdString(datasetId));
+         require(query.exec(), "Cannot read daily history.");
+         while (query.next()) {
+            QJsonObject object;
+            for (int i = 0; i < fields.size(); ++i) {
+               object[fields[i]] = query.value(i).isNull() ? QJsonValue(QJsonValue::Null) : QJsonValue(query.value(i).toString());
+            }
+            append(object);
+         }
+         require(!query.lastError().isValid(), "Daily history read was interrupted.");
+      };
+      loadDaily("WorkEntry", WORK_COLUMNS, "id", [&](const auto &record) { snapshot.workEntries.push_back(decodeWorkEntry(record)); });
+      loadDaily("TaskDayDisposition", DAY_COLUMNS, "taskId,workDate", [&](const auto &record) { snapshot.dispositions.push_back(decodeDayDisposition(record)); });
+      QSqlQuery legacy(database);
+      legacy.prepare("SELECT taskId,recordedAt,commandType FROM CommandRecord WHERE datasetId=?"
+                     " AND payloadVersion IN (1,2) AND commandType IN ('complete','reopen') ORDER BY recordedAt,id");
+      legacy.addBindValue(QString::fromStdString(datasetId));
+      require(legacy.exec(), "Cannot read legacy completion history.");
+      while (legacy.next()) {
+         snapshot.legacyCompletions.push_back({legacy.value(0).toString().toStdString(), legacy.value(1).toLongLong(),
+                                               legacy.value(2).toString() == "complete"});
+      }
+      require(!legacy.lastError().isValid(), "Legacy completion history read was interrupted.");
+   }
    validateContextState(snapshot, datasetId);
    return snapshot;
 }
@@ -129,7 +164,7 @@ WorkspaceReceipt MariaDbWorkspaceRepository::transact(const Prepare &prepare) {
    try {
       const auto snapshot = load(runner.verifiedVersion());
       const auto receipt = prepare(snapshot);
-      write(receipt, snapshot);
+      if (!receipt.noChange) { write(receipt, snapshot); }
       if (!database.commit()) {
          throw CommitOutcomeUnknown("Workspace commit outcome unknown. Reload before attempting a new command.",
                                     snapshot.schemaVersion == 3 ? receipt.operationId : std::string{}, datasetId);
@@ -189,6 +224,10 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
       putEntity(next, patch.after);
    }
    validateContextState(next, datasetId);
+   if (receipt.daily) {
+      require(version == 3 && key.kind == EntityKind::TASK, "Daily receipts require a schema-3 task.");
+      applyDailyChanges(next, *receipt.daily, std::get<Task>(receipt.after), receipt.id);
+   }
    for (const auto &guard : receipt.contextGuards) {
       require(contextWitness(current, guard) == guard.before && contextWitness(next, guard) == guard.after,
               "Context topology changed; transaction rolled back.");
@@ -233,6 +272,46 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
    for (const auto &patch : patches) {
       writePatch(patch, current);
       if (afterWrite) { afterWrite(step++); }
+   }
+   if (receipt.daily) {
+      // CommandRecord exists before any work or disposition FK references it.
+      const auto insert = [&](const QString &tableName, const QStringList &fields, const QJsonObject &object) {
+         QStringList placeholders;
+         for (const auto &field : fields) { static_cast<void>(field); placeholders.append("?"); }
+         query.prepare("INSERT INTO " + tableName + " (" + fields.join(',') + ") VALUES (" + placeholders.join(',') + ")");
+         for (const auto &field : fields) { query.addBindValue(value(object, field)); }
+         require(query.exec() && query.numRowsAffected() == 1, "Daily history insert failed.");
+         if (afterWrite) { afterWrite(step++); }
+      };
+      const auto updateWork = [&](const WorkPatch &patch) {
+         const auto object = encodeWorkEntry(patch.after);
+         query.prepare("UPDATE WorkEntry SET voidedAt=?,voidedByCommandId=?,localRevision=?"
+                       " WHERE datasetId=? AND taskId=? AND id=? AND localRevision=?");
+         for (const auto *field : {"voidedAt", "voidedByCommandId", "localRevision", "datasetId", "taskId", "id"}) {
+            query.addBindValue(value(object, field));
+         }
+         query.addBindValue(QVariant::fromValue<qlonglong>(patch.before->localRevision));
+         require(query.exec() && query.numRowsAffected() == 1, "Work history revision changed.");
+         if (afterWrite) { afterWrite(step++); }
+      };
+      for (const auto &patch : receipt.daily->work) { if (patch.before && patch.after.voidedAt) { updateWork(patch); } }
+      for (const auto &patch : receipt.daily->work) { if (patch.before && !patch.after.voidedAt) { updateWork(patch); } }
+      for (const auto &patch : receipt.daily->work) {
+         if (!patch.before) { insert("WorkEntry", WORK_COLUMNS, encodeWorkEntry(patch.after)); }
+      }
+      if (receipt.daily->afterDay) {
+         const auto object = encodeDayDisposition(*receipt.daily->afterDay);
+         if (!receipt.daily->beforeDay) { insert("TaskDayDisposition", DAY_COLUMNS, object); }
+         else {
+            query.prepare("UPDATE TaskDayDisposition SET timeZone=?,dayStatus=?,closureCommandId=?,lastCommandId=?,updatedAt=?,localRevision=?"
+                          " WHERE datasetId=? AND taskId=? AND workDate=? AND localRevision=?");
+            for (const auto *field : {"timeZone", "dayStatus", "closureCommandId", "lastCommandId", "updatedAt", "localRevision",
+                                     "datasetId", "taskId", "workDate"}) { query.addBindValue(value(object, field)); }
+            query.addBindValue(QVariant::fromValue<qlonglong>(receipt.daily->beforeDay->localRevision));
+            require(query.exec() && query.numRowsAffected() == 1, "Day disposition revision changed.");
+            if (afterWrite) { afterWrite(step++); }
+         }
+      }
    }
    query.prepare("INSERT INTO LocalChange (id,operationId,datasetId,taskId,pillarId,projectId,objectiveId" + contextColumn
                  + ",localRevision,payloadVersion,immutablePayload,createdAt,acknowledgmentState) VALUES (?,?,?,?,?,?,?"

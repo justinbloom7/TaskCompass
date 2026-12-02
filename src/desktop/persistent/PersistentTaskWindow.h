@@ -22,7 +22,8 @@ class OrganizationTreeModel;
 class PersistentTaskWindow : public QMainWindow {
    Q_OBJECT
 public:
-   explicit PersistentTaskWindow(PersistentTaskController::SessionFactory factory, QWidget *parent = nullptr);
+   explicit PersistentTaskWindow(PersistentTaskController::SessionFactory factory, QWidget *parent = nullptr,
+                                 taskcompass::CommandService::Clock clock = {});
 
 protected:
    void closeEvent(QCloseEvent *event) override;
@@ -48,9 +49,25 @@ private:
    void updateScope();
    QString navigationSelection() const;
    std::optional<taskcompass::OrganizationEntity> selectedOrganization() const;
+   std::optional<taskcompass::WorkDay> currentWorkDay() const;
+   void refreshWorkDate();
+   void chooseCalendarZone();
+   bool confirmCapturedDay(const taskcompass::WorkDay &day);
+   void setWorked(const QString &id, bool worked);
+   void setTodayDisposition();
+   void addWorkSession();
+   void showWorkHistory(const taskcompass::Task &task);
    void setCompleted(const QString &id, bool completed);
    std::optional<taskcompass::Task> selectedTask() const;
    QSettings settings;
+   taskcompass::CommandService::Clock workClock;
+   QByteArray calendarZone;
+   std::string displayedWorkDate;
+   QCheckBox *closedTodayOnly;
+   QAction *dispositionAction;
+   QAction *workSessionAction;
+   QAction *workHistoryAction;
+   QAction *calendarZoneAction;
    PersistentTaskController *controller;
    PersistentTaskModel *model;
    QSortFilterProxyModel *proxy;

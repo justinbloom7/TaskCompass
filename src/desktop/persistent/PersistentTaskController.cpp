@@ -130,6 +130,14 @@ void PersistentTaskController::execute(const taskcompass::TaskMovePreview &previ
       });
    }
 }
+void PersistentTaskController::execute(const taskcompass::DailyCommand &command) {
+   if (ready) {
+      dispatch([command](PersistentTaskSession &session) {
+         if (!session.commands) { throw std::runtime_error("Daily tracking requires schema 3."); }
+         session.commands->execute(command);
+      });
+   }
+}
 void PersistentTaskController::undo() {
    if (ready) {
       dispatch([](PersistentTaskSession &session) { if (session.commands) { session.commands->undo(); } else { session.service->undo(); } });
