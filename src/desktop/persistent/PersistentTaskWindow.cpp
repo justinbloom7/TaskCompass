@@ -148,8 +148,6 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    connect(taskOrderView, &PersistentTaskOrderView::previewChanged, this, [this](const QString &message) {
       taskMovePreview->setText(message);
       taskMovePreview->setVisible(!message.isEmpty());
-      if (message.isEmpty()) { statusBar()->clearMessage(); }
-      else { statusBar()->showMessage(message); }
    });
    splitter->setSizes({240, 860});
    splitter->setStretchFactor(1, 1);
@@ -249,6 +247,11 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    navigationAction->setChecked(true);
    navigationAction->setShortcut(QKeySequence("Ctrl+Shift+N"));
    connect(navigationAction, &QAction::toggled, navigation, &QWidget::setVisible);
+   contextPaneAction = view->addAction("Show &Context Pane");
+   contextPaneAction->setObjectName("showTaskContextPaneAction");
+   contextPaneAction->setCheckable(true);
+   contextPaneAction->setChecked(settings.value("showTaskContextPane", true).toBool());
+   connect(contextPaneAction, &QAction::toggled, this, &PersistentTaskWindow::updateTaskOrdering);
    view->addAction("&Filter Tasks", QKeySequence::Find, search, qOverload<>(&QWidget::setFocus));
    reloadAction = view->addAction("&Reload", QKeySequence("F5"), controller, &PersistentTaskController::reload);
    connect(controller, &PersistentTaskController::commitResolved, this, [this](const QString &message) {
@@ -574,6 +577,7 @@ void PersistentTaskWindow::closeEvent(QCloseEvent *event) {
    settings.setValue("windowGeometry", saveGeometry());
    settings.setValue("splitterState", splitter->saveState());
    settings.setValue("showNavigation", navigationAction->isChecked());
+   settings.setValue("showTaskContextPane", contextPaneAction->isChecked());
    settings.setValue("objectiveView", navigationMode->currentIndex() == 1);
    settings.setValue("navigationSelection", navigationSelection());
    QStringList expanded;
@@ -776,7 +780,8 @@ bool PersistentTaskWindow::taskOrderingAvailable() const {
 void PersistentTaskWindow::updateTaskOrdering() {
    const bool enabled = taskOrderingAvailable();
    taskOrderView->setEnabled(enabled);
-   taskGroups->setVisible(enabled);
+   taskGroups->setVisible(enabled && contextPaneAction->isChecked());
+   contextPaneAction->setEnabled(renderedWorkspace.schemaVersion == 3);
    taskMoveAction->setEnabled(enabled && selectedTask().has_value());
    enableTaskOrderingAction->setEnabled(renderedWorkspace.schemaVersion == 3 && controller->isReady()
                                        && !controller->isBusy() && !enabled);

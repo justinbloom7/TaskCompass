@@ -77,6 +77,7 @@ private:
    QAction *redoAction;
    QAction *reloadAction;
    QAction *navigationAction;
+   QAction *contextPaneAction;
    QAction *contextMenuAction;
    QAction *assignContextAction;
    QAction *priorityAction;

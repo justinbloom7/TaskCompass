@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A, B and C accepted. Stage D Linux and Windows offline validation passed. Linux interactive GUI checks passed. Windows interactive checks and owner acceptance are pending.**
+**Current status — Stages A, B and C accepted. Stage D Linux and Windows offline validation passed. Both platforms passed all eight interactive GUI checkpoints. Windows confirmation of the subsequent UI refinements and owner acceptance are pending.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -2098,8 +2098,8 @@ were not independently read.
 
 The Linux and Windows automated runs are complete. The [owner-reported Linux
 interactive run](#2026-12-01-linux-stage-d-interactive-result) passed all eight
-checkpoints. The same checklist applies to the pending Windows run. Record
-the platform with each result.
+checkpoints. The [owner-reported Windows run](#2026-12-01-windows-stage-d-interactive-result-and-ui-refinements)
+also passed all eight. Record the platform with each result on later runs.
 
 On Linux, launch the memory-only fixture from the existing offline build:
 
@@ -2128,7 +2128,7 @@ The fixture uses memory only and resets when you close and relaunch it.
 Start each numbered checkpoint with a fresh launch. For a drop **before**
 a task, hover over the **upper half** of its row. For a drop **after**
 a row, use its **lower half**. Pause before releasing so you can compare
-the line, preview beneath the table, and status bar.
+the insertion line and the preview beneath the table.
 
 1. **D-01 — Baseline.** Expect the group targets **Home**, **Office**,
    **Empty**, **No context**, in that order. The first three task rows
@@ -2227,3 +2227,64 @@ execution require separate approval.
 Only this milestone changed. The documentation check used
 `git diff --check`. No build, test or database operation was needed for
 this evidence update.
+
+#### 2026-12-01 Windows Stage D interactive result and UI refinements
+
+The owner reported **PASS for D-01 through D-08 on Windows**, completing
+the original interactive checklist at 8/8 on both Linux and Windows.
+The supplied results did not include a new revision or screenshots.
+The owner also reported that the drag preview appeared twice vertically
+on Windows and requested a View option to hide the context pane.
+
+Source review found that the drag handler sent identical text to the
+preview label and status bar on both platforms. The refinement keeps the
+wrapped preview below the table and the insertion line. The status bar
+retains its ordinary status messages. **View → Show Context Pane** is
+checked by default and saves its preference on window close. Hiding it
+removes only the context group-end targets from the view. Between-row
+dragging and Task → Move Task stay available in compatible views.
+Showing the pane again restores its targets. Context data and move
+semantics are unchanged. This supersedes the earlier dual-display UI
+choice.
+
+Changed `src/desktop/persistent/PersistentTaskWindow.{h,cpp}`,
+`tests/OrganizationDesktopTests.cpp`, and this milestone. The Qt
+regression checks one preview surface, preview cleanup, and the context
+toggle while dragging and the keyboard command remain enabled, and checks
+that a reopened memory-backed window restores the hidden preference.
+
+Agent verification on CentOS Stream 9 with GCC 11.5.0 and Qt 6.10.3:
+
+```bash
+cmake --build /tmp/taskcompass-stage-d -j 8
+scripts/environment-report.sh --build-dir /tmp/taskcompass-stage-d \
+   --output-dir /tmp/taskcompass-stage-d-polish-evidence --context stage-d-linux-ui-polish-final
+ctest --test-dir /tmp/taskcompass-stage-d --show-only=json-v1
+ctest --test-dir /tmp/taskcompass-stage-d \
+   -R 'OrganizationDesktopTests|PersistentDesktopTests|ContextStageTests' --output-on-failure
+git diff --check
+```
+
+The initial targeted run passed 3/3 in 2.44 seconds. After adding the
+preference-restoration check, the final build and targeted database-free
+CTest passed **3/3 in 2.53 seconds**.
+The inventory excluded both live integration suites. The environment
+snapshot is
+`/tmp/taskcompass-stage-d-polish-evidence/environment-2026-12-02T034840.500285_0000-369671ad.json`
+and the build log is `/tmp/taskcompass-stage-d-polish-build.log`.
+The earlier full suites and original interactive results remain recorded
+above. Full CTest and native Windows were not rerun for this UI refinement.
+
+**Windows spot-check before acceptance.** From a clean checkout containing
+the refinements, run `bash scripts/phase13/05-build.sh` and launch the
+memory-only fixture from that run as in the interactive checklist. Hover
+during D-02 and confirm there is one preview below the table and a visible
+insertion line. Toggle **View → Show Context Pane** off, verify an ordinary
+between-row move or the keyboard dialog still works, and toggle it back
+on. The manual fixture resets its temporary settings across process
+launches. The automated Qt test checks preference restoration by reopening
+a window within the same memory-backed test session.
+
+Stage D awaits owner acceptance of these refinements. No database
+operation, Git publication or Stage E work was performed. Stage E and
+database execution require separate authorization.

@@ -6,6 +6,7 @@
 #include "desktop/persistent/PersistentTaskWindow.h"
 #include "desktop/persistent/PersistentTaskModel.h"
 #include "desktop/persistent/PersistentTaskFilter.h"
+#include "desktop/persistent/PersistentTaskOrderView.h"
 #include <QAbstractItemModelTester>
 #include <QApplication>
 #include <QAction>
@@ -20,6 +21,7 @@
 #include <QMessageBox>
 #include <QSignalSpy>
 #include <QTableView>
+#include <QStatusBar>
 #include <QTextEdit>
 #include <QTreeView>
 #include <QMenu>
@@ -191,6 +193,26 @@ private slots:
       table->selectRow(0);
       QTRY_VERIFY(move->isEnabled() && table->dragEnabled());
 
+      auto *contextPane = window.findChild<QAction *>("showTaskContextPaneAction");
+      QVERIFY(contextPane && contextPane->isChecked() && groups->isVisible());
+      contextPane->trigger();
+      QVERIFY(groups->isHidden() && move->isEnabled() && table->dragEnabled());
+      contextPane->trigger();
+      QVERIFY(groups->isVisible());
+
+      auto *orderView = window.findChild<PersistentTaskOrderView *>();
+      auto *preview = window.findChild<QLabel *>("taskMovePreview");
+      QVERIFY(orderView && preview);
+      const QString originalStatus = window.statusBar()->currentMessage();
+      const QString description = "Home · priority 5 · before Home A";
+      orderView->previewChanged(description);
+      QVERIFY(preview->isVisible());
+      QCOMPARE(preview->text(), description);
+      QCOMPARE(window.statusBar()->currentMessage(), originalStatus);
+      orderView->clearPreview();
+      QVERIFY(preview->isHidden());
+      QCOMPARE(window.statusBar()->currentMessage(), originalStatus);
+
       auto *search = window.findChild<QLineEdit *>("searchEdit");
       search->setText("Home A");
       QVERIFY(!move->isEnabled() && !table->dragEnabled());
@@ -244,6 +266,17 @@ private slots:
       controller->undo();
       QTRY_VERIFY(!controller->isBusy());
       QCOMPARE(controller->workspace().tasks.front().priority, 5);
+
+      contextPane->setChecked(false);
+      QVERIFY(window.close());
+      PersistentTaskWindow reopened(factory(store)); reopened.show();
+      auto *newController = reopened.findChild<PersistentTaskController *>();
+      QTRY_VERIFY(newController->isReady() && !newController->isBusy());
+      auto *savedPaneAction = reopened.findChild<QAction *>("showTaskContextPaneAction");
+      QVERIFY(savedPaneAction && !savedPaneAction->isChecked());
+      QVERIFY(reopened.findChild<QListWidget *>("taskOrderGroups")->isHidden());
+      savedPaneAction->setChecked(true);
+      QVERIFY(reopened.close());
    }
 
    void priorityEditorAcceptsFullSignedRange() {
