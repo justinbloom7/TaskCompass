@@ -3088,10 +3088,31 @@ checksums as evidence.
 
 ### Approval Requested — Stage F offline review and isolated plan
 
-Review the integration evidence and the proposed isolated validation.
-Before any live step, approve the specific platform, endpoint and data
-directory, new identities and grants, exact operation and expected state
-changes, evidence destination, and backup/recovery procedure. Review
-provisioning, 003 apply, write/fault probes and restore separately.
-The native Windows offline regression may run with stages 09 and 10.
-Stage G requires separate authorization.
+The Linux and native Windows offline gates have passed. The next decision
+is whether to proceed with **F-DB-01 on one isolated fixture**. Linux
+(CentOS Stream 9, MariaDB 10.5.29) is the proposed first platform. The
+proposed endpoint is `127.0.0.1:3313` and the schema is
+`taskcompass_phase13_test`.
+
+To prepare the F-DB-01 execution request, confirm the first platform and
+provide or designate:
+
+- The host and dedicated MariaDB instance or service name, its absolute
+  data directory, and its loopback port. Indicate whether the instance
+  already exists or needs initialization.
+- The absolute evidence directory for this run.
+- Any changes to the proposed migration and runtime account names or
+  initial grants in F-DB-01. Use the approved secret channel for passwords.
+
+The execution request will identify the exact native instance commands
+if initialization is needed and the F-DB-01 SQL to create the empty schema
+and the two fixture-only accounts with their initial grants. Verification
+will confirm the server version, port and data directory before creation,
+then check the empty schema and effective grants. If provisioning fails
+partway, preserve the fixture and logs, inspect the actual state, and
+review recovery before retrying.
+
+F-DB-02 bootstrap, migration 003 apply, runtime write and fault probes,
+restore, and Stage G each remain separate approval decisions. A response
+with fixture details is enough to prepare the execution request. Live
+work starts only after explicit approval of that request.
