@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through D accepted. Stage E source and validation procedure are ready for review.**
+**Current status — Stages A through D accepted. Stage E source and procedure approved. Linux offline tiers passed. Native Windows and interactive evidence are pending.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -2511,7 +2511,7 @@ python3 scripts/phase13/run-stage-e-offline.py --platform linux --tier acceptanc
    --build-dir /tmp/taskcompass-stage-e --evidence-dir /tmp/taskcompass-stage-e-review/acceptance
 ```
 
-### Manual Stage E checklist
+### Manual Stage E checklist (Linux and Windows)
 
 Launch the memory-only fixture from a normal desktop terminal. On Linux:
 
@@ -2530,17 +2530,21 @@ test "$(cat "$run/source-revision")" = "$(git rev-parse HEAD)" &&
 The title is **TaskCompass — Stage E offline fixture**. Each launch starts
 fresh at **2026-01-15 23:59 UTC** with the same tasks and no database. The
 fixture-only **F12** key advances its clock by one day. Relaunch for each
-checkpoint. Use **Home A** unless noted. Scroll horizontally if needed
-to see the Worked Today and Today columns.
+checkpoint. Use **Home A** unless noted. A **work session** is a work history entry recorded with **Task → Add Work Session…**.
+In the checklist, `first session`, `draft`, `reviewed`, and `after resume`
+are example notes to enter. Scroll horizontally if needed
+to see the **Worked Today** and **Today** columns. The completion checkbox
+is in the **Status** column. The **Only tasks done for today** checkbox
+tooltip displays the current calendar date and zone.
 
 | Checkpoint | Actions and expected result |
 | --- | --- |
 | E-01 — Baseline | Select Home A. Worked Today and Completed are unchecked and Today is blank. Task → Work History shows a legacy completion timestamp in UTC. The completed Office anchor is hidden. |
 | E-02 — Quick work and sessions | Check Worked Today, then use Task → Add Work Session with note `first session`. Uncheck Worked Today. It remains checked because the session is live. Work History shows the voided quick marker, a correction, and the live session. Task remains active. |
-| E-03 — Close and resume | Invoke Task → Done for Today before recording work. Expect Done for today, Worked Today checked, and Completed unchecked. Enable Only tasks done for today and verify only Home A is visible. Turn the filter off. Try Add Work Session and expect a Resume Today notice. Resume and confirm the badge clears while work stays checked. |
+| E-03 — Close and resume | Invoke Task → Done for Today before recording work. Expect Done for today, Worked Today checked, and Completed unchecked. Enable Only tasks done for today and verify only Home A is visible. Turn the filter off. While still closed, choose Task → Add Work Session once to verify it is blocked with a Resume Today notice. Dismiss the notice, then choose **Task → Resume Today**. The badge clears and Worked Today stays checked. Now choose Task → Add Work Session, enter `after resume`, and verify it appears in Task → Work History. |
 | E-04 — Date boundary and undo | Close today with no prior work. Press F12. Expect the badge and Worked Today to clear on the new date. Undo and redo the closure. The new date stays open and unchecked. Work History shows the closure marker/correction dated January 15 throughout. |
-| E-05 — Correction | Add a session with note `draft`. In Work History select that session and choose Replace with Session. Enter `reviewed`. Reopen history and verify draft is voided and reviewed is live. Undo and check draft is live and reviewed voided. Redo restores the replacement; audit rows remain. |
-| E-06 — Complete and reopen | Complete Home A before recording work. It leaves the default list. Turn on Show completed tasks and select Home A. Completed is checked, Worked Today is unchecked, and history shows a Completion. Reopen from Task menu, then hide completed tasks. Home A is active and still unchecked for work. |
+| E-05 — Correction | With Home A selected, choose **Task → Add Work Session…**, type `draft` in the optional note, and click OK. Open **Task → Work History…**, select the Work session row with the note `draft`, then choose **Replace with Session…** and change the note to `reviewed`. Reopen **Task → Work History…**. The work session with note `draft` should be marked Voided, and the one with note `reviewed` should be active. Close Work History and use **Edit → Undo**, then reopen Work History to verify that `draft` is active and `reviewed` is voided. Close Work History and use **Edit → Redo** to restore the replacement. The correction entries remain in Work History. |
+| E-06 — Complete and reopen | Close the fixture after E-05 and relaunch it. Select **Home A** and verify that **Worked Today** is unchecked before doing anything else. Click the completion checkbox in **Status**. Home A leaves the default list. Turn on **Show completed tasks** and select Home A. Its completion checkbox is checked, **Worked Today** is still unchecked, and **Task → Work History…** shows a new Completion entry. Close the dialog, choose **Task → Reopen Task**, and turn off **Show completed tasks**. Home A is active and **Worked Today** remains unchecked. If you reuse the E-05 fixture, its existing work session keeps **Worked Today** checked even after completion. |
 | E-07 — Independent lifecycle and day | Close today, then permanently complete the task. Show completed tasks and reopen it. Its done-for-today badge remains. Resume Today explicitly. The badge clears while the closure marker still counts as work. |
 | E-08 — Zone boundary | Check Worked Today in UTC. Choose Asia/Tokyo under View → Calendar Time Zone. At the fixture instant the local date is January 16, and the box clears. History still shows the original January 15 UTC entry. Return to UTC and the box is checked again. |
 
@@ -2601,3 +2605,38 @@ checks passed.
 the implementation, reduced offline tiers and manual checklist. Native
 Windows and interactive evidence are pending. Stage F and all database
 execution require separate explicit approval.
+
+### 2026-12-01 Stage E source and procedure approval
+
+The owner approved the source, offline test tiers and validation
+procedure. The owner authorized the remaining native Windows build
+and default acceptance tier, the interactive checklist on Linux and
+Windows, and targeted follow-up for defects. This supersedes the source
+review request above. It does not grant formal Stage E acceptance,
+authorize Stage F or permit database access.
+
+The validation handoff checkout was clean at
+`21f2b59fe4e27aa147c31d1731b3500eef8561b1` on
+`jb_20261122_ms1p3`. This is the operator source revision to verify
+before building on Windows. The Linux focused 4/4 and acceptance
+12/12 results retain their previously recorded HEAD and working-tree
+provenance. Both succeeded and were not rerun for this handoff.
+The existing Linux fixture executable is
+`/tmp/taskcompass-stage-e/OrganizationDesktopTests`. Its SHA-256 at
+handoff is
+`d67fff296d82c67b07f76c9606b348a179593b129a03b9475e4112fcd6ac0196`.
+
+`vmrun list` reported zero running VMs and `getent hosts feldria-w10`
+did not resolve from this session. Native Windows and owner interactive
+results are pending. Use the [numbered Windows commands](#windows-and-linux-operator-instructions)
+and the [manual checklist](#manual-stage-e-checklist-linux-and-windows).
+Send the two Windows stage summaries with the evidence directory,
+`selection.json` summary and environment snapshot paths. Report each
+manual platform, revision and checkpoint outcome. Do not rerun a
+successful tier solely to collect this evidence. The full suite remains
+deferred.
+
+Only this milestone changed. `git status --short --branch`,
+`git rev-parse HEAD`, `sha256sum` of the Linux fixture and
+`git diff --check` were checked. No native build, interactive test,
+database operation or Stage F work was performed in this handoff.
