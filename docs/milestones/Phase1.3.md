@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through D accepted. Stage E Linux and native Windows offline gates and both interactive checklists passed. Formal Stage E acceptance is pending.**
+**Current status — Stages A through E accepted. Stage F Linux offline regression passed. Native Windows regression and review of the isolated database plan are pending.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -11,7 +11,7 @@ See the [Stage C native Windows result](#2026-11-23-native-windows-stage-c-resul
 The owner authorized Stage D source work. See the [Stage D review](#stage-d-grouped-task-reordering).
 See the [Stage D interactive checkpoints](#stage-d-interactive-checkpoints-linux-and-windows).
 The owner authorized Stage E source and offline validation. See the [Stage E record](#stage-e-daily-work-and-disposition).
-Stage F and every database execution require separate explicit authorization.
+See the [Stage F record](#stage-f-integration-and-regression-validation). Stage G and every database execution require separate explicit authorization.
 
 ## Baseline and authorization
 
@@ -2680,3 +2680,388 @@ evidence update. Live MariaDB compatibility remains unverified.
 
 Formally accept Stage E based on the completed offline and interactive
 gates. Stage F and database execution remain subject to separate approval.
+
+### 2026-12-02 — Formal Stage E acceptance
+
+The owner formally accepted Stage E. The Linux focused 4/4 and acceptance
+12/12 runs, Windows native build and acceptance 12/12 run, and the owner-reported
+E-01 through E-08 passes on each platform satisfy the offline acceptance gates.
+The owner also approved continued use of the focused, acceptance and full
+regression tiers. The preceding reports retain their original run provenance.
+Stage E acceptance establishes memory-backed and offline behavior.
+It leaves native schema-3 DDL, QMYSQL bindings, SQL privileges, durability,
+rollback, concurrency and backup/restore unverified. The owner separately
+authorized Stage F offline work and planning.
+
+## Stage F integration and regression validation
+
+### 2026-12-02 — Integration review and coverage change
+
+Reviewed the context and task command services, fractional ranks, task ordering
+view/filter/controller, daily work, shared compensating history, schema verifier,
+workspace codec and MariaDB transaction adapter against the approved interactions.
+
+| Area | Source and existing offline coverage | Remaining validation |
+| --- | --- | --- |
+| Contexts and rank | Creation, assignment, archival and deletion share topology and revision checks. Archived links retain identity and default to No context grouping. Order is context, numeric priority, binary rank, UUID. Existing tests cover local normalization, tombstone restore and stale witnesses. | Verify generated live uniqueness, byte order and atomic rank/assignment writes natively. |
+| Drag and keyboard | Both paths use the move preview/commit contract. Moving row exclusion, anchor priority, filtered-view restrictions, multi-participant receipts and stale drops have offline coverage. | Verify cross-context movement and anchor rejection against two native clients. |
+| Daily work and calendar | The controller captures local date/zone at issue time. Daily receipts retain the original date in compensation. Existing day/location tests cover midnight, closures, resume, completion/reopen and correction history. | Verify QMYSQL date and signed integer bindings, persisted projections, legacy completion projection and restart. |
+| Mixed history | The shared history dispatches ordinary, context and daily compensation against current known revisions. Existing tests exercised the paths separately. Added one scenario to `ContextStageTests.cpp` covering a context move that adopts priority 2, Done for Today, then permanent completion. Undo/redo checks original link identity, exact rank, priority, work and disposition on the same task. | Verify audit/outbox pairs, affected-row guards, rollback and commit recovery through native SQL. |
+| Compatibility and durability | The desktop verifies schema 2 or 3 without calling apply. Schema 2 retains the legacy projection and payload encoding. Schema 3 writes root, receipt, participants/daily records and outbox in one transaction under the mutation lease. Existing offline tests cover codec, failure injection and CLI rejection. | The memory adapter cannot establish MariaDB atomicity, SQL modes, two-client serialization or on-disk recovery. |
+
+No production defect requiring a source correction was identified in this
+offline review. The test-only source change preserves all prior assertions.
+Added numbered launchers `scripts/phase13/09-build.sh` and
+`scripts/phase13/10-test.sh`. They use Stage F-specific output and the same
+reviewed CTest inventory checker as Stage E. Earlier launchers, migration
+sources, manifests and historical evidence are preserved.
+
+### Linux offline regression
+
+Built all 102 Ninja steps on CentOS Stream 9 x86-64, kernel
+`5.14.0-749.el9.x86_64`, GCC 11.5.0, CMake 3.31.8 and Qt 6.10.3.
+The reviewed source was HEAD `c1a57892126b179036f39874d4abd7fcec52b21c`
+with the Stage F test and launcher changes in the working tree.
+The environment snapshot in `/tmp/taskcompass-stage-f/evidence` is
+`environment-2026-12-02T211606.617828_0000-372e0381.json`. Its source hash is
+`85b131cc9618decd5379512f0dc6b5eca57e20de68f0881eb86c908af97c2ccf`.
+
+```bash
+cmake -S . -B /tmp/taskcompass-stage-f -G Ninja -DBUILD_TESTING=ON
+cmake --build /tmp/taskcompass-stage-f --parallel 4
+for key in "${!TASKCOMPASS_@}"; do unset "$key"; done
+unset MYSQL_PWD
+bash scripts/environment-report.sh --build-dir /tmp/taskcompass-stage-f \
+   --output-dir /tmp/taskcompass-stage-f/evidence --context stage-f-linux-offline
+for tier in focused acceptance full; do
+   python3 scripts/phase13/run-stage-e-offline.py --platform linux --tier "$tier" \
+      --build-dir /tmp/taskcompass-stage-f --evidence-dir "/tmp/taskcompass-stage-f/evidence/$tier" || break
+done
+/tmp/taskcompass-stage-f/TaskCompassDbDiagnostic
+```
+
+| Tier | Passed | Deferred | CTest time |
+| --- | ---: | ---: | ---: |
+| Focused | 4/4 | 28 | 2.11 s |
+| Acceptance | 12/12 | 20 | 3.65 s |
+| Full | 32/32 | 0 | 256.31 s |
+
+The focused tier exercised the shared command service, daily work, workspace
+codec and desktop. The acceptance tier also ran the modified context test and
+storage/smoke checks. Each tier retains its selected/deferred inventory, test
+timings, and results under `/tmp/taskcompass-stage-f/evidence/<tier>/`.
+The offline diagnostic found QMYSQL available and loadable on Linux and
+skipped the connection. No live suites were selected.
+The full suite ran once with zero failures or skips. The three longest
+offline fixture suites were Phase12DevelopmentUpgradeScripts (75.93 s),
+Phase12Schema2BackupScripts (56.60 s), and Phase12GuiAcceptanceScripts
+(30.30 s). Those timings support retaining the focused and acceptance tiers
+for intermediate changes.
+
+### Native Windows offline gate
+
+In native MSYS2 UCRT64, use a clean checkout of the reviewed Stage F source.
+Run once after the integration changes are stable.
+
+```bash
+bash scripts/phase13/09-build.sh
+bash scripts/phase13/10-test.sh
+```
+
+Expect a fresh `build-ucrt64-stage-f/run.*/evidence` directory, a recorded
+clean revision, an offline environment snapshot, and 34 selected tests with
+zero deferred, failed or skipped. Review `full.*/selection.json`,
+`ctest-inventory.json`, `ctest.xml` and `ctest.log` in that run's evidence.
+The validator checks the entire inventory before executing the selected tier
+and rejects the database suites. For defect iteration, use
+`bash scripts/phase13/10-test.sh --focused` or `--acceptance`. The default
+and explicit `--full` run the complete suite. A documentation-only change
+does not warrant another full run. Native Windows execution is pending.
+
+Both launchers passed `bash -n` and refused execution on Linux even with
+`MSYSTEM=UCRT64` inherited. A copied offline Windows simulation exercised
+paths with spaces and UTF-8 text, scrubbed synthetic inherited credentials
+and argument conversion state, and selected 34/4/12 for default/focused/
+acceptance. It rejected a live executable alias, missing/unreviewed tests,
+a stale build revision and reuse of a previous build after a build failure.
+The simulated tools were `uname`, `git`, `cygpath`, CMake, Ninja, CTest and
+the environment reporter. Only the mocked CTest executed simulated cases.
+Evidence is `/tmp/taskcompass-stage-f/evidence/windows-launcher-mock.log`.
+
+### Proposed isolated MariaDB 003 validation
+
+**Review only.** Approve a native source/build revision, exact host,
+server instance identity, credentials scope and evidence directory for each
+operation before running these commands. Run Linux CentOS Stream 9 with
+MariaDB 10.5.29 and native Windows MSYS2 UCRT64 with MariaDB 13.0.2. Use a new
+disposable loopback-only instance per platform on TCP 3313, with a fresh data
+directory and the literal schema `taskcompass_phase13_test`. Use an independent
+instance on port 3314 for restore. Ports are proposed and require local
+confirmation. Keep synthetic data only. Never use port 3306, a preserved
+instance, or a Phase 1.1/1.2 database or dump as the fixture. Empty, populated,
+constraint-only and interrupted cases each start from separate fresh fixtures
+with reviewed dataset IDs. Archive a failed fixture before selecting another.
+Server install and instance initialization commands depend on the native
+installation and must be reviewed with the actual data directories first.
+The only legacy live check is a schema-2 compatibility smoke test before
+003. Do not replay Phase 1.1/1.2 acceptance. Compare old projections only
+where the migration changes their tables or uses them as preservation evidence.
+
+**F-DB-01 — Provision and verify isolation.** Approve the service, new schema,
+new accounts and grants as a distinct step. On the isolated instance only,
+use the administrative account to create the schema and the
+`taskcompass_phase13_test@127.0.0.1` migration and
+`taskcompass_phase13_app@127.0.0.1` runtime accounts. Obtain distinct passwords
+through the approved secret channel. Use a protected provisioning session
+with client history disabled. Do not save secret-bearing SQL in evidence.
+Assert the endpoint and server data directory before the first CREATE. These
+are the proposed statements for the primary fixture. Provision restore
+separately only after its data directory and port are reviewed.
+
+```sql
+SELECT @@port, @@datadir, VERSION();
+SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='taskcompass_phase13_test';
+CREATE DATABASE taskcompass_phase13_test CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+CREATE USER 'taskcompass_phase13_test'@'127.0.0.1' IDENTIFIED BY '<migration-secret>';
+CREATE USER 'taskcompass_phase13_app'@'127.0.0.1' IDENTIFIED BY '<runtime-secret>';
+GRANT SELECT, CREATE, ALTER, INDEX, INSERT, UPDATE ON taskcompass_phase13_test.*
+   TO 'taskcompass_phase13_test'@'127.0.0.1';
+GRANT SELECT ON taskcompass_phase13_test.* TO 'taskcompass_phase13_app'@'127.0.0.1';
+```
+
+Apply the runtime grants below after their tables exist. The first six grants cover the schema-2 baseline. Apply the final four
+schema-3 grants only after 003 is verified. Schema-wide SELECT allows
+journal and catalog verification including SHOW CREATE. Confirm with
+`SHOW GRANTS FOR 'taskcompass_phase13_app'@'127.0.0.1'` and the analogous
+migration account check. Audit/outbox DML is append-only for runtime. No
+DELETE, DDL, account administration, system-table writes or grant option is
+required. WorkEntry permits UPDATE only on the void projection and revision.
+The privilege list is subject to native verification.
+
+```sql
+GRANT INSERT, UPDATE ON taskcompass_phase13_test.Task TO 'taskcompass_phase13_app'@'127.0.0.1';
+GRANT INSERT, UPDATE ON taskcompass_phase13_test.Pillar TO 'taskcompass_phase13_app'@'127.0.0.1';
+GRANT INSERT, UPDATE ON taskcompass_phase13_test.Project TO 'taskcompass_phase13_app'@'127.0.0.1';
+GRANT INSERT, UPDATE ON taskcompass_phase13_test.Objective TO 'taskcompass_phase13_app'@'127.0.0.1';
+GRANT INSERT ON taskcompass_phase13_test.CommandRecord TO 'taskcompass_phase13_app'@'127.0.0.1';
+GRANT INSERT ON taskcompass_phase13_test.LocalChange TO 'taskcompass_phase13_app'@'127.0.0.1';
+GRANT INSERT, UPDATE ON taskcompass_phase13_test.Context TO 'taskcompass_phase13_app'@'127.0.0.1';
+GRANT INSERT, UPDATE ON taskcompass_phase13_test.TaskContext TO 'taskcompass_phase13_app'@'127.0.0.1';
+GRANT INSERT, UPDATE (voidedAt, voidedByCommandId, localRevision)
+   ON taskcompass_phase13_test.WorkEntry TO 'taskcompass_phase13_app'@'127.0.0.1';
+GRANT INSERT, UPDATE (timeZone, dayStatus, closureCommandId, lastCommandId, updatedAt, localRevision)
+   ON taskcompass_phase13_test.TaskDayDisposition TO 'taskcompass_phase13_app'@'127.0.0.1';
+```
+
+In addition to the grant inspection, the runtime account must get a
+privilege-denied response to each of these zero-row DML probes on schema 3.
+Use only the approved fixture and confirm the actual authenticated identity
+first. Run one statement at a time, capturing the exit code and diagnostic.
+An unexpected success blocks the privilege gate.
+
+```sql
+SELECT DATABASE(), CURRENT_USER(), @@port;
+DELETE FROM Task WHERE 1=0;
+UPDATE SchemaMigration SET appliedAt=appliedAt WHERE 1=0;
+UPDATE CommandRecord SET afterSnapshot=afterSnapshot WHERE 1=0;
+UPDATE LocalChange SET immutablePayload=immutablePayload WHERE 1=0;
+UPDATE WorkEntry SET note=note WHERE 1=0;
+```
+
+**F-DB-02 — Bootstrap, seed and baseline.** From a clean native build
+directory, run with the migration principal and the tested strict date modes.
+On Windows use the corresponding `.exe` binaries. Use a private Bash shell
+without trace. Close it after the operation. The password prompt below is
+for authentication. Require an empty catalog before bootstrap and exit on
+any failed command.
+
+```bash
+set -e
+export TASKCOMPASS_PHASE13_TEST_DB_ISOLATED=1 TASKCOMPASS_PHASE13_TEST_DB_HOST=127.0.0.1
+export TASKCOMPASS_PHASE13_TEST_DB_PORT=3313 TASKCOMPASS_PHASE13_TEST_DB_NAME=taskcompass_phase13_test
+export TASKCOMPASS_PHASE13_TEST_DB_USER=taskcompass_phase13_test
+read -rsp 'Isolated migration password: ' TASKCOMPASS_PHASE13_TEST_DB_PASSWORD
+printf '\n'
+export TASKCOMPASS_PHASE13_TEST_DB_PASSWORD
+./TaskCompassMigrate --phase13-test --apply --to-version 2
+./TaskCompassMigrate --phase13-test --verify --to-version 2
+```
+
+Use the runtime shell below for a populated fixture. Create two synthetic
+tasks (one independent, one owned by a synthetic project). Complete and
+reopen the owned task once. Verify schema-2 legacy controls and matching
+command/outbox records, with schema-3 controls absent. Leave the empty
+fixture unseeded. Close all runtime clients before migration. Capture a
+schema-2 dump, ordered Table/HEX projections of all original rows per the
+schema-2 manifest, grants and the following metadata. Save the UUID and
+version-2 schema fingerprint for review. Check the actual server modes in
+native QMYSQL sessions. Require strict mode, NO_ZERO_DATE, NO_ZERO_IN_DATE,
+no ALLOW_INVALID_DATES, and both FK and CHECK enforcement. Any instance
+configuration changes require separate review.
+
+```bash
+mariadb --no-defaults --protocol=TCP -h 127.0.0.1 -P 3313 -u taskcompass_phase13_test -p \
+   taskcompass_phase13_test -e 'SELECT DATABASE(),CURRENT_USER(),@@port,@@datadir,VERSION(),@@SESSION.sql_mode,@@foreign_key_checks,@@check_constraint_checks; SELECT id FROM Dataset; SELECT version,checksum,schemaFingerprint FROM SchemaMigration ORDER BY version; SELECT version,attemptState,lastCompletedStep FROM MigrationAttempt ORDER BY version;'
+```
+
+**F-DB-03 — Apply 003 and verify.** Approval must identify the reviewed
+dataset UUID, schema-2 fingerprint, migration 003 checksum, pre-migration
+backup digest, target and recovery route. Print the embedded SQL offline for
+comparison. Run apply once from the migration shell above. Reconnect for
+verification. Stop and capture journal/DDL on any error before further writes.
+
+```bash
+./TaskCompassMigrate --print-migration 3
+./TaskCompassMigrate --phase13-test --apply --to-version 3 \
+   --expected-dataset '<reviewed-fixture-uuid>' \
+   --expected-baseline-fingerprint '<verified-v2-sha256>'
+./TaskCompassMigrate --phase13-test --verify --to-version 3
+mariadb --no-defaults --protocol=TCP -h 127.0.0.1 -P 3313 -u taskcompass_phase13_test -p \
+   taskcompass_phase13_test -e 'SELECT version,checksum,schemaFingerprint FROM SchemaMigration ORDER BY version; SELECT version,attemptState,lastCompletedStep FROM MigrationAttempt ORDER BY version; SELECT id,priority,HEX(manualOrderKey) FROM Task ORDER BY manualOrderKey,CAST(id AS BINARY);'
+```
+
+Expect versions 1–3, completed attempts 2 and 3, attempt 3 step 10, the
+approved checksum, unchanged old row projections, default priority 5 and
+canonical backfilled ranks in deterministic UUID order. Inspect named
+checks, generated keys, composite FK ordering and binary rank bytes per
+the [Stage A compatibility cases](#mariadb-compatibility-details-and-fallback-gate). Verify that
+the runtime account can run the application verifier and cannot perform the
+prohibited operations. Test denied DDL and unauthorized DML only with
+separately approved disposable probe objects/transactions and compare state
+if a grant unexpectedly permits a statement.
+
+Confirm the observed schema and account against `DATABASE()` and
+`CURRENT_USER()` before each probe. For the empty fixture the backfill
+query returns zero task rows. For a failed 003 verify that an ordinary
+desktop connection refuses unverified catalog/journal state. Capture
+`SHOW CREATE TABLE` for affected tables and the actual step reached
+before considering any recovery.
+
+**F-DB-04 — Native runtime.** With a verified fixture and approved runtime
+grants, open two native QMYSQL sessions from the runtime build. This is
+the runtime shell setup for both the schema-2 baseline and schema-3 cases.
+
+```bash
+export TASKCOMPASS_DB_ISOLATED=1 TASKCOMPASS_DB_HOST=127.0.0.1 TASKCOMPASS_DB_PORT=3313
+export TASKCOMPASS_DB_NAME=taskcompass_phase13_test TASKCOMPASS_DB_USER=taskcompass_phase13_app
+read -rsp 'Isolated runtime password: ' TASKCOMPASS_DB_PASSWORD
+printf '\n'
+export TASKCOMPASS_DB_PASSWORD
+./TaskCompass
+```
+
+Before the first live launch, run `./TaskCompassDbDiagnostic` without
+arguments from the native build directory to check that QMYSQL is available
+and loadable. This invocation is offline. The desktop verifies the selected
+database and authenticated account at connection time.
+
+| Check | Action and expected result |
+| --- | --- |
+| Contexts and ordering | Create contexts A and B plus unassigned work. Assign two tasks to A, set one to priority 2 and move it before a priority-5 task in B. Preview and persisted state agree, the moved task adopts 5, and unrelated priorities stay fixed. Use the keyboard path for the reverse direction. Archive a context and verify its links survive and group as No context. Drop a linked task in No context and verify the link is cleared. Delete with confirmation, undo and redo, checking identical restored IDs and no lost tasks. |
+| Mixed daily commands | In the moved task record worked progress, add two sessions, close today, resume, replace a session note, and complete/reopen. Undo and redo in reverse/forward command order. Compare the original link/rank, date, void projections and immutable correction events. Recheck the previous date under a controlled midnight/zone boundary, using a test clock in the native probe and no system clock changes. |
+| Restart | Close both applications, capture a sorted full logical projection including task/context/link/work/disposition rows and receipt/outbox payload HEX, restart the fixture server and reopen the app. Re-export and compare bytewise on the same platform. Verify the GUI state and empty new session undo stack. |
+| Concurrent revisions | Prepare a move in session A, update its destination anchor in B, then submit A's old preview. Expect stale rejection without a receipt, outbox or participant change. Repeat with two same-gap requests, a conflicting work correction, and stale undo after another client changes the task. Verify fresh retries are consciously reissued and use fresh revisions. |
+| Faults and ambiguous commit | Under the native probe, inject a failure at each `afterWrite` ordinal for a cross-context move, context delete, work replacement and closure. Verify complete rollback with a separate connection. Exercise both committed and absent pairs for a lost acknowledgment, plus inconsistent audit/outbox refusal using an approved synthetic probe. No automatic replay. Inject migration journal/DDL/backfill failures on throwaway instances via the existing `afterStep` hook and inspect actual catalog and attempt state before any recovery. |
+| Driver and DDL probes | Test prepared QMYSQL parameters for 127/128/129-byte rank boundaries, highest signed priority, NULL projections, non-ASCII text and valid/invalid date boundaries. Check named constraints and verify session modes in each connection. Collect native driver/plugin provenance, SQLSTATE and vendor codes, generated key behavior and composite FK cases. |
+
+For the restart and rollback comparisons, pause writes and use this
+data-only export from the reviewed instance. Keep each capture under a new
+name in the protected evidence directory. Repeat with `--result-file=after.rows.sql`
+and compare `cmp before.rows.sql after.rows.sql`. A rollback or restart
+leaves these rows identical. After a successful command use ordered SQL
+rows and payload bytes to account for the expected changes. A version
+or dataset mismatch, missing audit/outbox row, or payload mismatch blocks
+the gate. The join is limited to version-3 audit records.
+
+```bash
+mariadb-dump --no-defaults --protocol=TCP -h 127.0.0.1 -P 3313 -u taskcompass_phase13_app -p \
+   --single-transaction --skip-lock-tables --skip-add-locks --skip-disable-keys --skip-triggers --no-create-info \
+   --skip-extended-insert --skip-comments --skip-dump-date --order-by-primary --hex-blob \
+   --result-file=before.rows.sql taskcompass_phase13_test
+```
+
+```sql
+SELECT id, datasetId, priority, HEX(manualOrderKey), localRevision FROM Task ORDER BY id;
+SELECT id, sortKey, archivedAt, deletedAt, localRevision FROM Context ORDER BY id;
+SELECT id, taskId, contextId, deletedAt, localRevision FROM TaskContext ORDER BY id;
+SELECT id, taskId, workDate, timeZone, kind, HEX(note), correctsEntryId,
+       voidedAt, voidedByCommandId, localRevision FROM WorkEntry ORDER BY id;
+SELECT taskId, workDate, timeZone, dayStatus, closureCommandId, lastCommandId, localRevision
+  FROM TaskDayDisposition ORDER BY taskId, workDate;
+SELECT a.operationId FROM CommandRecord a LEFT JOIN LocalChange c
+  ON c.datasetId=a.datasetId AND c.operationId=a.operationId
+  WHERE a.payloadVersion=3 AND (c.id IS NULL OR c.id<>a.id OR c.payloadVersion<>3
+     OR c.localRevision<>a.resultingRevision OR BINARY c.immutablePayload<>BINARY a.afterSnapshot);
+SELECT c.operationId FROM LocalChange c LEFT JOIN CommandRecord a
+  ON a.datasetId=c.datasetId AND a.operationId=c.operationId
+  WHERE c.payloadVersion=3 AND (a.id IS NULL OR a.payloadVersion<>3);
+```
+
+The ordinary CTest inventory remains offline. Existing integration
+executables target earlier schemas and are unsuitable for these new runs.
+The exact CLI commands above cover the available migration and GUI paths.
+Before approval of automated fault injection, controlled-clock and native
+binding probes, implement and review an allowlisted standalone runner and
+fixture SQL with pinned IDs, exact invocation, rollback points and projections.
+No such runner is claimed ready by this plan. An approval for migration
+alone must not authorize these additional writes.
+
+**F-DB-05 — Backup and restoration.** Use the schema-wide SELECT runtime
+account for a transactional logical dump with writers paused and confirm
+dump privileges on each server. Use unique protected evidence directories
+and capture hashes before any restore. Use the fresh port 3314 target
+with the same schema name, approved restore principal and sufficient
+fixture-only DDL/DML grants. Verify destination identity and empty catalog
+before loading. These commands assume the current working directory is that
+new protected evidence directory. Use `baseline-v2.sql` for the pre-003
+backup and `verified-v3.sql` for the post-runtime backup. Use the matching
+native dump and restore tools. Restore provisioning and execution are
+separate approvals.
+
+On port 3314 only, provision `taskcompass_phase13_restore@127.0.0.1`
+with its own secret and schema-level `SELECT, CREATE, INSERT`. Keep the
+same-name migration account on that instance SELECT-only for verification.
+Do not grant restore privileges to the application principal.
+
+```sql
+CREATE USER 'taskcompass_phase13_restore'@'127.0.0.1' IDENTIFIED BY '<restore-secret>';
+GRANT SELECT, CREATE, INSERT ON taskcompass_phase13_test.*
+   TO 'taskcompass_phase13_restore'@'127.0.0.1';
+```
+
+```bash
+set -e
+set -o noclobber
+dump=verified-v3.sql
+mariadb-dump --no-defaults --protocol=TCP -h 127.0.0.1 -P 3313 -u taskcompass_phase13_app -p \
+   --single-transaction --skip-lock-tables --skip-add-locks --skip-disable-keys \
+   --skip-add-drop-table --skip-triggers --hex-blob \
+   --result-file="$dump" taskcompass_phase13_test
+sha256sum "$dump" > "$dump.sha256"
+sha256sum -c "$dump.sha256"
+mariadb --no-defaults --protocol=TCP -h 127.0.0.1 -P 3314 -u taskcompass_phase13_restore -p \
+   taskcompass_phase13_test < "$dump"
+TASKCOMPASS_PHASE13_TEST_DB_PORT=3314 ./TaskCompassMigrate --phase13-test --verify --to-version 3
+```
+
+Use a new output name for every dump because the native dump program
+opens `--result-file` itself. The verification command assumes the
+port-3314 migration credential is already loaded in the shell. Compare
+verified version and dataset, ordered logical rows and rank/payload
+bytes, and read the restored state through the runtime GUI on port
+3314. On DDL failure or unknown apply result, keep the interrupted 3313
+fixture intact and restore the verified schema-2 backup into a separate
+approved empty target. Verify with `--to-version 2`. There is no in-place
+down migration or automatic replay. Compare same-platform dumps via stable
+logical projections where formatting differs, retaining original bytes and
+checksums as evidence.
+
+### Approval Requested — Stage F offline review and isolated plan
+
+Review the integration evidence and the proposed isolated validation.
+Before any live step, approve the specific platform, endpoint and data
+directory, new identities and grants, exact operation and expected state
+changes, evidence destination, and backup/recovery procedure. Review
+provisioning, 003 apply, write/fault probes and restore separately.
+The native Windows offline regression may run with stages 09 and 10.
+Stage G requires separate authorization.

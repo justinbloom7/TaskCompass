@@ -472,6 +472,46 @@ void taskMoveTests() {
    check(primaryContext(f.repo.snapshot, moving.id)->contextId == empty.id && !effectiveContext(f.repo.snapshot, moving.id));
 }
 
+void mixedCommandHistoryTests() {
+   Fixture f;
+   const auto moving = f.capture("Moving");
+   const auto anchor = f.capture("Anchor");
+   const auto source = f.create("Source");
+   const auto destination = f.create("Destination");
+   f.assign(moving.id, source.id);
+   f.assign(anchor.id, destination.id);
+   f.commands.execute(TaskPriorityCommand{anchor.id, f.repo.snapshot.tasks.back().localRevision, 2});
+   const auto task = [&] { return std::get<Task>(*findEntity(f.repo.snapshot, entityKey(moving))); };
+   const auto initial = task();
+   const auto initialLink = primaryContext(f.repo.snapshot, moving.id)->id;
+   const auto move = previewTaskMove(f.repo.snapshot, {moving.id, destination.id, TaskMovePosition::BEFORE, anchor.id});
+   f.commands.execute(move);
+   const auto moved = task();
+   const auto day = utcWorkDay(f.now);
+   f.commands.execute(DailyCommand{DailyOperation::DONE_TODAY, moving.id, task().localRevision, day});
+   const auto *closed = findDayDisposition(f.repo.snapshot, moving.id, day.date);
+   check(closed && closed->closureCommandId && workedOn(f.repo.snapshot, moving.id, day.date));
+   f.commands.execute(TaskCommand{TaskOperation::COMPLETE, moving.id, task().localRevision, {}, {},
+                                  {}, false, {}, day});
+   check(task().status == TaskStatus::COMPLETED);
+
+   f.commands.undo();
+   check(task().status == TaskStatus::ACTIVE && workedOn(f.repo.snapshot, moving.id, day.date));
+   f.commands.undo();
+   check(!findDayDisposition(f.repo.snapshot, moving.id, day.date)->closureCommandId);
+   check(!workedOn(f.repo.snapshot, moving.id, day.date));
+   f.commands.undo();
+   check(task().priority == initial.priority && task().manualOrderKey == initial.manualOrderKey);
+   check(primaryContext(f.repo.snapshot, moving.id)->id == initialLink);
+   f.commands.redo();
+   check(task().priority == 2 && task().manualOrderKey == moved.manualOrderKey);
+   check(primaryContext(f.repo.snapshot, moving.id)->contextId == destination.id);
+   f.commands.redo();
+   f.commands.redo();
+   check(task().status == TaskStatus::COMPLETED && workedOn(f.repo.snapshot, moving.id, day.date));
+   check(findDayDisposition(f.repo.snapshot, moving.id, day.date)->closureCommandId.has_value());
+}
+
 void taskMoveNormalizationTests() {
    Fixture f;
    const auto first = f.capture("First");
@@ -644,6 +684,7 @@ int main(int argc, char **argv) {
       priorityBoundedRefusalTests();
       seededPriorityBandTests();
       taskMoveTests();
+      mixedCommandHistoryTests();
       taskMoveNormalizationTests();
       taskMoveMimeTests();
       modelAndCodecTests(application.arguments());
