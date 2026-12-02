@@ -2,14 +2,14 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A, B and C accepted. Stage D Linux and Windows offline validation passed. Interactive GUI results and owner acceptance are pending.**
+**Current status — Stages A, B and C accepted. Stage D Linux and Windows offline validation passed. Linux interactive GUI checks passed. Windows interactive checks and owner acceptance are pending.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
 The owner authorized Stage C source work. See the [Stage C record](#stage-c-task-priorities-and-persistent-order).
 See the [Stage C native Windows result](#2026-11-23-native-windows-stage-c-result).
 The owner authorized Stage D source work. See the [Stage D review](#stage-d-grouped-task-reordering).
-See the [Stage D interactive checkpoints](#stage-d-windows-interactive-checkpoints).
+See the [Stage D interactive checkpoints](#stage-d-interactive-checkpoints-linux-and-windows).
 Stage E and every database execution require separate explicit authorization.
 
 ## Baseline and authorization
@@ -2094,10 +2094,30 @@ The reported snapshots are
 This entry records the supplied console output. The saved Windows files
 were not independently read.
 
-### Stage D Windows interactive checkpoints
+### Stage D interactive checkpoints (Linux and Windows)
 
-Use the exact build from the automated pass. From the repository root in
-UCRT64, launch:
+The Linux and Windows automated runs are complete. The [owner-reported Linux
+interactive run](#2026-12-01-linux-stage-d-interactive-result) passed all eight
+checkpoints. The same checklist applies to the pending Windows run. Record
+the platform with each result.
+
+On Linux, launch the memory-only fixture from the existing offline build:
+
+```bash
+/tmp/taskcompass-stage-d/OrganizationDesktopTests --manual-task-order
+```
+
+If that temporary build is unavailable, rebuild the fixture from the
+repository root with the following database-free commands, then launch it
+as above:
+
+```bash
+cmake -S . -B /tmp/taskcompass-stage-d -DBUILD_TESTING=ON
+cmake --build /tmp/taskcompass-stage-d --target OrganizationDesktopTests -j 2
+```
+
+On Windows, use the exact build from the automated pass. From the repository
+root in UCRT64, launch:
 
 ```bash
 ./build-ucrt64-stage-d/run.4LfTmlR6/OrganizationDesktopTests.exe --manual-task-order
@@ -2146,7 +2166,7 @@ the line, preview beneath the table, and status bar.
 6. **D-06 — No-write cases.** Drag **Home B** over a valid destination
    and pause. The preview appears and the visible order and Undo remain
    unchanged. Press **Esc** while still dragging. Then repeat and release
-   over a non-target such as the search field. Finally, drop Home B just
+   over a non-target such as the menu bar or the Filter tasks box. Finally, drop Home B just
    above **Home C**, its current successor. Expect **A, B, C** at priority
    5, original assignments, Undo still disabled, and no lingering line
    or preview after each attempt.
@@ -2180,3 +2200,30 @@ Agent documentation checks used `git rev-parse HEAD`,
 milestone changed, so the application build and tests were not rerun.
 Stage D acceptance awaits the interactive results and explicit owner
 approval. Stage E and database execution retain separate approval gates.
+
+#### 2026-12-01 Linux Stage D interactive result
+
+The owner reported the following results for the memory-only Linux Stage D
+interactive checklist:
+
+| Checkpoint | Result |
+| --- | --- |
+| D-01 — Baseline | PASS |
+| D-02 — Same group and exact undo | PASS |
+| D-03 — Cross-context successor and hidden anchor | PASS |
+| D-04 — Boundary and end placement | PASS |
+| D-05 — Empty group and clearing an archived link | PASS |
+| D-06 — No-write cases | PASS |
+| D-07 — Autoscroll | PASS |
+| D-08 — Keyboard and view guards | PASS |
+
+**Linux interactive GUI result: 8/8 passed.** This records the owner’s
+reported checkpoint results. The owner did not supply a separate run
+revision, fixture command transcript or screenshots. The Linux and Windows
+automated results remain as previously recorded. Windows interactive testing
+and formal Stage D acceptance are still pending. Stage E and database
+execution require separate approval.
+
+Only this milestone changed. The documentation check used
+`git diff --check`. No build, test or database operation was needed for
+this evidence update.
