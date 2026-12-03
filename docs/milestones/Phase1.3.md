@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted. The Stage F offline gate is formally accepted. Linux F-DB-01 provisioning passed. F-DB-02 approval is pending.**
+**Current status — Stages A through E accepted. The Stage F offline gate is formally accepted. Linux F-DB-01 is formally accepted. Revision transition and F-DB-02 execution are pending approval.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -3390,3 +3390,99 @@ The first IntegrationDatabaseScripts run exposed a stale mock call log after
 the changed prompt, which was corrected before the focused rerun passed.
 Native Windows and live validation for these changes remain unexecuted.
 F-DB-02 remains a separate approval gate.
+
+### 2026-12-03 — F-DB-01 acceptance and fixture revision transition
+
+The owner formally accepted Linux F-DB-01 for `run-linux-02` and approved the
+development credential policy for future Linux and Windows milestones.
+Both existing fixture directories and the original Stage 11 completion marker,
+provisioning revision and evidence were preserved. The implementation below
+supersedes the former requirement to hold the original HEAD indefinitely.
+
+The runner now supports two offline Stage 11 actions for a provisioned
+fixture. `--review-transition` shows the current and proposed revisions,
+changed paths, exact diff SHA-256, and compatibility checksums.
+`--approve-transition` records the transition only with the separately
+approved digest and current revision. It appends a numbered JSON record
+under the fixture's `revision-transitions/` directory and leaves existing
+markers intact. The existing checkpoint lock serializes this with live
+work. The runner rejects backward or unapproved transitions, incomplete
+checkpoints, changed provisioning records and incompatible schema assets.
+It compares committed 001–003, both schema manifests and the Qt resource
+manifest against the original provisioning revision. This procedure does
+not connect to MariaDB. Stage 12 still verifies the live isolated PID,
+listener and both authenticated logins, and requires an empty catalog
+before applying migrations.
+
+Only Markdown working-tree edits are eligible to coexist with a reviewed
+HEAD. A committed docs-only change can use an approved transition and
+reuse the previous approved build if its binary hashes and embedded SQL
+match. Changes outside Markdown require a build at the new approved
+revision. The runner checks the build stamp, executable SHA-256 values
+and embedded migration bytes before a live checkpoint.
+
+The existing committed changes from `67a83cc30066292334d475ece2c0e2f5bac5a1c9`
+through `b7c2808841c6870fe0b4227a78838e4391aafb18` cover credential policy,
+operator documentation, the provisioning/restore scripts and their offline
+fixtures. No migration, schema manifest or resource manifest differs.
+The new runner and test changes remain uncommitted. Once committed,
+review the full diff from the original provisioning revision before
+approving the resulting target.
+
+#### Offline checks
+
+`python3 tests/Phase13LinuxValidationMocks.py` passed 13/13.
+The added cases checked review without writes, correct diff approval,
+preserved original marker, detection of changed provisioning evidence,
+incomplete checkpoint refusal, schema checksum refusal, and build reuse
+for unchanged non-documentation inputs. Ran `python3 -m py_compile
+scripts/phase13/linux-db-validation.py`, Bash syntax checks for Stage 11
+and 12, and `git diff --check`. Also inspected the saved run-linux-02
+provisioning evidence, checked the original build stamp and verified that
+`TaskCompassMigrate --print-migration` emits byte-identical SQL for 001–003.
+No revision record was appended to the real fixture. No database operation,
+provisioning rerun, or full regression suite was run.
+
+#### Approval requested — revision transition and F-DB-02 execution
+
+After the owner commits the reviewed source changes, use the committed
+revision below. The first command is an offline review. Then approve the
+printed source revision and diff SHA-256 explicitly. The second command
+records that separate approval. Use a fresh build directory for this
+source-changing transition.
+
+```bash
+fixture=/home/justin/repo/TaskCompass/build-phase13-db/run-linux-02
+build=/home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-schema2
+original=67a83cc30066292334d475ece2c0e2f5bac5a1c9
+revision=$(git rev-parse HEAD)
+git diff "$original" "$revision"
+bash scripts/phase13/11-provisioning.sh --review-transition \
+   --fixture "$fixture" --from-revision "$original" --revision "$revision"
+```
+
+```bash
+bash scripts/phase13/11-provisioning.sh --approve-transition \
+   --fixture "$fixture" --from-revision "$original" --revision "$revision" \
+   --reviewed-diff-sha256 '<explicitly-approved-diff-sha256>' &&
+bash scripts/phase13/11-provisioning.sh --prepare-build \
+   --revision "$revision" --build-dir "$build"
+```
+
+**Await separate F-DB-02 execution approval before running this command.**
+
+```bash
+bash scripts/phase13/12-bootstrap.sh --execute \
+   --fixture "$fixture" --revision "$revision" --build-dir "$build"
+```
+
+The scope is only the existing `run-linux-02` fixture on 127.0.0.1:3313.
+Stage 12 prompts once per account, verifies fixture identity and an empty
+schema, applies migrations 001 and 002, explicitly verifies schema 2,
+grants the reviewed schema-2 runtime DML, and seeds two synthetic tasks with
+audited completion and reopening. It saves the baseline dump, checksum,
+dataset UUID and schema fingerprint. Expect `12.done.json`,
+`12-evidence/baseline-v2.sql` and `baseline.json`. On failure, stop and
+preserve the partial fixture and evidence for review. Migration 003,
+changes to any existing development database, and Stage G remain outside
+this approval.

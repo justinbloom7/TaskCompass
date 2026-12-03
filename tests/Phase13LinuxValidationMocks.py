@@ -4,6 +4,7 @@
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import tempfile
 import unittest
@@ -95,6 +96,67 @@ class FixtureGuards(unittest.TestCase):
             VALIDATION.new_file(path, "overwrite")
          self.assertEqual(VALIDATION.file_hash(path),
                           "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+
+
+class RevisionGuards(unittest.TestCase):
+   def setUp(self):
+      temp = tempfile.TemporaryDirectory()
+      self.addCleanup(temp.cleanup)
+      self.root = Path(temp.name)
+      self.instance = VALIDATION.Instance(self.root, 3313)
+      self.original = "1" * 40
+      self.new = "2" * 40
+      self.identity = {"11.done.json": "fixture-checksum"}
+      self.record = {"from": self.original, "to": self.new, "provisioning": self.identity,
+                     "schemaInputs": {"001.sql": "migration-checksum"}, "diffSha256": "approved"}
+      self.args = SimpleNamespace(from_revision=self.original, revision=self.new,
+                                  approve_transition=False, reviewed_diff_sha256=None)
+      VALIDATION.save(self.root / "11.done.json", {"revision": self.original})
+
+   def test_review_is_read_only_and_approval_requires_exact_digest(self):
+      directory = self.root / "revision-transitions"
+      with patch.object(VALIDATION, "transition_record", return_value=self.record):
+         VALIDATION.approve_transition(self.instance, self.args, [self.original], self.identity)
+         self.assertFalse(directory.exists())
+         self.args.approve_transition = True
+         with self.assertRaisesRegex(RuntimeError, "diff SHA-256"):
+            VALIDATION.approve_transition(self.instance, self.args, [self.original], self.identity)
+         self.assertFalse(directory.exists())
+         self.args.reviewed_diff_sha256 = "approved"
+         VALIDATION.approve_transition(self.instance, self.args, [self.original], self.identity)
+         self.assertEqual(VALIDATION.load(directory / "0001.json"), self.record)
+         self.assertEqual(VALIDATION.load(self.root / "11.done.json"), {"revision": self.original})
+
+   def test_chain_rejects_modified_provisioning_evidence(self):
+      directory = self.root / "revision-transitions"
+      directory.mkdir(mode=0o700)
+      VALIDATION.save(directory / "0001.json", self.record)
+      with patch.object(VALIDATION, "provisioning_identity", return_value=(self.original, self.identity)), \
+           patch.object(VALIDATION, "schema_inputs", return_value=self.record["schemaInputs"]), \
+           patch.object(VALIDATION, "transition_record", return_value=self.record):
+         self.assertEqual(VALIDATION.revision_chain(self.instance)[0], [self.original, self.new])
+      with patch.object(VALIDATION, "provisioning_identity", return_value=(self.original, {})):
+         with self.assertRaisesRegex(RuntimeError, "Invalid fixture revision history"):
+            VALIDATION.revision_chain(self.instance)
+
+   def test_incomplete_checkpoint_and_schema_change_are_rejected(self):
+      (self.root / "12-evidence").mkdir()
+      with patch.object(VALIDATION, "transition_record") as record:
+         with self.assertRaisesRegex(RuntimeError, "Checkpoint 12 is incomplete"):
+            VALIDATION.approve_transition(self.instance, self.args, [self.original], self.identity)
+         record.assert_not_called()
+      with patch.object(VALIDATION, "run"), patch.object(VALIDATION, "schema_inputs", side_effect=[{}, {"changed": True}]):
+         with self.assertRaisesRegex(RuntimeError, "checksum changed"):
+            VALIDATION.transition_record(self.instance, self.original, self.new, self.identity, self.original)
+
+   def test_unchanged_non_documentation_sources_can_reuse_build(self):
+      VALIDATION.save(self.root / "phase13-build.json", {"revision": self.original, "binaries": {}})
+      with patch.object(VALIDATION, "git_bytes", side_effect=[b"", b"001", b"002", b"003"]), \
+           patch.object(VALIDATION, "run", side_effect=[SimpleNamespace(stdout=value) for value in (b"001", b"002", b"003")]):
+         VALIDATION.verify_build(self.root, self.new, [self.original, self.new], ())
+      with patch.object(VALIDATION, "git_bytes", return_value=b"src/changed.cpp"):
+         with self.assertRaisesRegex(RuntimeError, "Prepare a build"):
+            VALIDATION.verify_build(self.root, self.new, [self.original, self.new], ())
 
 
 if __name__ == "__main__":

@@ -266,12 +266,127 @@ def file_hash(path):
       return digest.hexdigest()
 
 
+REVISION = r"[0-9a-f]{40}"
+DOCS_EXCLUSION = ":(exclude,glob)**/*.md"
+SCHEMA_INPUTS = (
+   "migrations/mariadb/001_PersistentTaskFoundation.sql",
+   "migrations/mariadb/002_OrganizationalManagement.sql",
+   "migrations/mariadb/003_ContextsAndDailyWork.sql",
+   "migrations/mariadb/SchemaManifest.json",
+   "migrations/mariadb/Schema3Manifest.json",
+   "src/infrastructure/storage/Migrations.qrc",
+)
+CHECKPOINTS = ("11", "12", "13", "14", "14-restart", "15", "15-restore")
+
+
+def git_bytes(*args):
+   return run(["git", "-C", REPO, *args], stdout=subprocess.PIPE).stdout
+
+
+def reviewed_checkout(revision):
+   require(revision and re.fullmatch(REVISION, revision)
+           and git_bytes("rev-parse", "HEAD").decode("ascii").strip() == revision
+           and not git_bytes("status", "--porcelain", "--untracked-files=all", "--", ".", DOCS_EXCLUSION),
+           "HEAD must match the reviewed revision and source changes must be committed (Markdown edits are allowed).")
+
+
+def schema_inputs(revision):
+   return {path: hashlib.sha256(git_bytes("show", f"{revision}:{path}")).hexdigest() for path in SCHEMA_INPUTS}
+
+
+def provisioning_identity(instance):
+   root = instance.root.parent
+   allocation = load(root / "allocated.json")
+   original = allocation["revision"]
+   require(re.fullmatch(REVISION, original) and allocation["root"] == str(root)
+           and load(root / "11.done.json") == {"revision": original},
+           "Provisioning evidence does not match this fixture.")
+   evidence = root / "11-evidence"
+   for account in (MIGRATOR, RUNTIME):
+      identity = load(evidence / f"{account}.json")
+      require(identity[:5] == [str(instance.port), str(instance.data) + "/", str(instance.socket),
+                              f"{account}@127.0.0.1", SCHEMA], "Saved provisioning identity differs.")
+   paths = ["allocated.json", "11.done.json", "3313/server.cnf"]
+   paths += [f"11-evidence/{account}.{suffix}" for account in (MIGRATOR, RUNTIME) for suffix in ("json", "grants")]
+   require(instance.config.read_text(encoding="utf-8") == instance.configuration(), "Fixture configuration changed.")
+   return original, {path: file_hash(root / path) for path in paths}
+
+
+def revision_chain(instance):
+   root = instance.root.parent
+   original, identity = provisioning_identity(instance)
+   revisions = [original]
+   directory = root / "revision-transitions"
+   if directory.exists() or directory.is_symlink():
+      private_directory(directory)
+      for index, path in enumerate(sorted(directory.iterdir()), 1):
+         record = load(path)
+         require(path.name == f"{index:04d}.json" and record["from"] == revisions[-1]
+                 and re.fullmatch(REVISION, record["to"]) and record["to"] not in revisions
+                 and record["provisioning"] == identity and record["schemaInputs"] == schema_inputs(original)
+                 and record == transition_record(instance, revisions[-1], record["to"], identity, original),
+                 "Invalid fixture revision history.")
+         revisions.append(record["to"])
+   return revisions, identity
+
+
+def transition_record(instance, previous, revision, identity, original):
+   # Require a forward transition and byte-identical schema assets, even for
+   # changes that have no currently applied migration.
+   run(["git", "-C", REPO, "merge-base", "--is-ancestor", previous, revision])
+   hashes = schema_inputs(original)
+   require(schema_inputs(revision) == hashes, "Migration, manifest or resource checksum changed.")
+   diff = git_bytes("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
+                    "--full-index", "--binary", previous, revision, "--")
+   files = git_bytes("diff", "--name-status", "--no-renames", previous, revision, "--").decode("utf-8").splitlines()
+   return {"from": previous, "to": revision, "fixture": str(instance.root.parent),
+           "provisioningRevision": original, "provisioning": identity, "schemaInputs": hashes,
+           "diffSha256": hashlib.sha256(diff).hexdigest(), "changedFiles": files}
+
+
+def approve_transition(instance, args, revisions, identity):
+   root = instance.root.parent
+   require(args.from_revision == revisions[-1] and args.revision not in revisions,
+           "Transition must start at the current approved revision and target a new revision.")
+   for checkpoint in CHECKPOINTS:
+      marker = root / f"{checkpoint}.done.json"
+      evidence = root / f"{checkpoint}-evidence"
+      if marker.exists() or evidence.exists():
+         require(marker.exists() and load(marker)["revision"] in revisions,
+                 f"Checkpoint {checkpoint} is incomplete or has unapproved provenance. Inspect before transitioning.")
+   record = transition_record(instance, revisions[-1], args.revision, identity, revisions[0])
+   print(json.dumps(record, indent=2))
+   if args.approve_transition:
+      require(args.reviewed_diff_sha256 == record["diffSha256"], "Explicit approval of the reviewed diff SHA-256 is required.")
+      directory = root / "revision-transitions"
+      directory.mkdir(mode=0o700, exist_ok=True)
+      private_directory(directory)
+      save(directory / f"{len(revisions):04d}.json", record)
+
+
+def verify_build(build, revision, revisions, binaries):
+   require(build and build.is_absolute(), "Supply the absolute path of the reviewed native build.")
+   stamp = load(build / "phase13-build.json")
+   built = stamp["revision"]
+   require(built in revisions and not git_bytes("diff", "--name-only", built, revision, "--", ".", DOCS_EXCLUSION),
+           "Source affecting validation changed. Prepare a build at the current approved revision.")
+   require(stamp == {"revision": built, "binaries": {name: file_hash(build / name) for name in binaries}},
+           "The build binaries do not match their reviewed provenance.")
+   for version, path in enumerate(SCHEMA_INPUTS[:3], 1):
+      embedded = run([build / "TaskCompassMigrate", "--print-migration", str(version)], stdout=subprocess.PIPE).stdout
+      require(embedded == git_bytes("show", f"{revision}:{path}"), "Embedded migration differs from reviewed bytes.")
+
+
 def main():
    parser = argparse.ArgumentParser(description=__doc__)
    parser.add_argument("stage", type=int, choices=PURPOSE)
    action = parser.add_mutually_exclusive_group()
    action.add_argument("--execute", action="store_true", help="Execute only after explicit approval of this operation.")
    action.add_argument("--prepare-build", action="store_true", help="Build and record reviewed binaries offline (Stage 11).")
+   action.add_argument("--review-transition", action="store_true", help="Review an offline revision transition (Stage 11).")
+   action.add_argument("--approve-transition", action="store_true", help="Record a separately approved revision transition (Stage 11).")
+   parser.add_argument("--from-revision")
+   parser.add_argument("--reviewed-diff-sha256")
    parser.add_argument("--build-dir", type=Path)
    parser.add_argument("--revision")
    parser.add_argument("--baseline-sha256", help="Reviewed schema-2 backup SHA-256 (Stage 13).")
@@ -284,7 +399,8 @@ def main():
    args = parser.parse_args()
    stage = args.stage
    print(PURPOSE[stage], flush=True)
-   if not (args.execute or args.prepare_build):
+   transition = args.review_transition or args.approve_transition
+   if not (args.execute or args.prepare_build or transition):
       return
    require(sys.platform == "linux" and os.getuid() != 0 and not os.environ.get("MSYSTEM"),
            "This procedure requires an unprivileged native Linux operator.")
@@ -296,10 +412,8 @@ def main():
    require(not args.restore or stage == 15, "--restore is only valid at Stage 15.")
    require(args.backup_sha256 is None or args.restore, "--backup-sha256 is only valid with --restore.")
    os.umask(0o077)
-   require(args.revision and re.fullmatch(r"[0-9a-f]{40}", args.revision)
-           and output(["git", "-C", str(REPO), "rev-parse", "HEAD"]).strip() == args.revision
-           and not output(["git", "-C", str(REPO), "status", "--porcelain"]),
-           "The clean checkout must match the explicitly reviewed revision.")
+   require(not transition or stage == 11, "Use Stage 11 to review or record a transition.")
+   reviewed_checkout(args.revision)
    build = args.build_dir
    binaries = ("TaskCompassMigrate", "TaskCompassSchema3Probe")
    if args.prepare_build:
@@ -307,8 +421,7 @@ def main():
       build.mkdir(mode=0o700)
       run(["cmake", "-S", REPO, "-B", build, "-G", "Ninja"])
       run(["cmake", "--build", build, "--target", *binaries, "--parallel", "2"])
-      require(output(["git", "-C", str(REPO), "rev-parse", "HEAD"]).strip() == args.revision
-              and not output(["git", "-C", str(REPO), "status", "--porcelain"]), "Source changed during build.")
+      reviewed_checkout(args.revision)
       run(["bash", REPO / "scripts/environment-report.sh", "--build-dir", build, "--output-dir", build / "evidence",
            "--context", "stage-f-linux-isolated-offline-build"])
       save(build / "phase13-build.json", {"revision": args.revision,
@@ -320,7 +433,7 @@ def main():
            f"Use an absolute fixture path directly under {base}/run-…")
    require(all(re.fullmatch(r"[/a-zA-Z0-9_.-]+", str(path)) for path in (root, REPO)), "Unsafe fixture path.")
    instance = Instance(root, 3313)
-   if stage == 11:
+   if stage == 11 and not transition:
       require("10.5.29-MariaDB" in output([BINS["server"], "--no-defaults", "--version"]),
               "The native server version differs from the approved Linux target.")
       require(not any(listener(port) for port in (3313, 3314)), "Fixture ports are occupied.")
@@ -330,23 +443,28 @@ def main():
       save(root / "allocated.json", {"revision": args.revision, "root": str(root)})
    private_directory(base)
    private_directory(root)
-   require(load(root / "allocated.json") == {"revision": args.revision, "root": str(root)},
-           "Fixture allocation belongs to another source revision or path.")
-   with (root / "checkpoint.lock").open("ab") as lock:
+   lock_path = root / "checkpoint.lock"
+   require(not lock_path.is_symlink(), "Unexpected fixture lock.")
+   with lock_path.open("xb" if stage == 11 and not transition else "r+b") as lock:
       fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-      execute_checkpoint(args, instance, root, build, binaries)
+      if stage == 11 and not transition:
+         revisions = [args.revision]
+      else:
+         revisions, identity = revision_chain(instance)
+         if transition:
+            approve_transition(instance, args, revisions, identity)
+            return
+         require(args.revision == revisions[-1], "Revision is not approved for this fixture.")
+      execute_checkpoint(args, instance, root, build, binaries, revisions)
 
 
-def execute_checkpoint(args, instance, root, build, binaries):
+def execute_checkpoint(args, instance, root, build, binaries, revisions):
    global CHECKPOINT_LOG
    stage = args.stage
    if stage != 11:
-      require(load(root / "11.done.json")["revision"] == args.revision, "Provisioning did not complete.")
-      require(build and build.is_absolute(), "Supply the absolute path of the reviewed native build.")
-      require(load(build / "phase13-build.json") == {"revision": args.revision, "binaries": {
-          name: file_hash(build / name) for name in binaries}},
-          "The build binaries do not match their reviewed provenance.")
+      verify_build(build, args.revision, revisions, binaries)
       instance.guard()
+
    suffix = "-restart" if args.restart else "-restore" if args.restore else ""
    evidence = root / f"{stage}{suffix}-evidence"
    evidence.mkdir(mode=0o700)
@@ -354,12 +472,12 @@ def execute_checkpoint(args, instance, root, build, binaries):
    with (evidence / "checkpoint.log").open("xb") as log:
       CHECKPOINT_LOG = log
       try:
-         execute_operation(args, instance, root, build, evidence, suffix)
+         execute_operation(args, instance, root, build, evidence, suffix, revisions)
       finally:
          CHECKPOINT_LOG = None
 
 
-def execute_operation(args, instance, root, build, evidence, suffix):
+def execute_operation(args, instance, root, build, evidence, suffix, revisions):
    stage = args.stage
    if stage == 11:
       accounts = [(MIGRATOR, "SELECT,CREATE,ALTER,INSERT,UPDATE"), (RUNTIME, "SELECT")]
@@ -381,11 +499,13 @@ def execute_operation(args, instance, root, build, evidence, suffix):
       migration = password(MIGRATOR)
       runtime = password(RUNTIME)
       instance.identify(MIGRATOR, migration)
+      instance.identify(RUNTIME, runtime)
       instance.identify(admin=True)
       require(instance.sql("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE();",
                            MIGRATOR, migration).strip() == "0", "Expected an empty schema for bootstrap.")
       env = app_env(instance, MIGRATOR, migration, migration=True)
       run([build / "TaskCompassMigrate", "--phase13-test", "--apply", "--to-version", "2"], env=env)
+      run([build / "TaskCompassMigrate", "--phase13-test", "--verify", "--to-version", "2"], env=env)
       baseline = schema_identity(instance, MIGRATOR, migration, 2)
       instance.sql(grant_runtime(2), admin=True, schema=False)
       if not args.empty:
@@ -421,7 +541,7 @@ def execute_operation(args, instance, root, build, evidence, suffix):
       upgraded = load(root / "upgraded.json")
       require(schema_identity(instance, RUNTIME, runtime, 3) == upgraded, "Schema-3 identity differs.")
       if args.restart:
-         require(load(root / "14.done.json")["revision"] == args.revision, "Run the native probes first.")
+         require(load(root / "14.done.json")["revision"] in revisions, "Run the native probes first.")
          before, after = (evidence / f"{name}.sql" for name in ("before", "after"))
          instance.dump(RUNTIME, runtime, before, rows_only=True)
          instance.identify(admin=True)
@@ -442,7 +562,7 @@ def execute_operation(args, instance, root, build, evidence, suffix):
    else:
       runtime = password(RUNTIME)
       upgraded = load(root / "upgraded.json")
-      require(load(root / "14-restart.done.json")["revision"] == args.revision
+      require(load(root / "14-restart.done.json")["revision"] in revisions
               and schema_identity(instance, RUNTIME, runtime, 3) == upgraded, "Complete restart validation first.")
       dump = root / "15-evidence/schema3.sql"
       if not args.restore:
@@ -452,7 +572,7 @@ def execute_operation(args, instance, root, build, evidence, suffix):
          print(f"Stage 15 backup passed. Evidence: {evidence}")
          return
       digest = args.backup_sha256
-      require(load(root / "15.done.json")["revision"] == args.revision
+      require(load(root / "15.done.json")["revision"] in revisions
               and load(dump.parent / "backup.json") == {"sha256": digest, "identity": upgraded}
               and file_hash(dump) == digest, "The requested restore does not match the reviewed backup.")
       require(not listener(3314), "Restore port is occupied.")
