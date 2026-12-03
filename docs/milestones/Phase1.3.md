@@ -3486,3 +3486,66 @@ dataset UUID and schema fingerprint. Expect `12.done.json`,
 preserve the partial fixture and evidence for review. Migration 003,
 changes to any existing development database, and Stage G remain outside
 this approval.
+
+### 2026-12-03 — Reviewed revision and pinned build for F-DB-02
+
+The owner accepted the transition implementation and authorized offline
+preparation. Reviewed the full committed diff on `jb_20261122_ms1p3` from
+`67a83cc30066292334d475ece2c0e2f5bac5a1c9` to
+`a9b8873423a437f9baebd5fef9dc3d1264119c7b`. The 14 changed paths cover the
+credential policy, runbook updates, revision approval guards and offline
+fixtures. No production C++ or migration/schema inputs changed.
+
+Stage 11 `--review-transition` confirmed forward ancestry, the saved
+fixture allocation and provisioning completion, both saved authenticated
+identities and the exact saved server configuration. The SHA-256 values
+for migrations 001–003, both schema manifests and the Qt resource manifest
+match the provisioning revision. The fixture is eligible for the offline
+transition. Stage 12 will verify the running instance and empty schema
+again before making changes. The report is in
+`build-phase13-db-tools-linux-02-schema2/evidence/fixture-transition-review.txt`.
+Its reviewed diff SHA-256 is
+`e0fbe1c66000f45e421c4e40fe374076bedc95f35d1ebc4f4779f651383943ee`.
+
+Stage 11 `--prepare-build` passed 30/30 build steps at the proposed
+revision on CentOS Stream 9, GCC 11.5.0 and Qt 6.10.3. The build stamp and
+executable hashes matched, and `--print-migration` returned byte-identical
+SQL for each of 001–003. Build evidence is in
+`build-phase13-db-tools-linux-02-schema2/evidence/`, including
+`environment-2026-12-03T220248.532093_0000-5725c0c5.json`.
+The executable SHA-256 values are:
+
+- `TaskCompassMigrate` `70699a5d7a048d37707eb42c218b2613df54a93dfa2f42de2b970bac1f1c451c`
+- `TaskCompassSchema3Probe` `940aa784fa02adfcb10b779353c2c7807ae2d8b89facb3a3ca21fc1198b4b184`
+
+No database was contacted. There is no new transition record or Stage 12
+evidence. Previous fixtures and markers were preserved.
+
+#### Exact approval requested — record transition and execute F-DB-02
+
+Approve the transition from `67a83cc30066292334d475ece2c0e2f5bac5a1c9`
+to `a9b8873423a437f9baebd5fef9dc3d1264119c7b` at the diff SHA-256 above
+and separately approve Stage 12 on the same existing
+`run-linux-02` fixture. Keep HEAD at the reviewed revision. This Markdown
+evidence update can remain uncommitted under the runner's documented guard.
+
+```bash
+fixture=/home/justin/repo/TaskCompass/build-phase13-db/run-linux-02
+build=/home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-schema2
+original=67a83cc30066292334d475ece2c0e2f5bac5a1c9
+revision=a9b8873423a437f9baebd5fef9dc3d1264119c7b
+bash scripts/phase13/11-provisioning.sh --approve-transition \
+   --fixture "$fixture" --from-revision "$original" --revision "$revision" \
+   --reviewed-diff-sha256 e0fbe1c66000f45e421c4e40fe374076bedc95f35d1ebc4f4779f651383943ee &&
+bash scripts/phase13/12-bootstrap.sh --execute \
+   --fixture "$fixture" --revision "$revision" --build-dir "$build"
+```
+
+The first operation appends only the fixture revision record. The second
+verifies port 3313, the instance and empty test schema, applies 001/002 and
+verifies schema 2, adds reviewed runtime grants, seeds synthetic tasks and
+validates completion/reopening, then saves the baseline dump, SHA-256,
+dataset UUID and schema fingerprint. Each account credential is prompted
+once in the terminal. Existing passwords may be simple or shared across
+accounts. If either command fails, preserve the evidence and inspect before
+retrying. This request excludes migration 003, other databases and Stage G.
