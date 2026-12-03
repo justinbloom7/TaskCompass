@@ -61,13 +61,21 @@ class FixtureGuards(unittest.TestCase):
    def test_provisioning_sql_uses_secure_channel_and_redacts_errors(self):
       instance = Mock()
       instance.sql.side_effect = subprocess.CalledProcessError(1, ["mock-sql"])
-      with patch.object(VALIDATION, "password", return_value="x" * 32):
-         with self.assertRaisesRegex(RuntimeError, "Provisioning SQL failed") as failure:
-            VALIDATION.create_accounts(instance, [(VALIDATION.RUNTIME, "SELECT")])
-         self.assertNotIn("x" * 32, str(failure.exception))
-         self.assertEqual(instance.sql.call_args.kwargs,
-                          {"admin": True, "schema": False, "log_error": False})
-         instance.identify.assert_called_once_with(admin=True)
+      with self.assertRaisesRegex(RuntimeError, "Provisioning SQL failed") as failure:
+         VALIDATION.create_accounts(instance, [(VALIDATION.RUNTIME, "SELECT")], {VALIDATION.RUNTIME: "short_test"})
+      self.assertNotIn("short_test", str(failure.exception))
+      self.assertEqual(instance.sql.call_args.kwargs,
+                       {"admin": True, "schema": False, "log_error": False})
+      instance.identify.assert_called_once_with(admin=True)
+
+   def test_short_fixture_password_is_accepted(self):
+      with patch.object(VALIDATION.sys.stdin, "isatty", return_value=True):
+         with patch.object(VALIDATION.getpass, "getpass", return_value="dev7"):
+            self.assertEqual(VALIDATION.password(VALIDATION.RUNTIME), "dev7")
+         for invalid in ("", "a'b", "a\\b"):
+            with patch.object(VALIDATION.getpass, "getpass", return_value=invalid):
+               with self.assertRaises(RuntimeError):
+                  VALIDATION.password(VALIDATION.RUNTIME)
 
    def test_evidence_is_exclusive_and_hashes_original_bytes(self):
       with tempfile.TemporaryDirectory() as directory:

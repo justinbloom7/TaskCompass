@@ -80,7 +80,7 @@ def load(path):
 def password(account):
    require(sys.stdin.isatty(), "An interactive terminal is required for secure credential entry.")
    value = getpass.getpass(f"Fixture password for {account}: ")
-   require(re.fullmatch(r"[A-Za-z0-9_]{32,128}", value), "Use a distinct 32–128 character ASCII password (letters, digits, underscore).")
+   require(re.fullmatch(r"[A-Za-z0-9_]{1,128}", value), "Enter a nonempty fixture password using letters, digits, or underscore (up to 128 characters)")
    return value
 
 
@@ -222,19 +222,23 @@ def verify_runtime_denials(instance, secret, evidence):
    new_file(evidence / "runtime-denials.log", "\n".join(results))
 
 
-def create_accounts(instance, accounts):
+def account_passwords(accounts):
+   secrets = {account: password(account) for account, _ in accounts}
+   require(len(set(secrets.values())) == len(secrets), "Fixture accounts require distinct passwords.")
+   return secrets
+
+
+def create_accounts(instance, accounts, secrets):
    instance.identify(admin=True)
-   secrets = [password(account) for account, _ in accounts]
-   require(len(set(secrets)) == len(secrets), "Fixture accounts require distinct passwords.")
    statements = [f"CREATE DATABASE {SCHEMA} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;"]
-   for (account, grants), secret in zip(accounts, secrets):
+   for account, grants in accounts:
+      secret = secrets[account]
       statements += [f"CREATE USER '{account}'@'127.0.0.1' IDENTIFIED BY '{secret}';",
                      f"GRANT {grants} ON {SCHEMA}.* TO '{account}'@'127.0.0.1';"]
    try:
       instance.sql("\n".join(statements), admin=True, schema=False, log_error=False)
    except subprocess.CalledProcessError:
       raise RuntimeError("Provisioning SQL failed. Inspect actual fixture state through a separately reviewed procedure.") from None
-   return dict(zip((account for account, _ in accounts), secrets))
 
 
 def app_env(instance, account, secret, *, migration=False):
@@ -359,9 +363,10 @@ def execute_checkpoint(args, instance, root, build, binaries):
 def execute_operation(args, instance, root, build, evidence, suffix):
    stage = args.stage
    if stage == 11:
+      accounts = [(MIGRATOR, "SELECT,CREATE,ALTER,INSERT,UPDATE"), (RUNTIME, "SELECT")]
+      secrets = account_passwords(accounts)
       instance.provision()
-      secrets = create_accounts(instance, [(MIGRATOR, "SELECT,CREATE,ALTER,INSERT,UPDATE"),
-                                           (RUNTIME, "SELECT")])
+      create_accounts(instance, accounts, secrets)
       for account, secret in secrets.items():
          save(evidence / f"{account}.json", instance.identify(account, secret))
          grants = instance.sql(
@@ -454,8 +459,10 @@ def execute_operation(args, instance, root, build, evidence, suffix):
       require(not listener(3314), "Restore port is occupied.")
       restore = Instance(root, 3314)
       require(not restore.root.exists(), "Restore fixture already exists.")
+      accounts = [(RESTORER, "SELECT,CREATE,INSERT"), (MIGRATOR, "SELECT")]
+      secrets = account_passwords(accounts)
       restore.provision()
-      secrets = create_accounts(restore, [(RESTORER, "SELECT,CREATE,INSERT"), (MIGRATOR, "SELECT")])
+      create_accounts(restore, accounts, secrets)
       restore.identify(RESTORER, secrets[RESTORER])
       require(file_hash(dump) == digest, "Backup bytes changed.")
       with dump.open("rb") as stream:

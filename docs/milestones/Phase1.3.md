@@ -3275,3 +3275,60 @@ initial grants. An occupied port, existing run directory, identity mismatch,
 unexpected grant or nonempty schema blocks the gate. Preserve any partial
 state for review. F-DB-02 bootstrap, migration 003, runtime writes, restart,
 restore, and Stage G require separate explicit approval.
+
+### 2026-12-03 — Stage 11 credential rejection and recovery review
+
+The owner approved F-DB-01 for `run-linux-01`. The offline pinned build
+passed at `a380eadd4f065a8f0feea8448d707f7ec07d1eca`. The owner ran Stage 11
+and reported a stop at the first password prompt because the script required
+32 characters. The saved server log shows the isolated 10.5.29 process became
+ready on 127.0.0.1:3313. The account-creation path collects all passwords
+before issuing schema or account DDL, so the reported stop preceded that
+DDL. No connection was made during this follow-up to verify catalog contents.
+The run has no completion marker. Preserve
+`build-phase13-db/run-linux-01/11-evidence/checkpoint.log` and the instance
+files under `run-linux-01/3313/`.
+
+Fixture passwords now accept short, nonempty values using letters, digits
+or underscores, with distinct credentials for each account. That alphabet
+keeps the values safe for the existing SQL literal construction. Stage 11
+and restore now collect and validate credentials before initializing or
+starting their instances. The terminal prompt and secret-handling rules
+remain in place. The eight mocked checks passed, including the short-password
+check. Python compilation and `git diff --check` passed. No live retry or
+full regression was run.
+
+**Approval Requested — Stage 11 recovery.** After reviewing and committing
+the fix, approve a guarded shutdown of the old fixture on port 3313 if its
+verified PID and listener are still active, and approve a fresh Stage 11
+run under `build-phase13-db/run-linux-02` on the same port. Verify the old
+PID, configuration, socket and data directory before shutdown, verify that
+3313 is free before the new run, and preserve the old directory and logs.
+A failed identity check or shutdown stops the procedure for inspection.
+F-DB-02 remains pending.
+
+### 2026-12-03 — Approved recovery of the interrupted Stage 11 run
+
+The owner approved shutting down the old isolated process and running a fresh
+Stage 11 in `run-linux-02`. The guarded shutdown verified the old listener
+and PID, exact fixture configuration, loopback port 3313, data directory and
+socket under `run-linux-01/3313`, socket principal `justin@localhost`,
+MariaDB 10.5.29, and required SQL modes and checks. It issued `SHUTDOWN`
+only on that socket. Afterward the old PID file, socket and listener were
+gone, and port 3314 had no listener. The old fixture and logs were retained.
+
+The password fix and this record are still working-tree changes. Stage 11
+requires a clean, committed revision and secure terminal password entry.
+After committing the reviewed changes, use a fresh build directory and
+the same clean revision for both commands below. Stop on any failure.
+
+```bash
+revision=$(git rev-parse HEAD)
+bash scripts/phase13/11-provisioning.sh --prepare-build --revision "$revision" \
+   --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02 &&
+bash scripts/phase13/11-provisioning.sh --execute --revision "$revision" \
+   --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02
+```
+
+Report the final status and evidence directory without credentials.
+Provisioning acceptance and F-DB-02 remain pending.
