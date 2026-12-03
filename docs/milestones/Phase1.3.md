@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted. The Stage F offline gate is formally accepted. The Linux isolated fixture is prepared in source and awaits F-DB-01 execution approval.**
+**Current status — Stages A through E accepted. The Stage F offline gate is formally accepted. Linux F-DB-01 provisioning passed. F-DB-02 approval is pending.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -3332,3 +3332,61 @@ bash scripts/phase13/11-provisioning.sh --execute --revision "$revision" \
 
 Report the final status and evidence directory without credentials.
 Provisioning acceptance and F-DB-02 remain pending.
+
+### 2026-12-03 — Linux F-DB-01 provisioning passed
+
+The owner ran the Stage 11 build and provisioning commands recorded above.
+The build completed 30/30 steps on native CentOS Stream 9, GCC 11.5.0 and
+Qt 6.10.3. The source was clean at
+`67a83cc30066292334d475ece2c0e2f5bac5a1c9` with reported source SHA-256
+`b590833d2a0f2df5833855ece622a4129ffe4cbec888baae3ccc5fc824e66289`.
+The offline build stamp and environment snapshot are under
+`build-phase13-db-tools-linux-02/` and its `evidence/` directory, respectively.
+The snapshot is `environment-2026-12-03T180202.084945_0000-fd23bb3f.json`.
+
+Stage 11 reported PASS and created `run-linux-02/11.done.json` with
+the same revision. The saved identities under
+`build-phase13-db/run-linux-02/11-evidence/` confirm MariaDB 10.5.29 on
+port 3313, the fixture's private data directory and socket, strict date modes,
+enabled CHECK and FK enforcement, and the two expected authenticated accounts.
+The saved schema grants show SELECT for runtime and SELECT, CREATE, ALTER,
+INSERT and UPDATE for the migrator, all without grant option. Stage 11
+writes its completion marker only after its empty-schema check succeeds.
+These findings are based on the owner output and saved files. This evidence
+review made no database connections and reran no tests.
+
+**Approval Requested — F-DB-02 only.** Review the provisioning result and
+authorize schema-2 bootstrap, the reviewed schema-2 runtime grants, synthetic
+seed data and the schema-2 rollback dump for `run-linux-02` on port 3313.
+The runner currently requires a clean checkout at the exact fixture revision.
+This evidence-only edit makes the checkout dirty, and committing it would
+advance HEAD. Resolve how to retain the evidence and satisfy the revision
+guard before F-DB-02 runs. Migration 003 and subsequent checkpoints remain
+separate approval gates.
+
+### 2026-12-03 — Development fixture credential policy
+
+The owner clarified that Linux and Windows development and isolated test
+accounts may use simple, user-selected credentials and reuse them across
+fixture accounts. No length, complexity, generation or rotation policy is
+imposed. This supersedes the earlier Stage 11 credential restrictions.
+`AGENTS.md` records the policy for future milestones. Updated current
+provisioning instructions in `docs/Building.md`, `docs/Installation.md`
+and `docs/WindowsPhase1.1.md`.
+
+Removed password-policy and repeat-entry checks from the development,
+integration, Phase 1.1 and Phase 1.2 restore helpers where present. Phase 1.3
+accepts shared short credentials and uses per-session SQL literal escaping
+for quotes and backslashes with UTF-8 client text. Each account is prompted
+once where its credential is needed. Existing account passwords and server
+settings were not changed. Historical evidence, fixtures and migrations were
+preserved. Isolation, grants, and approval checks continue to apply.
+
+Updated mock cases for short and reused passwords, SQL escaping and secret
+redaction. `python3 tests/Phase13LinuxValidationMocks.py` passed 9/9.
+The focused offline DevDatabaseScripts, IntegrationDatabaseScripts,
+Phase11ValidationScripts and Phase12RestoreScripts passed on Linux.
+The first IntegrationDatabaseScripts run exposed a stale mock call log after
+the changed prompt, which was corrected before the focused rerun passed.
+Native Windows and live validation for these changes remain unexecuted.
+F-DB-02 remains a separate approval gate.

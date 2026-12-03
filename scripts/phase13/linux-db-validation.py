@@ -80,7 +80,7 @@ def load(path):
 def password(account):
    require(sys.stdin.isatty(), "An interactive terminal is required for secure credential entry.")
    value = getpass.getpass(f"Fixture password for {account}: ")
-   require(re.fullmatch(r"[A-Za-z0-9_]{1,128}", value), "Enter a nonempty fixture password using letters, digits, or underscore (up to 128 characters)")
+   require(value and "\0" not in value, "Enter a nonempty fixture password without NUL")
    return value
 
 
@@ -156,7 +156,7 @@ class Instance:
               f"--port={self.port}", f"--user={account}"]
 
    def sql(self, statement, account="", secret="", admin=False, schema=True, log_error=True):
-      args = self.args(account, admin) + ["--batch", "--raw", "--skip-column-names", "--binary-mode"]
+      args = self.args(account, admin) + ["--batch", "--raw", "--skip-column-names", "--binary-mode", "--default-character-set=utf8mb4"]
       if schema:
          args += [SCHEMA]
       # SQL and credentials stay out of process arguments. Suppress raw SQL error
@@ -223,16 +223,15 @@ def verify_runtime_denials(instance, secret, evidence):
 
 
 def account_passwords(accounts):
-   secrets = {account: password(account) for account, _ in accounts}
-   require(len(set(secrets.values())) == len(secrets), "Fixture accounts require distinct passwords.")
-   return secrets
+   return {account: password(account) for account, _ in accounts}
 
 
 def create_accounts(instance, accounts, secrets):
    instance.identify(admin=True)
-   statements = [f"CREATE DATABASE {SCHEMA} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;"]
+   statements = ["SET SESSION sql_mode='NO_BACKSLASH_ESCAPES';",
+                 f"CREATE DATABASE {SCHEMA} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;"]
    for account, grants in accounts:
-      secret = secrets[account]
+      secret = secrets[account].replace("'", "''")
       statements += [f"CREATE USER '{account}'@'127.0.0.1' IDENTIFIED BY '{secret}';",
                      f"GRANT {grants} ON {SCHEMA}.* TO '{account}'@'127.0.0.1';"]
    try:

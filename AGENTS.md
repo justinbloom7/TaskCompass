@@ -120,6 +120,14 @@ interruption; inspect its actual stage/evidence before proposing recovery.
 
 ## Database safety
 
+- On Linux and Windows, development and isolated test database credentials may
+  use short, simple, user-selected passwords and may be reused across isolated
+  accounts. Do not impose password length, complexity, entropy, random generation
+  or rotation requirements. Prompt securely only when credentials are needed
+  and reuse them in memory within the same validation session where possible.
+  Keep passwords out of logs, evidence, repository files and command arguments.
+  This policy applies only to development and isolated test accounts. Database
+  isolation and approval requirements still apply.
 - Access only explicitly authorized TaskCompass databases. Never access or modify
   unrelated databases, including eEnvelopes; do not reuse their credentials.
 - Preserve separate diagnostic, runtime, migration and test privileges. Use

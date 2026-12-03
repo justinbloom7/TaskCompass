@@ -393,8 +393,8 @@ class Restore:
       self.save(stage + '-before.tsv', metadata)
       self.save(stage + '-attempt.txt', self.binding())
       if stage == 'provision':
-         self.password = getpass.getpass('New restore-account password (12+ characters): ')
-         require(len(self.password) >= 12 and not any(char in self.password for char in '\r\n\0'), 'Invalid new password length/control character')
+         self.password = getpass.getpass('New restore-account password: ')
+         require(self.password and not any(char in self.password for char in '\r\n\0'), 'Enter a nonempty password without line breaks or NUL')
          template = (ROOT / 'scripts/phase12/b7/restore-account.template.sql').read_text(encoding='utf-8')
          require(template.count('{{PASSWORD_SQL_LITERAL}}') == 1, 'Provision template token differs')
          sql = template.replace('{{PASSWORD_SQL_LITERAL}}', "'" + self.password.replace("'", "''") + "'")

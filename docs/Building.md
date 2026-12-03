@@ -265,10 +265,8 @@ bash scripts/dev-database.sh setup \
    --build-dir build-ucrt64
 ```
 
-Setup prompts for the **MariaDB administrator password** and then a new development
-password twice. Create/save that new password in your password manager first;
-at least 20 characters are required. The script does not generate a hidden password
-or write any password file. Setup inspects database names, target defaults, account
+Setup prompts for the **MariaDB administrator password** and then asks once for
+a development password of your choice. Credentials stay in memory during setup. Setup inspects database names, target defaults, account
 hosts, grants and roles first; it **stops without changing anything if either the
 database or any same-name account exists**. A stopped setup is not a password reset.
 For a newly created account, it immediately runs CLI and Qt validation with the

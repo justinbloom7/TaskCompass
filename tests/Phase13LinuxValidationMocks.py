@@ -70,12 +70,22 @@ class FixtureGuards(unittest.TestCase):
 
    def test_short_fixture_password_is_accepted(self):
       with patch.object(VALIDATION.sys.stdin, "isatty", return_value=True):
-         with patch.object(VALIDATION.getpass, "getpass", return_value="dev7"):
-            self.assertEqual(VALIDATION.password(VALIDATION.RUNTIME), "dev7")
-         for invalid in ("", "a'b", "a\\b"):
+         with patch.object(VALIDATION.getpass, "getpass", return_value="a"):
+            accounts = [(VALIDATION.RUNTIME, "SELECT"), (VALIDATION.MIGRATOR, "SELECT")]
+            self.assertEqual(VALIDATION.account_passwords(accounts),
+                             {VALIDATION.RUNTIME: "a", VALIDATION.MIGRATOR: "a"})
+         for invalid in ("", "a\0b"):
             with patch.object(VALIDATION.getpass, "getpass", return_value=invalid):
                with self.assertRaises(RuntimeError):
                   VALIDATION.password(VALIDATION.RUNTIME)
+
+   def test_provisioning_quotes_password_without_backslash_escapes(self):
+      instance = Mock()
+      secret = "é'a\\b"
+      VALIDATION.create_accounts(instance, [(VALIDATION.RUNTIME, "SELECT")], {VALIDATION.RUNTIME: secret})
+      sql = instance.sql.call_args.args[0]
+      self.assertTrue(sql.startswith("SET SESSION sql_mode='NO_BACKSLASH_ESCAPES';"))
+      self.assertIn("IDENTIFIED BY 'é''a\\b';", sql)
 
    def test_evidence_is_exclusive_and_hashes_original_bytes(self):
       with tempfile.TemporaryDirectory() as directory:
