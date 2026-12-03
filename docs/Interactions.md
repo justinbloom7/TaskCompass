@@ -16,7 +16,7 @@ Context such as a work location or time block. Contexts never own tasks.
 | File | New Task/quick capture, database selection/configuration later, Exit. No requirement to organize before capture. |
 | Edit | Undo/Redo with descriptive labels (Ctrl+Z/Ctrl+Shift+Z), task editing, context management. Persistent commands commit immediately; no global Save required. |
 | Organize menu / navigation context menu | New Pillar/Subpillar/Project/Subproject/Objective where legal; Edit/Rename; Move; Archive; Restore; Show Archived. Disable illegal parent types. |
-| Task menu / toolbar / row context menu | New Task, Edit, Worked Today, Done for Today/Resume Today, Complete/Reopen, Set Context, Set Numeric Priority, Schedule/Reschedule. Selected-objective/project creation supplies that owner; global quick capture stays independent. |
+| Task menu / toolbar / row context menu | New Task, Edit, Done for Today, Complete/Reopen, Work History, Set Context and Set Numeric Priority. Future phases add general Schedule/Reschedule. Selected-objective/project creation supplies that owner; global quick capture stays independent. |
 | View / filter bar | Group by Context, context/priority/date/status/owner filters, sort mode, Show Completed, Show Archived, clear filters. Controls expose the active mode and date reference. |
 | Planning | Select objectives for a period and inspect allocations; wizard workflows arrive in Phase 4. |
 | Preferences / Help | Calendar zone/week start, context ordering, configurable visual rules; About/license notices. |
@@ -47,41 +47,36 @@ silently. Moves into archived owners require an explicit warning/confirmation.
 Deletion of organizational parents is deferred; reject removal with live children
 until explicit reassignment. Archive/restore/move are undoable atomic commands.
 
-## Worked Today, Done for Today, Completed
+## Done for Today and Completed
 
-Use two quick check controls in active task rows: **Worked Today** and **Completed**.
-Done for Today is a distinct row/menu action and day-closed badge, not the progress
-checkbox. All views call the same shared commands and refresh from committed state.
+The Phase 1.3 correction specifies two primary task-row checkboxes. Types are
+**Consumable** (default for new and legacy tasks) and **Repeatable** (daily only).
+The proposed editor uses a type selector. Direct date editing and the daily
+planning flow are outside the proposed correction.
 
-| Operation | Transactional result / visible behavior |
+| Control | Expected behavior |
 | --- | --- |
-| Worked Today on | Record a progress WorkEntry for this work target and today's calendar date, with zone and UTC recordedAt. Leave task lifecycle, completion timestamp and allocations unchanged. Repeated activation is idempotent for its quick-marker intent; additional session entries are allowed. |
-| Worked Today off / Undo | Correct/void the quick-marker entry created by that command, retaining the original and correction history. If other work entries remain that date, keep the indicator checked and offer their history for explicit correction; do not erase all work silently. |
-| Done for Today | For an active target, atomically record a work marker if none exists today, record a day-closure event/state, and close any existing daily allocations for today. Leave lifecycle active; create no allocation merely to record work. Show a separate closed-for-today state. |
-| Resume Today | Reopen the day's disposition and the daily allocations closed by that closure command; retain progress history. Further work after closure prompts Resume Today rather than silently changing the day state. |
-| Completed on | Complete a one-time/continuing task, or the selected recurring occurrence. Record completedAt and a completion history entry, close outstanding allocations in one transaction, and remove from default active results. It does not imply time spent or a progress entry today. |
-| Completed off / Reopen | Explicit application command restores active lifecycle and clears the *current* completedAt projection, preserving the previous completion event. Do not silently reopen every historical allocation; select new work explicitly. Immediate Undo may restore exactly the allocations changed by completion when preconditions still match. |
+| Done for Today on Consumable | Clear its due date, returning the active task to the unallocated list. |
+| Done for Today on Repeatable | Set its due date to tomorrow relative to the configured local calendar date at activation. The same active task represents the next daily occurrence. |
+| Completed on Consumable | Perform permanent completion and retain lifecycle history and explicit reopen. |
+| Completed on Repeatable | Show the control greyed out and disabled. The command service also rejects completion. |
 
-Worked Today is derived from non-voided progress/session markers (including the
-marker from Done for Today), not a persisted Task boolean. Closing a day is
-independent of completing a task. Completed is derived from lifecycle/occurrence
-status; completedAt must agree with the completed state. Undo/reopen are distinct:
-Undo reverses the particular recent command; Reopen is a new lifecycle transition
-available from history regardless of session undo availability.
+Done for Today is a momentary action. A retained row displays an unchecked
+control after processing. Refresh from committed state and show the resulting
+date or Unallocated through the existing view. Keep both controls accessible by
+keyboard. Retire Worked Today, End Day, Resume Day/Resume Today and the
+closed-only filter. Keep useful history through a secondary **Work History**
+entry point, with existing dated entries and corrections preserved.
 
-Recommendation: use the configured calendar zone as the planning/local-day zone;
-initialize it from the device zone and let users change it explicitly. Capture the
-zone and workDate when the command starts. Crossing midnight while a dialog is open
-requires a refreshed date/confirmation; never silently redate past work on travel,
-clock change, undo or redo. Redo reapplies the original date intent. New days start
-with their own progress/disposition; yesterday's history remains.
+Done for Today preserves task identity, project/objective, context, priority,
+rank and history. Unchanged tasks keep their due dates. Undo/redo restores the
+exact stored before/after date and allocation. Capture the calendar date and
+zone at issue time. Redo uses the captured result after midnight or a zone
+change. Existing ordering remains based on context, priority and rank.
 
-For recurring work the target is (taskId, occurrenceId). Work, day closure,
-completion and undo apply to that instance, even when several missed instances are
-visible today. The template is not completed by an instance checkbox; stopping the
-series is a separate operation. Instance history stays attached to the nominal
-occurrence identity after rescheduling. Template/occurrence validation arrives in
-Phase 2; all commands reserve the target shape from the first persistence design.
+The future template/occurrence model supports independent instance completion,
+missed occurrence policies and advanced recurrence. Phase 1.3 advances one
+task row per action.
 
 ## Contexts and ordering
 

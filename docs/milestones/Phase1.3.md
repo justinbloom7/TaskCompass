@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted. The Stage F offline gate is formally accepted. Linux F-DB-01 is formally accepted. Revision transition and F-DB-02 execution are pending approval.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. The daily-task correction is under design review. All further live validation is on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -3549,3 +3549,166 @@ dataset UUID and schema fingerprint. Each account credential is prompted
 once in the terminal. Existing passwords may be simple or shared across
 accounts. If either command fails, preserve the evidence and inspect before
 retrying. This request excludes migration 003, other databases and Stage G.
+
+## 2026-12-03 — Daily-task requirements correction
+
+The owner corrected the Stage E interaction contract after interactive testing.
+This section supersedes the earlier daily closure and resume requirements and
+the pending Stage F execution requests. The original Stage E acceptance and
+Stage F offline and provisioning results remain historical evidence. No
+corrective application work or database execution is authorized by this review.
+
+### Fixture and migration status
+
+Read-only repository and evidence inspection at
+`86caa82` on `jb_20261122_ms1p3` found the retained interrupted
+`run-linux-01` and the accepted `run-linux-02/11.done.json` and
+`11-evidence/`. The latter still has the Stage 11 allocation record and
+server files. There is no `revision-transitions/`, `12-evidence/`,
+`12.done.json`, `baseline.json`, migration 003 attempt evidence, or
+`upgraded.json` in the visible fixtures. The latest recorded execution is
+the owner's successful Stage 11 provisioning. Stage 12 was not run in the
+recorded procedure and there is no evidence 003 was applied or attempted
+on an inspected live fixture. The review used `git status --short --branch`,
+`git log -4 --oneline`, and filesystem inspection of
+`build-phase13-db` and repository-local checkpoint markers. No live
+catalog was queried. Status of any unreported external fixture requires
+owner confirmation before selecting the migration path.
+
+### Requirements and proposed representation
+
+| Owner requirement | Proposed implementation |
+| --- | --- |
+| Consumable and Repeatable | Store Task.taskType with values `consumable` and `repeatable`. Default new captures and pre-type records to Consumable. Expose the choice in New/Edit Task. Phase 1.3 Repeatable implies Daily, with no separate rule field until another rule is needed. |
+| Clear or advance the date | Add nullable Task.dueDate as SQL DATE and a validated date-only value in the domain and codecs. In the active task list NULL means Unallocated and any date means Allocated, including overdue dates. Store no allocation flag, join row, day-closed boolean or new task occurrence for this slice. Future planning may add scheduled commitments independently. |
+| Done for Today | Shared active-task command clears the Consumable date or sets the Repeatable date to captured local today plus one calendar day. It preserves UUID, lifecycle, ownership, primary context, priority and rank. Other tasks and their dates remain untouched. A command that would leave the date unchanged is a no-op. |
+| Permanent completion | Preserve Consumable completion and explicit reopen, including history. Proposed default is to retain its due date as task metadata during completion and exclude completed tasks from active allocation. Reopening returns the task to active with that same date. Reject completion of a Repeatable task on every service entry path, including compensation validation. Reject changing a completed task to Repeatable until reopened. |
+| Daily recurrence | The application captures the current date and configured zone at command issue using the injectable clock. A shared domain recurrence calculation takes a local date and rule and returns tomorrow by calendar arithmetic. Do not derive tomorrow from the old due date or add 24 UTC hours. Reject invalid dates and date overflow before writing. The same task UUID represents the next date, with no backfill, timer-driven rollover or missed instance accumulation. |
+
+Use the existing task-row completion checkbox and add a **Done for Today**
+checkbox as a momentary action. For an active Repeatable task Completed is
+visibly disabled, including keyboard and menu command paths. Remove the
+Worked Today and daily-state columns, End Day/Resume Day/Resume Today
+actions, and closed-only filter. Controls refresh from committed state. A
+remaining row shows Done for Today unchecked, and feedback identifies its
+new date or Unallocated. If a view filters out the changed row, the result
+remains discoverable through the existing task views. Leave grouping,
+drag preview, keyboard ordering, numeric priorities and context behavior
+from Stages B–D intact. The proposed scope adds a type selector and visible
+date/allocation feedback. The wizard, advanced recurrence, date grouping
+and general date editing/rescheduling remain deferred. Use seeded dates
+in the acceptance fixture.
+
+### Command, storage and history impact
+
+- Keep CommandService, workspace transactions, revision checks, task-root
+  receipts, LocalChange, task lifecycle and existing context/rank commands.
+  Store exact previous and resulting nullable dates in the compensating
+  receipt, and record captured local date, zone and issue instant. Give the
+  scheduling command a distinct audit kind in the corrected schema. Use
+  matching CommandRecord/outbox payloads and an atomic task-date update.
+  Guard the task revision and applicable type/lifecycle state. Rejection or
+  rollback leaves the row, audit/outbox and undo stack unchanged.
+- Undo restores the exact prior date, including NULL. Redo reapplies the
+  stored result after an intervening date or zone change. Undo/redo never
+  recalculate the date or revive a superseded disposition. Existing task edit
+  and mixed-history receipts must preserve type/date when unrelated fields
+  change. Date/type are outside the rank tuple and topology.
+- Keep WorkEntry records, historical kinds, correction links, and
+  completion history. Keep an explicit Work History view as a secondary
+  path, with existing entries and corrections available. Proposed default
+  is for Done for Today to record the scheduling action in the audit only.
+  It creates no inferred work session. Retire new quick-marker
+  and daily-disposition command paths from the corrected workflow,
+  including its action gating, controller signals and filtering. Preserve
+  readers of durable historical payloads where that format exists.
+- The present Task C++ struct and migrations 001–003 contain no task type
+  or due date. The current Stage E implementation uses WorkEntry,
+  TaskDayDisposition and daily receipt patches, with closure and resume in
+  the window, controller and filter. Adding the two Task columns affects
+  domain validation, workspace codecs/repositories, task editing, receipt
+  encoding and compensation. Keep the schema-2 runtime projection and
+  legacy commands working with compatible defaults. Expose the corrected
+  date mutation only when its storage schema is verified.
+
+### Migration decision and diagram impact
+
+**Recommended if the owner confirms the original 003 was never applied or
+attempted on any live fixture:** revise the unaccepted 003 candidate in
+place. Preserve its old source revision, checksum and results as historical
+evidence. Add compliant Task type/date columns and constraints, including
+the Repeatable lifecycle restriction. Keep the approved context, rank,
+WorkEntry and audit structures. Omit TaskDayDisposition and its write
+paths from the new candidate, since no durable rows would exist to preserve.
+Replace the old daily command kind checks with the new scheduling audit
+support. Update both relevant schema-verifier and resource inputs, journal
+step expectations, original projection preservation checks and the targeted
+migration compatibility cases. Leave 001 and 002 immutable.
+
+**If any fixture applied or attempted original 003:** preserve its SQL and
+checksum. Use a subsequent migration (004) for the new columns, constraints
+and scheduling audit kind. Retain TaskDayDisposition and old daily receipt
+formats as historical data. Existing closures are not transformed into
+dates, allocation, task type, or completion. Incomplete 003 attempts stay
+preserved for separate recovery review. The new application can gate the
+corrected workflow on verified revision 004. Any source-transition record
+or build pinned to the prior candidate remains historical, with a new
+compatibility review needed if the schema inputs change.
+
+No SQL or diagram files changed in this review. During implementation,
+regenerate and check `docs/diagrams/DatabaseSchema.md` and its SVG against
+the selected cumulative SQL. The proposed conceptual fields in DataModel.md
+do not describe deployed columns.
+
+### Proposed implementation and acceptance
+
+1. **Source correction after design approval.** Confirm migration provenance
+   and choose 003 revision or 004. Update task types, nullable date, calendar
+   calculator, schema/codec and the shared command and history transaction.
+   Update editor, task-row controls and secondary history. Keep authorization
+   for live execution separate.
+2. **Targeted acceptance on Linux and native Windows.** Update
+   `DailyWorkTests`, `OrganizationDesktopTests`, `PersistentDesktopTests`,
+   `ContextStageTests` mixed history, `WorkspaceCodecTests`,
+   `SchemaConstraintsTests` and schema/migration preview checks as affected.
+   Replace superseded closure assertions with the approved new contract.
+   Retain existing unaffected assertions and useful work-history regression
+   coverage. Run focused/stage-acceptance tiers for correction and use
+   previously accepted Stage B–D coverage to select ordering smoke cases.
+3. **Resume remaining F/G checks on the approved schema.** Reissue the
+   transition/build review for the corrected source. The current guard
+   deliberately rejects changed schema inputs. If revising unapplied 003,
+   review a narrowly scoped successor-candidate transition for the verified
+   empty F-DB-01 fixture, retaining original digests and a separate candidate
+   digest. If 004 is required, validate original 003 and the upgrade to 004
+   without rewriting prior evidence. Reuse Stage 12's isolated schema-2
+   baseline, then update native QMYSQL, rollback, conflict, restart and
+   backup/restore checks to exercise type/date and history rather than
+   new daily-disposition writes. Use the existing numbered procedure and
+   probe infrastructure where applicable. Hold pending Stage 12 and every
+   later live operation until the corrected plan and live scope are approved.
+   Run the full offline suites for final Stage G, with focused reuse during
+   development.
+
+On each desktop, verify a dated Consumable becomes Unallocated while active,
+a Repeatable becomes due tomorrow while active, and an untouched task keeps
+its date. Verify UUID, project/objective, context, priority and rank before
+and after. Check disabled Completed for Repeatable and completion/reopen for
+Consumable. Exercise keyboard activation, unchecked state after successful
+action, hidden controls/filter removal, and history preservation. Undo and
+redo both types across a simulated midnight and zone change. Automated cases
+cover NULL and non-NULL prior dates, already-tomorrow no-op, local/UTC date
+differences, DST and month/leap/year transitions, stale revisions,
+non-GUI completion rejection, and full rollback. Later authorized native
+database runs must confirm dates and receipts survive restart and restore
+on both platforms.
+
+### Approval Requested — correction design only
+
+Review the proposal to derive active allocation from dueDate, reuse the Task
+row for daily recurrence, retain the due date across Consumable completion
+and keep work history secondary. Confirm whether any approved or external
+fixture applied or attempted original migration 003. Approve the corrective
+source plan and the corresponding migration path before implementation.
+Further live validation stays on hold, including the previously requested
+revision transition, F-DB-02 and migration 003.

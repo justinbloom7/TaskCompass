@@ -187,7 +187,13 @@ Receipts contain commandId, operationId, payload version, affected IDs, expected
 result revisions and the specific before/after values needed for inverse/redo.
 Undo a create by tombstoning the created entity only if its current dependencies
 permit it; undo field edits restores only touched fields with valid preconditions.
-Completion receipts include lifecycle/timestamp/allocation changes. A cross-context
+Completion receipts include lifecycle/timestamp/allocation changes. For the
+Phase 1.3 correction, a shared Done for Today command stores the previous and
+resulting task dates together with captured local date/zone and revision.
+A domain recurrence calculator accepts a calendar date and rule. The only
+initial rule adds one calendar day. Redo replays the recorded date and
+current revision checks, so recurrence rules and clocks remain outside the
+task-action UI. A nullable task date supplies allocation for this slice. A cross-context
 drop includes assignment, priority and rank changes (and any local rebalance) in
 one receipt/transaction. Organizational moves validate both ancestry and related
 row revisions; a dialog's stale snapshot is never authoritative.

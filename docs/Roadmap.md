@@ -262,21 +262,17 @@ recurrence, advanced planning and organizational destructive subtree deletion.
 Prerequisite: 1.1/1.2; ordering/priority/primary-context behavior is approved.
 Specify/test canonical fractional-token encoding and bounded normalization first. First deliver
 context CRUD/assignment and persistent context order, then numeric priorities and
-rank storage, then grouped drag-and-drop. Also deliver Worked Today, Done for Today,
-Resume Today, consistent completion/reopen and undo/redo for all these operations.
-TaskDayDisposition allows progress/day intent without requiring a scheduled date.
+rank storage, then grouped drag-and-drop. The daily-task correction delivers
+Consumable and daily Repeatable types, Done for Today, and permanent completion
+for Consumable tasks. Done for Today clears or advances the task date and
+supports undo/redo. Preserve work history.
 
-User can record work without completing, return on later dates, undo work markers,
-and see No context last. Drops have a between-row line and destination/priority
-preview; cancelled/invalid drops do nothing, cross-context changes commit once.
-Tests: midnight/date capture, multiple sessions/corrections, day closure vs progress,
-completion/reopen invariants, context deletion/undo, archived context behavior,
-context-before-priority sorting, equal-priority/head/tail/empty drops, key collisions/
-local rebalance, persistence/restart and full drop rollback/undo. Manual: insertion
-line visibility, autoscroll, empty/unassigned destinations, keyboard alternatives,
-sort/filter disabling and post-drop position. Exit when ordering is deterministic,
-persistent, atomic and undoable. Defer dated scheduling integration to 1.4, occurrence
-behavior to 2, per-day manual-order overrides and multiple context assignment.
+Validate context and priority ordering, drag/keyboard parity, atomic moves,
+calendar boundaries, date restoration, completion eligibility and restart
+persistence. General date scheduling and planning remain in Phase 1.4.
+Advanced recurrence, independent occurrence history and schedule rules remain
+in Phase 2. Multiple primary-context assignments and per-day ordering stay
+out of scope.
 
 ### Phase 1.4 — dates, presentation and filters
 
