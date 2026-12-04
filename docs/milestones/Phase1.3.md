@@ -4363,3 +4363,77 @@ bash scripts/phase13/15-restore.sh --execute \
 A committed Markdown-only update requires the supported offline
 revision transition, with build reuse if verified. This request covers
 backup only. Restore on port 3314 and Stage G require separate approval.
+
+### Linux F-DB-04 fully accepted — approved backup handoff
+
+The owner formally accepted the restart and persistence result, completing
+Linux F-DB-04, and approved F-DB-05a backup only. HEAD advanced through
+a milestone-only change to `9becf0d7bb629dbd0c3417f908a31704c6aa8573`.
+The documentation transition is in `revision-transitions/0006.json`
+with diff SHA-256
+`bf60f95e812e7069b079f73472fae415f04e63d1ffb4a3816f22f468ffabec67`.
+Verified the revision chain, existing tools build and embedded migrations,
+the restart marker, and saved approved dataset and schema fingerprint.
+Verified the running isolated listener and observed no established TCP
+clients on port 3313. Keep other fixture clients closed during capture.
+The authenticated account and live schema fingerprint will be verified
+by the backup script before capture.
+
+Run from the repository root in the operator terminal:
+
+```bash
+bash scripts/phase13/15-restore.sh --execute \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 9becf0d7bb629dbd0c3417f908a31704c6aa8573 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected
+```
+
+The command prompts once for the existing runtime password and creates the
+schema-3 dump, checksum record, and backup completion marker. Report
+the final status without credentials. This preflight made no database
+connection or backup. Restore approval will pin the backup SHA-256
+after the dump and marker are verified.
+
+### Linux F-DB-05a schema-3 backup passed
+
+The owner reported Stage 15 backup PASS at
+`9becf0d7bb629dbd0c3417f908a31704c6aa8573`. Verified the matching
+`build-phase13-db/run-linux-02/15.done.json` and inspected
+`15-evidence/backup.json`. The recorded dataset is
+`5608146a-b8d2-400a-bcbe-3ecb4d451da1` and the schema-3 fingerprint is
+`a9157dcc7bab088959710127058f5c1fb74cf8faa2382e7e672f388205ef759a`.
+The `15-evidence/schema3.sql` dump is 150,538 bytes and its recomputed
+SHA-256 matches the record:
+`19e8135616677346993df9a44399f22aafda37a04233bd51f2a3a26ecae286f2`.
+The evidence review made no database connection. No restore directory or
+restore evidence exists in the fixture.
+
+### Approval Requested — Linux F-DB-05b restore only
+
+Accept the schema-3 backup result and approve restoring only the exact
+dump and SHA-256 above to the new isolated fixture at
+`127.0.0.1:3314`, under `build-phase13-db/run-linux-02/3314`, with
+schema `taskcompass_phase13_test`. Stage 15 verifies that the restore
+directory is fresh and the port is free. It creates the isolated
+instance, provisions the reviewed restorer and read-only verifier
+accounts, imports the pinned dump, verifies schema 3 and dataset
+identity, and compares ordered data exports from ports 3313 and 3314.
+Expect `15-restore.done.json` and matching `primary-rows.sql` and
+`restored-rows.sql` in `15-restore-evidence/`. Preserve the partial
+fixture and logs on failure, pending review.
+
+At the currently approved revision, use the following only after
+approval, with other fixture clients closed:
+
+```bash
+bash scripts/phase13/15-restore.sh --execute --restore \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 9becf0d7bb629dbd0c3417f908a31704c6aa8573 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected \
+  --backup-sha256 19e8135616677346993df9a44399f22aafda37a04233bd51f2a3a26ecae286f2
+```
+
+A committed Markdown-only update requires the supported offline revision
+transition. The existing build can be reused after verification. This
+request covers only the Linux restore. Windows database validation and
+Stage G remain separate decisions.
