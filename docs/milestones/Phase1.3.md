@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A–E, including corrective Stage E, are accepted. Stage F offline and primary database validation are formally accepted on Linux and native Windows. Extended database scenarios remain open. Stage G execution awaits approval.** See the [Stage G runbook](#stage-g-final-execution-runbook).
+**Current status — Stages A–E, including corrective Stage E, are accepted. Stage F offline and primary database validation are formally accepted on Linux and native Windows. Extended database scenarios are deferred with documented limitations. Stage G execution is approved and operator results are pending.** See the [Stage G runbook](#stage-g-final-execution-runbook).
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -5155,3 +5155,29 @@ between successful checkpoints. Stop on failure and preserve the failed
 state for review. All existing databases and historical evidence remain
 preserved. No Stage G build, regression suite or GUI acceptance session
 was run in preparation. Phase 1.4 remains outside this package.
+
+### 2026-12-03 — Stage G execution approved
+
+The owner approved Stages 27–33 as one package at
+`4fc1e51463dc7599bc2df5d38479eb1f444d2fcc` on branch
+`jb_20261122_ms1p3`. Use a clean checkout of that exact revision on
+both platforms. This approval entry is a documentation change made
+after the execution revision and does not change the pin.
+
+The owner will run the applicable numbered scripts individually with
+one clean native build, one full offline regression suite and all four
+integrated manual GUI checkpoints per platform. No additional approvals
+are required between successful checkpoints. Stop and report any failure.
+After both sequences pass, submit both summaries and the manual checkpoint
+results together for review.
+
+The owner accepted deferral of all seven outstanding database scenarios
+listed above, with their documented residual risks and future validation
+requirements. Carry each limitation into the final acceptance record.
+Complete the applicable interrupted migration 003 and schema-2 rollback
+restoration rehearsals on isolated fixtures before relying on those
+recovery procedures in a deployment.
+
+Preserve all Stage F databases, backups, fixtures and historical evidence.
+No further tests or builds were run during this handoff. Formal Phase 1.3
+acceptance remains pending review of the consolidated Stage G results.
