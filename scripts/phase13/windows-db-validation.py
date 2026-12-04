@@ -1,0 +1,368 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Native UCRT64 adapter for the Stage F isolated fixture sequence."""
+import ctypes
+from ctypes import wintypes
+import filecmp
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+HERE = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("phase13_db", HERE / "linux-db-validation.py")
+db = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(db)
+read_password = db.password
+shared_run = db.run
+BASE = db.REPO / "build-ucrt64-stage-f-db"
+FIXTURE = BASE / "fixture"
+BUILD = BASE / "tools"
+VERSION = "13.0.2-MariaDB"
+BINS = {}
+OWNER = ""
+TOOLS = ("TaskCompassMigrate.exe", "TaskCompassSchema3Probe.exe", "TaskCompassDbDiagnostic.exe")
+STAGES = {
+   19: (11, "", "11"), 20: (12, "", "12"), 21: (13, "", "13"),
+   22: (14, "", "14"), 23: (14, "-restart", "14-restart"),
+   24: (15, "", "15"), 25: (15, "-restore", "15-restore"),
+}
+PURPOSE = {
+   18: "Build and pin native UCRT64 database tools",
+   19: "Provision a fresh isolated primary instance on 3313",
+   20: "Apply 001/002 and capture the synthetic schema-2 baseline",
+   21: "Apply corrected migration 003 and verify schema 3",
+   22: "Validate native runtime privileges, commands and rollback",
+   23: "Restart the isolated primary and compare logical exports",
+   24: "Capture and hash the schema-3 backup",
+   25: "Restore the verified backup on isolated port 3314 and compare",
+   26: "Verify recorded checksums and summarize the completed run",
+}
+
+
+def ps(action, path="", port=0):
+   powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+   return db.output([powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                     "-File", HERE / "windows-db-guard.ps1",
+                     "-Action", action, "-Path", str(path or "."), "-Port", str(port)]).strip()
+
+
+def listener(port):
+   return json.loads(ps("listener", port=port))
+
+
+def closed_clients(port):
+   db.require(not json.loads(ps("sessions", port=port)), f"Close other fixture clients on port {port}.")
+
+
+def private(path):
+   db.require(ps("acl", path) == "OK", "Unexpected directory ownership or ACL.")
+
+
+def protected_new(path):
+   path.mkdir()
+   ps("protect", path)
+   private(path)
+
+
+def discover():
+   custom = os.environ.get("TASKCOMPASS_WINDOWS_MARIADB_BIN")
+   choices = [Path(custom)] if custom else [Path(os.environ["ProgramFiles"]) / "MariaDB 13.0" / "bin"]
+   directory = choices[0]
+   db.require(directory.is_absolute() and directory.is_dir(), "Set TASKCOMPASS_WINDOWS_MARIADB_BIN to the installed MariaDB 13.0 bin directory.")
+   directory = directory.resolve()
+   for key, names in {
+      "server": ("mysqld.exe", "mariadbd.exe"), "init": ("mariadb-install-db.exe", "mysql_install_db.exe"),
+      "sql": ("mariadb.exe",), "dump": ("mariadb-dump.exe",),
+   }.items():
+      tool = next((directory / name for name in names if (directory / name).is_file()), None)
+      db.require(tool is not None, f"Missing installed MariaDB executable for {key}.")
+      BINS[key] = tool
+   # The Windows initializer invokes the sibling mysqld.exe.
+   db.require(BINS["server"].name == "mysqld.exe", "The installed initializer requires its sibling mysqld.exe.")
+   db.require(re.search(r"\b" + re.escape(VERSION) + r"\b",
+                         db.output([BINS["server"], "--no-defaults", "--version"])), "Unexpected MariaDB server version.")
+   return installation_stamp()
+
+
+def installation_stamp():
+   return {key: {"path": str(path), "sha256": db.file_hash(path)} for key, path in BINS.items()}
+
+
+def account_secret(account):
+   kernel = ctypes.windll.kernel32
+   kernel.GetStdHandle.restype = wintypes.HANDLE
+   kernel.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+   handle = kernel.GetStdHandle(-10)
+   mode = wintypes.DWORD()
+   db.require(kernel.GetConsoleMode(handle, ctypes.byref(mode)),
+              "Use an MSYS2 UCRT64 terminal with a native Windows console for secure password input.")
+   return read_password(account)
+
+
+def native_run(args, **options):
+   if isinstance(args[0], Path) and args[0].name in {"TaskCompassMigrate", "TaskCompassSchema3Probe"}:
+      args = [args[0].with_suffix(".exe"), *args[1:]]
+      if args[0].name == "TaskCompassSchema3Probe.exe":
+         args[3] = Path(args[3]).as_posix()
+   return shared_run(args, **options)
+
+
+def native_password_hash(secret):
+   first = hashlib.sha1(secret.encode("utf-8")).digest()
+   return "*" + hashlib.sha1(first).hexdigest().upper()
+
+
+def process_identity(row, pid, owner, executable, arguments):
+   db.require(row == [{"LocalAddress": "127.0.0.1", "OwningProcess": pid}],
+              "The listener is not the expected fixture-owned loopback endpoint.")
+   info = json.loads(ps("process", port=pid))
+   db.require(info["owner"] == owner and Path(info["image"]) == executable
+              and info["commandLine"] == subprocess.list2cmdline([str(executable), *arguments]),
+              "Fixture process owner, executable or command line differs.")
+
+
+class WindowsInstance(db.Instance):
+   def __init__(self, root, port):
+      self.root = root / str(port)
+      self.port = port
+      self.data = self.root / "data"
+      self.socket = self.root / "unused-socket"
+      self.pid = self.root / "server.pid"
+      self.config = self.root / "server.ini"
+      self.admin = "root"
+      self.admin_secret = None
+
+   def configuration(self):
+      for path in (self.data, self.pid, self.root):
+         db.require(not any(c in str(path) for c in ('"', '\n', '\r')), "Unsafe option file path.")
+      return ("[mysqld]\n" f'datadir="{self.data.as_posix()}"\n'
+              f'pid-file="{self.pid.as_posix()}"\nlog-error="{(self.root / "server.log").as_posix()}"\n'
+              f'tmpdir="{(self.root / "tmp").as_posix()}"\n'
+              f"port={self.port}\nbind-address=127.0.0.1\nskip-name-resolve\n"
+              f"local-infile=0\nsql-mode={db.MODE}\n")
+
+   def provision(self):
+      db.require(not listener(self.port), f"Port {self.port} is occupied.")
+      self.admin_secret = account_secret(f"new isolated administrator on port {self.port}")
+      protected_new(self.root)
+      self.data.mkdir()
+      (self.root / "tmp").mkdir()
+      private(self.data)
+      db.new_file(self.config, self.configuration())
+      # No service registration or TCP listener during initialization.
+      db.run([BINS["init"], f"--datadir={self.data}", f"--port={self.port}",
+              "--skip-networking", f"--config={self.config}"], cwd=self.root)
+      private(self.data)
+      digest = native_password_hash(self.admin_secret)
+      # Configure only the fresh system tables via offline bootstrap stdin,
+      # following the initializer's mysql.global_priv password update.
+      sql = ("DELETE FROM mysql.global_priv WHERE User='' OR (User='root' AND Host<>'localhost');\n"
+             "UPDATE mysql.global_priv SET Host='127.0.0.1', Priv=JSON_SET(Priv,"
+             "'$.plugin','mysql_native_password','$.auth_or',JSON_ARRAY(JSON_OBJECT()),"
+             f"'$.authentication_string','{digest}') WHERE User='root' AND Host='localhost';\n-- end.")
+      db.run([BINS["server"], f"--defaults-file={self.config}", "--bootstrap", "--skip-networking",
+              "--log-error=NUL"], cwd=self.root, input=sql.encode("ascii"),
+             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+      self.start()
+
+   def server_arguments(self):
+      return [f"--defaults-file={self.config}", "--console"]
+
+   def check_config(self):
+      private(self.root)
+      private(self.data)
+      db.require(not self.config.is_symlink() and self.config.read_text(encoding="utf-8") == self.configuration(),
+                 "Fixture configuration changed.")
+
+   def start(self):
+      self.check_config()
+      db.require(not self.pid.exists() and not listener(self.port), "Fixture PID file or listener already exists.")
+      with (self.root / "launcher.log").open("ab") as log:
+         process = subprocess.Popen([str(BINS["server"]), *self.server_arguments()], cwd=self.root,
+                                    env=db.CLIENT_ENV, stdout=log, stderr=log,
+                                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+      for _ in range(60):
+         db.require(process.poll() is None, "Isolated process exited. Preserve server and launcher logs.")
+         if self.pid.is_file() and listener(self.port):
+            db.require(self.pid.read_text(encoding="utf-8").strip() == str(process.pid), "Unexpected startup PID.")
+            self.guard()
+            return
+         time.sleep(0.5)
+      raise RuntimeError("Isolated listener readiness timed out.")
+
+   def guard(self):
+      self.check_config()
+      db.require(self.pid.is_file() and not self.pid.is_symlink(), "Missing or unsafe fixture PID file.")
+      pid = int(self.pid.read_text(encoding="utf-8").strip())
+      db.require(pid > 1, "Invalid fixture process ID.")
+      process_identity(listener(self.port), pid, OWNER, BINS["server"], self.server_arguments())
+
+   def args(self, account, admin=False, binary="sql"):
+      self.guard()
+      return [BINS[binary], "--no-defaults", "--protocol=TCP", "--host=127.0.0.1",
+              f"--port={self.port}", f"--user={self.admin if admin else account}"]
+
+   def sql(self, statement, account="", secret="", admin=False, schema=True, log_error=True):
+      if admin and self.admin_secret is None:
+         self.admin_secret = account_secret(f"isolated administrator on port {self.port}")
+      return super().sql(statement, account, self.admin_secret if admin else secret, admin, schema, log_error)
+
+   def identify(self, account="", secret="", admin=False):
+      row = self.sql("SELECT @@port,@@datadir,CURRENT_USER(),DATABASE(),VERSION(),@@SESSION.sql_mode,"
+                     "@@foreign_key_checks,@@check_constraint_checks;",
+                     account, secret, admin=admin, schema=not admin).rstrip("\n").split("\t")
+      user = self.admin if admin else account
+      db.require(len(row) == 8 and row[:1] == [str(self.port)] and Path(row[1]) == self.data
+                 and row[2:4] == [f"{user}@127.0.0.1", "NULL" if admin else db.SCHEMA]
+                 and row[4].startswith(VERSION) and set(row[5].split(",")) == set(db.MODE.split(","))
+                 and row[6:] == ["1", "1"], "Unexpected Windows fixture, schema, authenticated login or SQL mode.")
+      return row
+
+
+def stage_build(revision, installation):
+   db.require(not BASE.exists() and not BASE.is_symlink(), "Build/fixture already reserved. Preserve it for review.")
+   protected_new(BASE)
+   evidence = BASE / "18-evidence"
+   evidence.mkdir()
+   print(f"Evidence directory: {evidence}", flush=True)
+   with (evidence / "build.log").open("xb") as log:
+      db.run(["cmake", "-G", "Ninja", "-S", db.REPO, "-B", BUILD],
+             stdout=log, stderr=log)
+      db.run(["cmake", "--build", BUILD, "--target", *(name[:-4] for name in TOOLS), "--parallel", "2"],
+             stdout=log, stderr=log)
+      db.run([BUILD / "TaskCompassDbDiagnostic.exe"], stdout=log, stderr=log)
+   db.require("QMYSQL loadable: yes" in (evidence / "build.log").read_text(encoding="utf-8"),
+              "Native QMYSQL plugin is unavailable.")
+   db.run(["bash", db.REPO / "scripts/environment-report.sh", "--build-dir", BUILD,
+           "--output-dir", evidence, "--context", "stage-f-native-windows-db-build"])
+   db.reviewed_checkout(revision)
+   record = {"revision": revision, "owner": OWNER, "installation": installation,
+             "schema": db.schema_inputs(revision), "binaries": {name: db.file_hash(BUILD / name) for name in TOOLS}}
+   verify_embedded(revision)
+   db.save(BASE / "18.done.json", record)
+
+
+def verify_embedded(revision):
+   for version, path in enumerate(db.SCHEMA_INPUTS[:3], 1):
+      raw = db.run([BUILD / TOOLS[0], "--print-migration", str(version)], stdout=subprocess.PIPE).stdout
+      reviewed = db.git_bytes("show", f"{revision}:{path}")
+      db.require(raw.replace(b"\r\n", b"\n") == reviewed, "Embedded migration bytes differ.")
+
+
+def verify_run(revision, installation):
+   private(BASE)
+   stamp = db.load(BASE / "18.done.json")
+   db.require(stamp == {"revision": revision, "owner": OWNER, "installation": installation,
+                        "schema": db.schema_inputs(revision), "binaries": {name: db.file_hash(BUILD / name) for name in TOOLS}},
+              "Pinned revision, tool hashes, installation or owner changed.")
+   verify_embedded(revision)
+
+
+def prerequisites(number, revision):
+   for stage, (_, _, marker) in STAGES.items():
+      if stage >= number:
+         break
+      db.require(db.load(FIXTURE / f"{marker}.done.json") == {"revision": revision},
+                 f"Missing or incompatible checkpoint {stage}.")
+
+
+def run_checkpoint(number, revision):
+   stage, suffix, marker = STAGES[number]
+   prerequisites(number, revision)
+   if number == 19:
+      db.require(not listener(3313) and not listener(3314), "A fixture port is occupied.")
+      protected_new(FIXTURE)
+   else:
+      private(FIXTURE)
+   instance = WindowsInstance(FIXTURE, 3313)
+   if number != 19:
+      instance.guard()
+      closed_clients(3313)
+   args = SimpleNamespace(stage=stage, revision=revision, restart=number == 23, restore=number == 25,
+                          empty=False, migration_fault=None, baseline_sha256=None, backup_sha256=None)
+   if number == 21:
+      args.baseline_sha256 = db.load(FIXTURE / "baseline.json")["sha256"]
+   if number == 25:
+      args.backup_sha256 = db.load(FIXTURE / "15-evidence/backup.json")["sha256"]
+   evidence = FIXTURE / f"{stage}{suffix}-evidence"
+   evidence.mkdir()
+   print(f"Evidence directory: {evidence}", flush=True)
+   with (evidence / "checkpoint.log").open("xb") as log:
+      db.CHECKPOINT_LOG = log
+      try:
+         db.execute_operation(args, instance, FIXTURE, BUILD, evidence, suffix, [revision])
+      finally:
+         db.CHECKPOINT_LOG = None
+   db.require(db.load(FIXTURE / f"{marker}.done.json") == {"revision": revision}, "Checkpoint produced no completion marker.")
+
+
+def summarize(revision):
+   prerequisites(26, revision)
+   pairs = [("14-restart-evidence/before.sql", "14-restart-evidence/after.sql"),
+            ("15-restore-evidence/primary-rows.sql", "15-restore-evidence/restored-rows.sql")]
+   checks = {}
+   for left, right in pairs:
+      digest = db.file_hash(FIXTURE / left)
+      db.require(digest == db.file_hash(FIXTURE / right) and filecmp.cmp(FIXTURE / left, FIXTURE / right, shallow=False),
+                 "An ordered comparison no longer matches.")
+      checks[left] = checks[right] = digest
+   for name, record in [("12-evidence/baseline-v2.sql", "baseline.json"),
+                        ("15-evidence/schema3.sql", "15-evidence/backup.json")]:
+      checks[name] = db.file_hash(FIXTURE / name)
+      db.require(checks[name] == db.load(FIXTURE / record)["sha256"], "A saved backup changed.")
+   evidence = BASE / "26-evidence"
+   evidence.mkdir()
+   print(f"Evidence directory: {evidence}", flush=True)
+   db.save(evidence / "summary.json", {"revision": revision, "identity": db.load(FIXTURE / "upgraded.json"),
+                                      "checkpoints": list(range(18, 27)), "sha256": checks})
+
+
+def main(number):
+   global OWNER
+   db.require(sys.platform == "win32" and os.environ.get("MSYSTEM") == "UCRT64", "Run in native MSYS2 UCRT64.")
+   print(f"Stage {number}: {PURPOSE[number]}", flush=True)
+   OWNER = ps("identity")
+   db.require(re.fullmatch(r"S-1(?:-\d+)+", OWNER), "Cannot determine current Windows user SID.")
+   revision = db.git_bytes("rev-parse", "HEAD").decode("ascii").strip()
+   db.reviewed_checkout(revision)
+   if number == 18:
+      stage_build(revision, discover())
+      return
+   private(BASE)
+   installation = db.load(BASE / "18.done.json")["installation"]
+   for key in ("server", "init", "sql", "dump"):
+      BINS[key] = Path(installation[key]["path"])
+      db.require(BINS[key].is_absolute(), "The recorded native tool path must be absolute.")
+   verify_run(revision, installation_stamp())
+   # Exclusive reservation survives interruptions. A failed checkpoint's
+   # evidence directory also prevents that stage from running again.
+   lock = BASE / "active-stage"
+   lock.mkdir()
+   try:
+      if number == 26:
+         summarize(revision)
+      else:
+         run_checkpoint(number, revision)
+   finally:
+      lock.rmdir()
+
+
+if __name__ == "__main__":
+   try:
+      number = int(sys.argv[1])
+      db.Instance = WindowsInstance
+      db.listener = listener
+      db.password = account_secret
+      db.run = native_run
+      main(number)
+      print(f"Stage {number} PASS. Evidence root: {BASE}")
+   except (OSError, RuntimeError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+      print(f"FAIL: {error}. Preserve evidence under {BASE} and stop.", file=sys.stderr)
+      sys.exit(1)

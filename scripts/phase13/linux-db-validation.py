@@ -3,19 +3,21 @@
 """Operator-only Phase 1.3 Linux MariaDB fixture checkpoints."""
 
 import argparse
-import fcntl
 import getpass
 import hashlib
 import json
 import os
 from pathlib import Path
-import pwd
 import re
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+
+if sys.platform == "linux":
+   import fcntl
+   import pwd
 
 REPO = Path(__file__).resolve().parents[2]
 SCHEMA = "taskcompass_phase13_test"

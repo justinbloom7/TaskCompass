@@ -37,14 +37,22 @@ std::string capture(CommandService &commands, std::string title) {
    return std::get<Task>(commands.execute(TaskCommand{TaskOperation::CREATE, {}, 0, std::move(title), {}}).after).id;
 }
 
+#ifdef Q_OS_WIN
+constexpr auto SERVER_VERSION = "13.0.2-MariaDB";
+constexpr auto FIXTURE_PATH = "^[A-Za-z]:/[^\\r\\n]+/build-ucrt64-stage-f-db/fixture/3313/data$";
+#else
+constexpr auto SERVER_VERSION = "10.5.29-MariaDB";
+constexpr auto FIXTURE_PATH = "^/[a-zA-Z0-9_/.-]+/build-phase13-db/run-[a-z0-9-]+/3313/data$";
+#endif
+
 void identify(QSqlDatabase &database, const QString &directory) {
    QSqlQuery query(database);
    require(query.exec("SELECT @@port,@@datadir,@@foreign_key_checks,@@check_constraint_checks,VERSION()")
            && query.next() && query.value(0).toInt() == 3313
-           && QDir::cleanPath(query.value(1).toString()) == directory
+           && QDir::cleanPath(QDir::fromNativeSeparators(query.value(1).toString())) == directory
            && query.value(2).toInt() == 1 && query.value(3).toInt() == 1
-           && query.value(4).toString().startsWith("10.5.29-MariaDB"),
-           "Native connection did not identify the reviewed Linux fixture.");
+           && query.value(4).toString().startsWith(SERVER_VERSION),
+           "Native connection did not identify the reviewed native fixture.");
 }
 
 int auditCount(QSqlDatabase &database) {
@@ -261,7 +269,7 @@ int main(int argc, char **argv) {
       const auto dataset = args[2].toStdString();
       const auto directory = args[3];
       require(isUuid(dataset) && QDir::cleanPath(directory) == directory
-              && QRegularExpression("^/[a-zA-Z0-9_/.-]+/build-phase13-db/run-[a-z0-9-]+/3313/data$").match(directory).hasMatch(),
+              && QRegularExpression(FIXTURE_PATH).match(directory).hasMatch(),
               "Invalid isolated fixture identity.");
       const auto config = fault ? DatabaseConfig::fromPhase13Environment() : DatabaseConfig::fromEnvironment();
       require(config.port == 3313 && config.databaseName == "taskcompass_phase13_test"

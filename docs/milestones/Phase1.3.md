@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03, F-DB-04 and F-DB-05a are accepted. F-DB-05b restore passed and Linux Stage F reconciliation awaits owner review. Native Windows database validation remains pending. Stage G remains on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03, F-DB-04 and F-DB-05a are accepted. All seven primary Linux Stage F database checkpoints are accepted. The complete native Windows validation package awaits review and execution approval. Stage G remains on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -4541,3 +4541,123 @@ Separately approve preparation of the native Windows adapter and offline
 guard tests described in the Windows plan above. Native Windows live
 execution, any additional Linux cases, and Stage G remain separate
 approval gates.
+
+### Linux Stage F accepted — native Windows package review
+
+The owner formally accepted Linux F-DB-05b and all seven successful
+primary database validation checkpoints. Both Linux instances, backups
+and historical evidence remain preserved. The reconciliation above
+continues to list cases outside that primary sequence. The owner
+authorized Windows package preparation and requested one approval for
+the complete ordered Windows sequence.
+
+#### Package and isolation
+
+The Windows adapter reuses the accepted Linux checkpoint operations for
+schema setup, migration, QMYSQL runtime, restart, backup, and restore. The
+Linux module now guards its Linux-only imports. The shared native probe
+selects its platform's fixture path and server version at build time.
+The new Windows driver and PowerShell guard handle process owner SID,
+canonical executable and exact option-file command line, PID, single
+loopback listener, directory ACL and authenticated SQL identity checks.
+No service is installed, restarted or queried for a target.
+
+Stage 18 pins the clean checkout revision, all three build tools, the
+installed MariaDB executable paths and checksums, and schema-input hashes.
+It previews embedded migration SQL and exercises the QMYSQL load-only
+diagnostic. Stages 19–26 require that same revision and build. The driver
+uses a fresh owner-only `build-ucrt64-stage-f-db/` tree with
+`fixture/3313/` and `fixture/3314/` children. The Windows installer
+receives an explicit freshly created data directory, fixture-only config
+and no service argument. Private startup uses explicit options and no
+TCP during bootstrap. The administrator password verifier is set via
+offline bootstrap stdin before the instance listens. Installed MariaDB
+13.0.2 and QMYSQL behavior for this path remain subject to native
+verification. See [MariaDB Windows initializer options](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/installing-system-tables-mariadb-install-db/mariadb-install-db-exe).
+
+MSYS2 passes an explicit native script path to UCRT64 Python, which passes
+Windows arguments as arrays and uses absolute MariaDB executable paths.
+Keep the default native UCRT64 command environment. Use a terminal with
+a native Windows console for secure password input. The default server
+installation is `%ProgramFiles%\MariaDB 13.0\bin`. If installed elsewhere,
+set `TASKCOMPASS_WINDOWS_MARIADB_BIN` to its absolute native bin directory
+before Stage 18. Later scripts use the already pinned installation.
+Use the existing simple credential policy, including optional reuse.
+Passwords are held per invocation and never stored in the state records.
+The backup capture and restore comparison require other fixture clients
+to remain closed. A stage reservation and exclusive evidence directories
+prevent simultaneous execution, replacement of evidence and replay of
+an interrupted or completed stage.
+
+#### Operator commands after package approval
+
+From a clean checkout of the single reviewed revision in native MSYS2
+UCRT64, run individually in this order. Proceed only after PASS.
+A failure ends the sequence and should be reported with its stage,
+status and evidence path. No further approvals are needed between
+passing steps within this package.
+
+```bash
+bash scripts/phase13/18-windows-db-build.sh
+bash scripts/phase13/19-windows-db-provision.sh
+bash scripts/phase13/20-windows-db-bootstrap.sh
+bash scripts/phase13/21-windows-db-migrate.sh
+bash scripts/phase13/22-windows-db-runtime.sh
+bash scripts/phase13/23-windows-db-restart.sh
+bash scripts/phase13/24-windows-db-backup.sh
+bash scripts/phase13/25-windows-db-restore.sh
+bash scripts/phase13/26-windows-db-summary.sh
+```
+
+| Stage | Expected result |
+| --- | --- |
+| 18 | One build. Offline native QMYSQL check and pinned tools/source stamp. |
+| 19 | Fresh private port-3313 fixture with verified initial account grants and empty test schema. |
+| 20 | Applied and verified schema 2 with synthetic tasks, baseline UUID, fingerprint and checksummed dump. |
+| 21 | Corrected 003 verified on that baseline, preserved schema-2 rows, and recorded schema-3 identity. |
+| 22 | Reviewed schema-3 grants, denied prohibited mutations, and passing native runtime and rollback probes. |
+| 23 | Restart of the guarded primary only with identical ordered before/after captures. |
+| 24 | Checksummed schema-3 logical backup with matching identity. |
+| 25 | Fresh private port-3314 restore, matching identity and identical ordered primary/restored captures. |
+| 26 | Offline summary of all completion markers, identity, and recomputed backup and row-export hashes. |
+
+The runner carries forward markers, revision, source and restore paths,
+dataset UUID, fingerprints and backup hashes automatically. For your
+combined result, send the PASS summaries and
+`build-ucrt64-stage-f-db/26-evidence/summary.json`. Keep each evidence
+directory and both database instances. On failure report the last
+console lines and checkpoint log without providing credentials. Leave
+partial files in place and retain any active-stage reservation.
+
+#### Targeted review and limits
+
+Changed the nine numbered launchers, Windows launch/validation and
+PowerShell guard files, Linux driver imports, native probe platform
+preflight, and `tests/Phase13WindowsValidationMocks.py`. The corrected
+003 checksum is unchanged. Ran the following offline:
+
+- `python3 tests/Phase13WindowsValidationMocks.py` passed 6/6 guard cases,
+  including executable paths with spaces, non-ASCII path text, owner
+  and listener mismatches, revision prereqs, native suffix routing,
+  and migration preview CRLF handling.
+- `python3 tests/Phase13LinuxValidationMocks.py` passed 15/15.
+- Bash syntax checks and Linux platform refusals passed for all nine
+  Windows launchers. Python compilation and `git diff --check` passed.
+- `cmake --build /tmp/taskcompass-daily-correction --target TaskCompassSchema3Probe --parallel 2`
+  compiled the shared probe on Linux.
+
+The Windows PowerShell guard, installer and bootstrap authentication,
+native process lifetime, ACL inheritance, SQL and QMYSQL are not yet
+validated in native execution. A native failure is a stop point for
+review. No full suites, database operations or Stage G ran.
+
+### Approval Requested — complete Windows Stage F sequence
+
+Review and approve stages 18–26 as one ordered package at the reviewed
+committed source revision. This covers the new repository-local
+Windows fixtures on ports 3313 and 3314 only, their dedicated accounts
+and grants, synthetic schema 2 and corrected 003, runtime and restart
+checks, backup and restore, and offline evidence summary. A failed
+stage requires inspection of retained logs and state before any recovery.
+Existing development databases and services are outside the execution
+scope. Stage G remains separate.
