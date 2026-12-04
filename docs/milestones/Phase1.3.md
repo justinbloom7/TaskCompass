@@ -5217,3 +5217,47 @@ pin will produce coherent evidence under the existing stage guards.
 Continue with the GUI and summary after the full suite passes. The
 targeted PASS diagnoses the original failure and does not replace the
 required full-suite evidence. No database action is part of recovery.
+
+### Stage 28 — Owner-approved Linux evidence reuse
+
+The owner approved a proportionate recovery. The actual Stage 27 build
+and Stage 28 test inventory were recorded at
+`e9937049cfbbb1795aca1db2c14ebca1eddee574`, superseding the original
+package pin for purposes of identifying the run. The committed correction
+`8b10916b1a2dbd658252c9879b456f11106e42c2` changes only the password-policy
+assertion in the fake-client test and this milestone. The reviewed diff
+contains no application code, compiled inputs, schema, migration SQL or
+runtime behavior changes. The follow-up changes only the Stage G Python
+driver, shell dispatcher and this milestone.
+
+After the owner commits the transition tooling, use that same clean
+commit on both platforms. On Linux, keep the existing Stage G directory
+in place and run from the same checkout path:
+
+```bash
+bash scripts/phase13/28-stage-g-linux-regression.sh --resume
+bash scripts/phase13/29-stage-g-linux-gui.sh
+bash scripts/phase13/33-stage-g-summary.sh
+```
+
+Run each command individually and stop on failure. Resume verifies the
+reviewed commit lineage and file scope, original build hashes, prior
+inventory and all 32 original JUnit outcomes, including exactly the
+expected failure. It checks the current inventory against the original
+before rerunning just `Phase12ValidationScripts`. The correction must pass
+before the GUI and summary stages can continue. Look for the combined
+32/32 result. This represents 31 retained passes and one targeted pass at
+the successor revision. The original failed full run stays intact.
+The new record and targeted outputs are written under
+`evidence/regression-transition/`. Stage 33 includes both sets of evidence
+hashes and labels the regression record `combined`. Windows runs stages
+30, 31, 32 and 33 as originally documented, including its complete offline
+regression suite at the same successor revision.
+
+Preparation verified the Git diff, ran the existing Stage G runner mocks,
+and simulated the transition in a temporary directory using a copy of the
+original Linux regression evidence. The simulation verified the combined
+count, marker revalidation and rejection of modified evidence. Bash
+syntax and `git diff --check` passed. The actual Stage 28 resume, GUI
+and summaries remain pending. No builds, full suites, or database
+operations ran during this preparation.

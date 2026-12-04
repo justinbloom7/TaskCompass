@@ -5,7 +5,10 @@ set -euo pipefail
 stageGLaunch() {
    local stage=$1 platform=$2 directory python key
    shift 2
-   [[ $# == 0 ]] || { printf 'Stage %s FAIL: run without arguments.\n' "$stage" >&2; return 1; }
+   if [[ $# != 0 && ! ( $stage == 28 && $# == 1 && $1 == --resume ) ]]; then
+      printf 'Stage %s FAIL: unsupported arguments.\n' "$stage" >&2
+      return 1
+   fi
    directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
    cd -- "$directory/../.."
    for key in "${!TASKCOMPASS_@}"; do unset "$key"; done
@@ -27,5 +30,5 @@ stageGLaunch() {
       fi
       python=$(command -v python3)
    fi
-   "$python" "$directory/stage-g.py" "$stage" "$platform"
+   "$python" "$directory/stage-g.py" "$stage" "$platform" "$@"
 }
