@@ -4296,3 +4296,70 @@ with build reuse if verified. Use the existing runtime password prompt.
 If restart or comparison fails, preserve both captures if present and
 the process logs, then inspect before retrying. This restart has not run.
 Stage 15 backup/restore and Stage G remain separate decisions.
+
+### Linux F-DB-04 runtime accepted — approved restart handoff
+
+The owner formally accepted the runtime probe results and approved the
+restart comparison only for the existing run-linux-02 fixture and recorded
+schema-3 identity. The branch advanced to
+`3f2f8ba1dd0889b8e788ac655e8491f4b2020552` with only a milestone Markdown
+change. The supported review and approval recorded
+`revision-transitions/0005.json` with diff SHA-256
+`8a107190596dd175add0a82a1e6060a3f06d03b01c28e8cef3cf644f55618500`.
+Verified the chain, existing tools build, embedded SQL and saved schema-3
+identity. The process guard verified the isolated listener and read-only
+socket inspection found no established TCP clients for port 3313.
+Keep other fixture clients closed through both captures.
+
+Run the approved restart comparison in the operator terminal using
+the existing runtime password:
+
+```bash
+bash scripts/phase13/14-native-probes.sh --execute --restart \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 3f2f8ba1dd0889b8e788ac655e8491f4b2020552 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected
+```
+
+The script checks the live database identity before and after restart and
+requires matching raw dump hashes. Report the final status without
+credentials. No restart or live SQL ran in this update. Review the
+completion marker and captures before requesting F-DB-05 backup approval.
+
+### Linux F-DB-04 restart and persistence passed
+
+The owner reported Stage 14 restart PASS at
+`3f2f8ba1dd0889b8e788ac655e8491f4b2020552`. The saved
+`build-phase13-db/run-linux-02/14-restart.done.json` matches that revision.
+The guarded procedure verifies the same authenticated schema-3 identity
+before and after restart. The approved dataset is
+`5608146a-b8d2-400a-bcbe-3ecb4d451da1` and the fingerprint is
+`a9157dcc7bab088959710127058f5c1fb74cf8faa2382e7e672f388205ef759a`.
+
+The two ordered data-only dumps under `14-restart-evidence/` are 127,330
+bytes each. A local `cmp before.sql after.sql` passed. Both SHA-256 values
+are `8b683a8c8b29be322855688a8b7b03974993bce66f70b36405c7125b8b0b8f25`.
+This evidence review made no database connection.
+
+### Approval Requested — Linux F-DB-05 backup only
+
+Accept the restart result and approve a schema-3 backup from the existing
+`run-linux-02` fixture at `127.0.0.1:3313`. Close other fixture clients
+before capture. The backup invocation verifies the authorized identity,
+uses the existing runtime login, and writes a new logical dump and hash
+under `15-evidence/`. Expect `schema3.sql`, `backup.json` and
+`15.done.json`. If the command fails, preserve partial files and logs
+for inspection before retrying.
+
+At the currently approved revision, the terminal command is:
+
+```bash
+bash scripts/phase13/15-restore.sh --execute \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 3f2f8ba1dd0889b8e788ac655e8491f4b2020552 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected
+```
+
+A committed Markdown-only update requires the supported offline
+revision transition, with build reuse if verified. This request covers
+backup only. Restore on port 3314 and Stage G require separate approval.
