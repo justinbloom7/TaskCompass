@@ -84,19 +84,16 @@ unset MOCK_EXISTING
 printf 'PASS: fixed fresh target provisioning and existing-resource refusal.\n'
 
 originalPassword=$MOCK_PASSWORD
-for length in 11 12; do
-   export MOCK_PASSWORD=${originalPassword:0:length}
+for password in a plain; do
+   export MOCK_PASSWORD=$password
    : > "$temporaryDirectory/calls"
-   if result=$(printf '%s\n' 'CREATE taskcompass_phase12_test' 'admin-fixture' "$MOCK_PASSWORD" "$MOCK_PASSWORD" |
-      bash "$helperDirectory/03-setup-test.sh" --apply --approved --client "$client" 2>&1); then
-      [[ "$length" == 12 && $(tail -1 "$temporaryDirectory/calls") == create ]]
-   else
-      [[ "$length" == 11 && $(cat "$temporaryDirectory/calls") != *create* && "$result" == *'at least 12 characters'* ]]
-   fi
+   result=$(printf '%s\n' 'CREATE taskcompass_phase12_test' 'admin-fixture' "$MOCK_PASSWORD" "$MOCK_PASSWORD" |
+      bash "$helperDirectory/03-setup-test.sh" --apply --approved --client "$client" 2>&1)
+   [[ $(cat "$temporaryDirectory/calls") == $'query\nquery\nquery\ncreate' ]]
 done
 export MOCK_PASSWORD=$originalPassword
 unset originalPassword
-printf 'PASS: 12-character minimum accepts exactly 12 and rejects 11 before provisioning.\n'
+printf 'PASS: short, simple development passwords reach isolated provisioning.\n'
 
 
 # Fake sudo only; neither real privilege escalation nor live SQL is permitted here.

@@ -188,14 +188,14 @@ printf 'PASS: live-test delegation follows grant/catalog checks and uses isolate
 
 # Full fake migration-account/baseline path, including password SQL escaping.
 baseline="$temporaryDirectory/baseline with spaces"
-MOCK_CLIENT_WARNING=1 run migration-setup --approved --backup-dir "$baseline" <<< "$(printf '%s\n' 'PROVISION taskcompass_migrate' "$PASSWORD" "$PASSWORD" "$NEW_PASSWORD" "$NEW_PASSWORD")" > "$temporaryDirectory/setup.out" 2>&1
+MOCK_CLIENT_WARNING=1 run migration-setup --approved --backup-dir "$baseline" <<< "$(printf '%s\n' 'PROVISION taskcompass_migrate' "$PASSWORD" "$PASSWORD" "$NEW_PASSWORD")" > "$temporaryDirectory/setup.out" 2>&1
 [[ -f "$temporaryDirectory/migrator" && -s "$baseline/before-migration.sql" ]]
 ! grep -q 'fixture-secret' "$temporaryDirectory/setup.out"
 ! grep -q 'unbound variable' "$temporaryDirectory/setup.out"
 grep -q 'TLS verification settings unchanged' "$temporaryDirectory/setup.out"
 run migrate --approved --backup-dir "$baseline" <<< "$(printf '%s\n' 'MIGRATE taskcompass_dev' "$PASSWORD" "$PASSWORD")" >/dev/null
 [[ -f "$temporaryDirectory/applied" ]]
-MOCK_CLIENT_WARNING=1 run runtime-setup --approved <<< "$(printf '%s\n' 'PROVISION taskcompass_app AND REVOKE migrator writes' "$PASSWORD" "$PASSWORD" "$NEW_PASSWORD" "$NEW_PASSWORD")" > "$temporaryDirectory/runtime.out" 2>&1
+MOCK_CLIENT_WARNING=1 run runtime-setup --approved <<< "$(printf '%s\n' 'PROVISION taskcompass_app AND REVOKE migrator writes' "$PASSWORD" "$PASSWORD" "$NEW_PASSWORD")" > "$temporaryDirectory/runtime.out" 2>&1
 ! grep -q 'unbound variable\|fixture-secret' "$temporaryDirectory/runtime.out"
 grep -q 'TLS verification settings unchanged' "$temporaryDirectory/runtime.out"
 grep -q 'PASS: runtime grants and migrator write revocation' "$temporaryDirectory/runtime.out"

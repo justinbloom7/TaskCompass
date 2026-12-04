@@ -1,21 +1,38 @@
 # Preliminary relational model
 
-For the cumulative migration 001 + 002 source schema, see the
+For the cumulative migration 001–003 source schema, see the
 [database ER diagram and constraint reference](diagrams/DatabaseSchema.md) or
 [open its standalone SVG](diagrams/DatabaseSchema.svg). Those artifacts derive
-from migration SQL; the broader logical model below includes future features.
+from migration SQL. The corrected migration 003 passed primary isolated
+validation on Linux and native Windows. See the accepted
+[Phase 1.3 milestone](milestones/Phase1.3.md) for evidence and deferred cases.
 
 **The broad model below includes future features.** Phase 1.1 migration 001 was
 accepted with Linux/Windows validation; see [its historical report](milestones/Phase1.1.md).
 Phase 1.2 migration002 passed populated isolated rehearsals and both development
 upgrades (owner-reported), including original legacy preservation, final runtime
-privileges and independent health verification. GUI acceptance and schema2 backup/
-restore validation remain pending. See the milestone for current review status.
+privileges and independent health verification. Phase 1.2 was formally
+accepted on both platforms. See the milestone for its evidence boundaries.
 See [002](../migrations/mariadb/002_OrganizationalManagement.sql) and the
-[Phase 1.2 record](milestones/Phase1.2.md) for current approval/validation status.
+[Phase 1.2 record](milestones/Phase1.2.md) for historical approval and validation details.
 Table names use PascalCase and columns camelCase.
 
-## Phase 1.2 physical subset — development upgrades verified, acceptance pending
+## Phase 1.3 daily-task correction
+
+Store `taskType` on Task with values `consumable` and `repeatable`. Default
+legacy rows and new tasks to `consumable`. Use nullable SQL DATE `dueDate`
+for the current assignment. For active tasks Phase 1.3 derives Unallocated
+from a NULL due date and Allocated from a date. Future planned commitments
+retain their separate allocation model. Daily is the only repeat rule and
+is implied by Repeatable. No recurring-instance rows or allocation flags are
+needed. A Repeatable task must remain active and has no completion timestamp.
+
+WorkEntry and immutable history remain. The owner confirmed the original 003
+was never applied or attempted. The revised schema-3 candidate omits the old
+disposition table. Type/date edits and Done for Today use revisioned task
+receipts. The schema diagram describes the revised migration source.
+
+## Accepted Phase 1.2 physical subset
 
 The cumulative schema has nine tables. Dataset, Task, SchemaMigration,
 CommandRecord and LocalChange retain all existing rows; 001 is immutable.
@@ -311,16 +328,10 @@ explicitly scheduled date until the user skips, completes, or reschedules it.
 - **Capture:** insert active Task with inbox triage and no required project/pillar/
   allocation. Voice recognition supplies editable text and optional generic source
   reference; no speech vendor belongs in the relational core.
-- **Worked Today:** record a progress WorkEntry for the captured local calendar
-  date/zone; leave lifecycle and allocations unchanged. The checkbox is derived
-  from non-void progress entries, never a Task boolean. Undo adds a correction/
-  void command and preserves the original. Other surviving sessions keep it checked.
-- **Done for Today:** atomically ensure a work marker, close TaskDayDisposition
-  and close existing today's allocations if any; leave lifecycle active. Do not
-  auto-create an allocation. Resume reopens that daily intent with history intact.
-  This refines the earlier allocation-creation proposal so Phase 1.3 work recording
-  does not require scheduling or imply a planned date; Phase 1.4 adds allocation
-  integration without changing the work command's meaning.
+- **Done for Today (Phase 1.3 correction):** clear a Consumable task's nullable
+  due date or set a Repeatable task's date to the next local calendar day.
+  Preserve active lifecycle. Track before and after dates in the command
+  receipt. This operation needs no daily-disposition row or allocation row.
 - **Complete one-time task:** mark Task completed with completedAt, insert completion
   WorkEntry, and close outstanding planned allocations atomically. Keep old rows;
   reopening is explicit and does not silently reopen every old commitment.
@@ -338,7 +349,8 @@ explicitly scheduled date until the user skips, completes, or reschedules it.
 
 Task completion and WorkEntry outcome must be coordinated by commands rather than
 independent UI row edits. Void/correction semantics must not accidentally reopen
-completed work. Due dates never automatically generate or move allocations.
+completed work. In the future planning model, due dates alone never generate or
+move separate allocation records.
 Date-only planning remains on its chosen calendar date when traveling; actual UTC
 work instants remain unchanged. Work commands capture workDate/timeZone from the
 configured calendar zone; later preference changes never redate history. Undo/redo

@@ -65,6 +65,7 @@ QString operationName(TaskOperation operation) {
       case TaskOperation::REOPEN: return "reopen";
       case TaskOperation::UNDO: return "undo";
       case TaskOperation::REDO: return "redo";
+      case TaskOperation::DONE_TODAY: break;
    }
    throw std::invalid_argument("Invalid command operation.");
 }

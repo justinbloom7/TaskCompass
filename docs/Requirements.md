@@ -14,10 +14,10 @@ influence the design; they need not ship in the first usable release.
 | Platforms | Offline desktop first on CentOS Stream 9; Windows executable builds on Windows/VM are acceptable; native iPhone app later, possible Android. |
 | Storage/deployment | MariaDB on Linux, like eEnvelopes; local database operation with a path to self-hosted or managed online storage. Mobile must still work offline. |
 | Internet service and sync | Native phone connects over the internet to a TaskCompass service hosted on Linux or Windows. Phone-local and service-side databases synchronize changes in both directions, including offline edits after reconnection. |
-| Pillars | Editable/reorganizable, relatively permanent responsibilities; arbitrarily nested subpillars; directly contain projects and objectives. Task context is derived through its objective or direct project, not a task-to-pillar ownership link. |
+| Pillars | Editable/reorganizable, relatively permanent responsibilities; arbitrarily nested subpillars; directly contain projects and objectives. A task's organizational placement follows its objective or direct project. Its optional primary context is independent. |
 | Objectives | Flat outcomes/milestones, lasting weeks to years; exactly one pillar/subpillar or project parent; may contain tasks and span multiple sprints. Lifecycle and parent are independent of sprint selection. |
 | Projects | Bodies of related work, possibly long-running; exactly one pillar/subpillar or parent-project owner; may contain subprojects, objectives and direct tasks without objectives. |
-| Tasks | One-time, continuing, recurring work; zero or one objective, otherwise zero or one direct project, or independent. Objective tasks inherit context; no redundant pillar/project ownership. No parent is required for capture. Dependencies, next actions and Done for Today behavior preserved. |
+| Tasks | Phase 1.3 supports Consumable and daily Repeatable tasks. A task has zero or one objective, otherwise zero or one direct project, or is independent. Keep organizational ownership separate from primary task context. No parent is required for capture. Advanced recurrence and instance planning remain future work. |
 | Sprint objectives | Objectives and sprints are many-to-many selections. Removing a selection never deletes the objective/tasks or changes its parent. Selection, task scheduling and actual work/completion are separate; no automatic rollover. |
 | Navigation views | Project-oriented pillar/subpillar/project/objective tree with direct-project and objective tasks; objective-oriented view with ownership context; sprint-oriented view of selected objectives/tasks. All reference the same records. |
 | Planning | Quarterly, sprint, weekly, daily; configurable sprint duration initially one month; eventual wizard sessions. |
@@ -26,7 +26,7 @@ influence the design; they need not ship in the first usable release.
 | Capacity | Advisory warnings if implemented; never a hard scheduling restriction. |
 | Protected days | Configurable preferences, including Sunday family/council/planning emphasis; manual scheduling always possible. |
 | Organizational management | Create/edit/rename/move/archive/restore pillars and nested subpillars; projects/subprojects; flat objectives. Create tasks under objectives, directly under projects, or independently. Validate cycles and parent constraints. |
-| Daily use | Combined task categories; separate Worked Today and Completed quick actions; Done for Today/Resume as distinct daily-intent actions; user-defined contexts, numeric priority, drag insertion lines, moves and alternate views. |
+| Daily use | Phase 1.3 task types are Consumable (default) and Repeatable (daily only). Done for Today clears a Consumable task's due date or schedules a Repeatable task for tomorrow in the configured calendar zone. Both remain active. Completed is available only for Consumable tasks. Both actions support undo/redo. New/Edit Task allow the user to assign, change or clear a due date and choose task type. |
 | Progress/completion | Work against current local calendar date without completing; undo with history preserved; additional work on later days. Completion updates lifecycle/completedAt, hides by default, supports show filters, undo and explicit reopen; recurring operations target instances. No unrelated Task booleans. |
 | Undo/redo | Shared typed commands, transactional inverse/redo receipts and persistent history from Phase 1.1. Desktop session history across views; failures do not move history index; sync compensation is a new revisioned operation. |
 | Contexts | Entirely user-defined, optional; create/rename/archive/delete/assign/remove/reorder/group/filter. Persistent user-defined context sort positions; one optional primary TaskContext assignment initially, extensible to secondary contexts later. Context groups precede the final No context group regardless of task priority. |
@@ -41,7 +41,7 @@ influence the design; they need not ship in the first usable release.
 | Separation | Lifecycle, allocation, horizon, period priority, actual work, and completion are distinct. Unallocated is not inherently a lifecycle state. |
 | Capture | Fast inbox entry; future mobile voice capture independent of speech provider. |
 | Long term | Someday/long-term work stays available without cluttering daily planning. |
-| Current iteration | Phase 1.1 accepted 2026-11-14. Phase 1.2 source-only organizational management authorized; current implementation/validation status is in milestones/Phase1.2.md. No live provisioning, migrations or test resets authorized. Preserve accepted evidence, databases and prototype; no later features or Git commit. |
+| Current iteration | Phase 1.3 formally accepted on Linux and native Windows on 2026-12-04. See the [milestone](milestones/Phase1.3.md) for evidence and deferred cases. Phase 1.4 has not begun. |
 
 ## Proposed behavior needing review
 
@@ -50,9 +50,9 @@ influence the design; they need not ship in the first usable release.
 | Desktop toolchain versions | Compatible Qt 6/compiler/CMake and connector versions | C++20/Qt 6 Widgets is decided; validate exact versions and MariaDB driver on CentOS and Windows. See Architecture.md. |
 | Mobile strategy | Qt Quick/QML or another native-compatible presentation | Separate, potentially reduced mobile UI using shared C++ use cases; Qt Quick/QML remains provisional. Candidate features: capture, today, completion, Done for Today and basic task editing; scope undecided. Evaluate native iOS suitability, licensing, macOS/Xcode tooling and core integration when mobile work begins. Android optional. |
 | Lifecycle vocabulary | Simple active/completed; add hold/cancel/archive | Propose active, onHold, completed, cancelled; archive separately. Final labels and reopen semantics need review. |
-| Progress/day closure | Direct booleans; work-history-derived progress plus daily disposition | Recommend derived Worked Today, distinct daily closure, atomic lifecycle commands; no auto-allocation just to record work. Interactions.md specifies undo/reopen semantics. |
+| Work history | Retain stored work and correction history | Keep Work History outside the primary task controls. The proposed Done for Today command records the scheduling decision in command history. |
 | Recurrence | Reopen same task; independent occurrences; cloned tasks | Template plus stable occurrences with independent completion and allocation; preserve history. Start with fixed calendar dates; completion-relative repetition later. |
-| Missed recurring work | Accumulate; skip; coalesce | Retain generated unfinished occurrences; never silently move/complete them. Review UI needs a backlog summary. Decide generation window and optional explicit skip policy. |
+| Missed recurring work (future occurrence model) | Accumulate; skip; coalesce | Retain generated unfinished occurrences; never silently move/complete them. Review UI needs a backlog summary. Decide generation window and optional explicit skip policy. |
 | Scheduling granularity | Dates only; timed appointments | Date and period allocations first; distinguish due date from planned date. Time-of-day sessions deferred. |
 | Current sprint/quarter | Reject overlap; allow overlap with explicit selection | Recommend permit overlapping custom periods, require explicit current choice when ambiguous, and show bounds. Defaults are calendar month/quarter. Range edits keep IDs and flag commitments for review without moving dated work. |
 | Period relationships | Strict quarter→sprint→week→day tree; independent intervals | Independent date intervals because weeks/sprints cross quarter boundaries. Associations derived by overlap; no forced parent. |
@@ -75,9 +75,9 @@ influence the design; they need not ship in the first usable release.
    Flat objectives and single-parent membership are settled, not open alternatives.
 3. Approve the proposed CommandService/desktop history failure policy before
    Phase 1.1; introduce it with the first persistent edits, not retroactively.
-4. Context/priority/hidden-order behavior is approved. Specify/test the canonical
-   fractional-token format and bounded normalization before Phase 1.3. Calendar-zone
-   behavior and remaining interaction recommendations still need review.
+4. Phase 1.3 accepted context, priority, hidden order, fractional-token normalization
+   and the configured calendar zone for Done for Today. Calendar and interaction
+   decisions for future planning remain in their respective milestones.
 5. Resolve MariaDB physical naming/collation and migration portability before
    persistence implementation. Desktop/service MariaDB, mobile SQLite, and Windows
    builds on Windows remain the storage/platform direction. Mobile UI scope, toolkit

@@ -187,7 +187,13 @@ Receipts contain commandId, operationId, payload version, affected IDs, expected
 result revisions and the specific before/after values needed for inverse/redo.
 Undo a create by tombstoning the created entity only if its current dependencies
 permit it; undo field edits restores only touched fields with valid preconditions.
-Completion receipts include lifecycle/timestamp/allocation changes. A cross-context
+Completion receipts include lifecycle/timestamp/allocation changes. For the
+Phase 1.3 correction, a shared Done for Today command stores the previous and
+resulting task dates together with captured local date/zone and revision.
+A domain recurrence calculator accepts a calendar date and rule. The only
+initial rule adds one calendar day. Redo replays the recorded date and
+current revision checks, so recurrence rules and clocks remain outside the
+task-action UI. A nullable task date supplies allocation for this slice. A cross-context
 drop includes assignment, priority and rank changes (and any local rebalance) in
 one receipt/transaction. Organizational moves validate both ancestry and related
 row revisions; a dialog's stale snapshot is never authoritative.
@@ -264,14 +270,13 @@ sets/removes its context assignment. All touched values commit as one undoable
 command; unrelated priorities and relative order are preserved, including during
 any necessary local rank normalization. Cancellation writes nothing.
 
-Variable-length fractional token representation remains recommended; comparison
-is canonical case-sensitive unsigned-byte lexicographic across C++ and databases.
-The exact encoding/generator, length threshold, normalization window and indexes
-are implementation gates before Phase 1.3, not new user-interaction decisions.
-Receipts include prior tuples and affected normalization keys for safe inverse/redo;
-sync uses stable IDs/revisions/anchor checks rather than client clocks. Details:
-[Interactions.md](Interactions.md) and [DataModel.md](DataModel.md). No production
-ordering code is authorized by this validation task.
+Phase 1.3 implements variable-length fractional tokens with canonical
+case-sensitive unsigned-byte lexicographic comparison across C++ and the
+database. Its [accepted milestone](milestones/Phase1.3.md) records encoding,
+length bounds, local normalization and indexes. Command receipts include prior
+tuples and affected normalization keys for safe undo/redo. Future sync design
+uses stable IDs, revisions and anchor checks rather than client clocks.
+See [Interactions.md](Interactions.md) and [DataModel.md](DataModel.md).
 
 ## Platform build and compatibility gates
 

@@ -4,6 +4,12 @@ Build/validation metadata is collected automatically; see
 [automatic environment and build notes](BuildNotes.md) for Linux/Windows report
 paths, change tracking and server-evidence provenance.
 
+**Phase 1.3 was formally accepted by the owner on 2026-12-04 on Linux and native Windows MSYS2 UCRT64.**
+The persistent desktop opens verified schema 2 or 3 and never migrates
+on startup. Phase 1.3 features require schema 3. See the
+[Phase 1.3 milestone](milestones/Phase1.3.md) for the current build and
+validation record. The older validation procedures below are historical.
+
 The Phase 0.1 prototype is accepted (owner-reported Linux/Windows builds, launches
 and CLI/Qt connectivity). Historical observations below remain dated evidence.
 Phase 1.1 adds separate executables. The owner reports the isolated integration
@@ -12,8 +18,8 @@ passed on the current host. Windows build/CTest, live integration, migration/gra
 and populated backup/restore comparison also passed per owner transcripts on
 MariaDB 13.0.2 / UCRT64, Qt 6.12.0 and GCC 16.2.0. The owner accepted Phase 1.1 on
 2026-11-14 and confirmed Windows GUI restart with persisted data intact. Preserve
-all backup/export artifacts and restored integration databases. Phase 1.2 source-only
-work is authorized; live database work still requires separate approval.
+all backup/export artifacts and restored integration databases. Live database
+work still requires separate approval.
 The authoritative [Phase 1.1 report](milestones/Phase1.1.md) contains SQL, privilege
 separation, backup/recovery, commands, test results and pending approvals.
 
@@ -26,11 +32,12 @@ For a numbered scripted Windows validation route, see
 migration, backup/restore and full data comparisons while preserving approval
 checkpoints. No live operations are performed by help or --print-plan.
 
-## Current Phase 1.2 source branch
+## Historical Phase 1.2 source branch
 
 Use [TestingPhase1.2.md](TestingPhase1.2.md) for the numbered offline build/review
 and separately gated new-target setup/testing steps. Both CMake live-test options
-must remain OFF for ordinary builds. Current `TaskCompass` requires schema2 and never migrates on startup. Both
+must remain OFF for ordinary builds. During Phase 1.2, `TaskCompass` required
+schema 2 and did not migrate on startup. Both
 development upgrades and final runtime privileges passed B7.5 on Linux/Windows
 (owner-reported); live GUI acceptance remains distinct from that verification.
 Do not run the old Phase 1.1 disposable scripts against preserved restored databases.
@@ -38,9 +45,9 @@ The Phase 1.1 commands below remain historical/reference procedures for that pha
 
 The populated **taskcompass_phase12_test** rehearsals and both development schema2
 upgrades passed (see the Phase1.2 milestone). Preserve those databases; do not rerun
-reset-capable tests against them. Use [B7.7](Phase1.2B77.md) for current GUI acceptance
-and automatic environment evidence. Expanded backup/restore and final acceptance
-remain separately gated.
+reset-capable tests against them. Use [B7.7](Phase1.2B77.md) for historical GUI acceptance
+and automatic environment evidence. The [Phase 1.2 acceptance report](Phase1.2B710.md)
+records the final backup/restore and acceptance boundaries.
 
 ## Phase 1.1 executables and safety
 
@@ -265,10 +272,8 @@ bash scripts/dev-database.sh setup \
    --build-dir build-ucrt64
 ```
 
-Setup prompts for the **MariaDB administrator password** and then a new development
-password twice. Create/save that new password in your password manager first;
-at least 20 characters are required. The script does not generate a hidden password
-or write any password file. Setup inspects database names, target defaults, account
+Setup prompts for the **MariaDB administrator password** and then asks once for
+a development password of your choice. Credentials stay in memory during setup. Setup inspects database names, target defaults, account
 hosts, grants and roles first; it **stops without changing anything if either the
 database or any same-name account exists**. A stopped setup is not a password reset.
 For a newly created account, it immediately runs CLI and Qt validation with the
@@ -475,7 +480,7 @@ failed before authentication with ERROR 2002 (HY000), unable to reach
 live connectivity remain pending. No server/account was provisioned by this script
 implementation task, and Phase 1.1 has not started.
 
-## Tests and current results
+## Historical prototype tests and results
 
 `ctest --test-dir build --output-on-failure` runs:
 

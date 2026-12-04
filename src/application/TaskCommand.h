@@ -2,10 +2,17 @@
 
 #include "domain/Task.h"
 #include "OrganizationCommand.h"
+#include "DailyWork.h"
 
 namespace taskcompass {
 
-enum class TaskOperation { CREATE, EDIT, COMPLETE, REOPEN, UNDO, REDO };
+struct TaskPriorityCommand {
+   std::string taskId;
+   std::int64_t expectedRevision;
+   std::int64_t priority;
+};
+
+enum class TaskOperation { CREATE, EDIT, COMPLETE, REOPEN, UNDO, REDO, DONE_TODAY };
 
 struct TaskCommand {
    TaskOperation operation = TaskOperation::CREATE;
@@ -16,6 +23,9 @@ struct TaskCommand {
    std::optional<TaskOwner> ownerChange = {};
    bool allowArchivedDestination = false;
    std::optional<std::vector<RevisionCheck>> expectedWorkspace = {};
+   std::optional<WorkDay> workDay = {};
+   std::optional<TaskType> typeChange = {};
+   std::optional<std::optional<std::string>> dueDateChange = {};
 };
 
 }

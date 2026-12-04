@@ -30,10 +30,9 @@ too, but does not replace the existing Linux socket-admin instructions.
 - The earlier Windows setup should already have an empty taskcompass_dev database
   and SELECT-only taskcompass_dev@127.0.0.1 account. This runner never recreates or
   changes them. If missing, use the separately reviewed diagnostic setup first.
-- Have passwords in a password manager: administrator root, diagnostic
-  taskcompass_dev, test taskcompass_test, migration taskcompass_migrate and runtime
-  taskcompass_app. The scripts label each prompt. New passwords are entered twice,
-  not generated or saved behind the scenes.
+- Have credentials ready for administrator root, diagnostic taskcompass_dev, test
+  taskcompass_test, migration taskcompass_migrate and runtime taskcompass_app.
+  The scripts label each prompt and ask once for each new password.
 - If the administrator password is lost, pause here and use the separately
   reviewed [Windows MariaDB recovery procedure](WindowsMariaDbRecovery.md).
   Recovery approval is separate from validation/provisioning approval.
@@ -111,7 +110,7 @@ bash scripts/phase11/03-integration-setup.sh --approved "${dbOptions[@]}"
 ```
 
 Uses the existing guarded provisioning helper. Confirmation:
-`CREATE taskcompass_integration`. Prompts for root and a new test password twice.
+`CREATE taskcompass_integration`. Prompts for root and a new test password.
 Stops if either resource already exists; creates no application tables.
 
 ## 04. Approved integration test
@@ -138,7 +137,7 @@ bash scripts/phase11/05-migration-setup.sh --approved \
 ```
 
 Confirmation: `PROVISION taskcompass_migrate`. Prompts: root, diagnostic password,
-new migration password twice. Checks empty development/no new accounts, takes a
+a new migration password. Checks empty development/no new accounts, takes a
 private before-migration.sql backup, captures its status/hash and only then creates
 the fresh narrowly scoped migrator. Windows backup ACL is restricted to the
 current user using PowerShell before any dump/export is written. If ACL/dump/
@@ -164,7 +163,7 @@ bash scripts/phase11/07-runtime-setup.sh --approved "${dbOptions[@]}"
 ```
 
 Confirmation: `PROVISION taskcompass_app AND REVOKE migrator writes`. Prompts for
-migrator verification, root and a new runtime password twice. Verifies exact
+migrator verification, root and a new runtime password. Verifies exact
 runtime/diagnostic/migrator final grants automatically. Existing runtime account
 or partial provisioning stops the procedure rather than overwriting credentials.
 

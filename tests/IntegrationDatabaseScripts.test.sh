@@ -68,7 +68,7 @@ if bash "$helperDirectory/test.sh" --run >/dev/null 2>&1; then exit 1; fi
 printf 'PASS: defaults/plan/missing test opt-in cannot contact a client or run tests.\n'
 
 provisionInput() {
-   printf '%s\n' 'CREATE taskcompass_integration' 'admin-fixture' "$MOCK_PASSWORD" "$MOCK_PASSWORD"
+   printf '%s\n' 'CREATE taskcompass_integration' 'admin-fixture' "$MOCK_PASSWORD"
 }
 result=$(provisionInput | bash "$helperDirectory/setup.sh" --apply --client "$client" 2>&1)
 [[ $(cat "$temporaryDirectory/calls") == $'probe\ncreate' ]]
@@ -94,16 +94,14 @@ for scenario in existing probeFailure createFailure; do
    fi
 done
 unset MOCK_EXISTING MOCK_PROBE_FAIL MOCK_CREATE_FAIL
-for scenario in short mismatch; do
-   : > "$temporaryDirectory/calls"
-   first=$MOCK_PASSWORD
-   second=$MOCK_PASSWORD
-   if [[ "$scenario" == short ]]; then first=short; fi
-   if [[ "$scenario" == mismatch ]]; then second=another-fixture-password; fi
-   if result=$(printf '%s\n' 'CREATE taskcompass_integration' 'admin-fixture' "$first" "$second" | bash "$helperDirectory/setup.sh" --apply --client "$client" 2>&1); then exit 1; fi
-   [[ $(cat "$temporaryDirectory/calls") == probe ]]
-   [[ "$result" != *"$MOCK_PASSWORD"* && "$result" != *'admin-fixture'* ]]
-done
+: > "$temporaryDirectory/calls"
+if result=$(printf '%s\n' 'CREATE taskcompass_integration' 'admin-fixture' '' | bash "$helperDirectory/setup.sh" --apply --client "$client" 2>&1); then exit 1; fi
+[[ $(cat "$temporaryDirectory/calls") == probe ]]
+[[ "$result" != *"$MOCK_PASSWORD"* && "$result" != *'admin-fixture'* ]]
+: > "$temporaryDirectory/calls"
+printf '%s\n' 'CREATE taskcompass_integration' 'admin-fixture' 'short' |
+   MOCK_PASSWORD=short bash "$helperDirectory/setup.sh" --apply --client "$client" >/dev/null
+[[ $(cat "$temporaryDirectory/calls") == $'probe\ncreate' ]]
 : > "$temporaryDirectory/calls"
 if printf 'cancel\n' | bash "$helperDirectory/setup.sh" --apply --client "$client" >/dev/null 2>&1; then exit 1; fi
 [[ ! -s "$temporaryDirectory/calls" ]]

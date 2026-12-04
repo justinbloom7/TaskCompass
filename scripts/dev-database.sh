@@ -39,7 +39,7 @@ Usage: bash scripts/dev-database.sh setup|inspect|test [options]
   --admin-user NAME   Administrator account; default root (setup/inspect only)
 
 setup: inspect first; create empty taskcompass_dev and SELECT-only TCP account only
-       if neither exists. Prompts for admin password and new password/confirmation.
+       if neither exists. Prompts for admin password and a new password.
 inspect: read-only administrator inspection of this database/account, no hashes.
 test: SELECT-only TCP tests and the existing Qt diagnostic; no administration.
 
@@ -241,12 +241,8 @@ existingAccounts=''
 inspectDatabase
 [[ "$action" != inspect ]] || exit 0
 [[ -z "$existingDatabase" && -z "$existingAccounts" ]] || fail 'Database/account already exists. No password or privileges changed. Use test, or review inspect results; do not rerun setup to repair it.'
-promptPassword 'New development password from your password manager (at least 20 characters): ' devPassword
-[[ ${#devPassword} -ge 20 ]] || fail 'Use a strong password of at least 20 characters, saved privately.'
-confirmation=''
-promptPassword 'Repeat new development password: ' confirmation
-[[ "$devPassword" == "$confirmation" ]] || fail 'Passwords do not match; nothing created.'
-unset confirmation
+promptPassword 'New development database password: ' devPassword
+[[ -n "$devPassword" ]] || fail 'A password is required.'
 # Session-only SQL mode makes single-quote doubling sufficient even for backslashes.
 passwordSql=${devPassword//\'/\'\'}
 setupSql="SET SESSION sql_mode='NO_BACKSLASH_ESCAPES';

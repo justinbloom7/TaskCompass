@@ -2,6 +2,7 @@
 
 #include "WorkspaceRepository.h"
 #include "TaskCommand.h"
+#include "ContextCommand.h"
 #include <map>
 
 namespace taskcompass {
@@ -14,7 +15,11 @@ public:
                   Clock clock, IdGenerator generateId);
    WorkspaceSnapshot read();
    WorkspaceReceipt execute(const TaskCommand &command);
+   WorkspaceReceipt execute(const DailyCommand &command);
+   WorkspaceReceipt execute(const TaskPriorityCommand &command);
+   void execute(const TaskMovePreview &preview);
    WorkspaceReceipt execute(const OrganizationCommand &command);
+   WorkspaceReceipt execute(const ContextCommand &command);
    WorkspaceReceipt undo();
    WorkspaceReceipt redo();
    bool canUndo() const;
@@ -28,6 +33,12 @@ private:
       WorkspaceReceipt original;
       std::string lastCommandId;
    };
+   void prepareTaskCaptureRank(WorkspaceReceipt &receipt, const WorkspaceSnapshot &snapshot);
+   void prepareLifecycleWork(WorkspaceReceipt &result, const TaskCommand &command, const WorkspaceSnapshot &snapshot);
+   WorkspaceReceipt compensateDaily(const WorkspaceReceipt &original, const WorkspaceSnapshot &snapshot,
+                                    bool forward, const std::string &lastCommandId);
+   void remember(const WorkspaceReceipt &receipt);
+   WorkspaceReceipt compensateContext(const WorkspaceReceipt &original, const WorkspaceSnapshot &snapshot, bool forward, const std::string &lastCommandId);
    WorkspaceReceipt executePrepared(const WorkspaceRepository::Prepare &prepare);
    WorkspaceReceipt compensate(bool forward);
    WorkspaceReceipt receipt(CommandOperation operation, const std::optional<EntitySnapshot> &before,

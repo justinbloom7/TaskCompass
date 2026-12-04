@@ -140,8 +140,8 @@ bash scripts/dev-database.sh setup \
    --build-dir build-ucrt64
 ```
 
-Enter the **MariaDB root password** when prompted, then choose/save a separate
-new development password of at least 20 characters and enter it twice. Setup creates
+Enter the **MariaDB root password** when prompted, then enter a development
+password of your choice. Setup creates
 only taskcompass_dev (utf8mb4/utf8mb4_unicode_ci) and taskcompass_dev@127.0.0.1 with
 SELECT only, then runs client and Qt checks. It creates no application tables and
 writes no password file. It stops if that database/account already exists.

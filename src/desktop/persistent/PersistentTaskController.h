@@ -15,7 +15,11 @@ public:
    ~PersistentTaskController() override;
    void reload();
    void execute(const taskcompass::TaskCommand &command);
+   void execute(const taskcompass::TaskPriorityCommand &command);
    void execute(const taskcompass::OrganizationCommand &command);
+   void execute(const taskcompass::ContextCommand &command);
+   void execute(const taskcompass::TaskMovePreview &preview);
+   void execute(const taskcompass::DailyCommand &command);
    void undo();
    void redo();
    bool isBusy() const;
@@ -30,6 +34,7 @@ public:
 signals:
    void changed();
    void failed(const QString &message);
+   void commitResolved(const QString &message);
 
 private:
    void dispatch(std::function<void(PersistentTaskSession &)> operation);
@@ -37,6 +42,8 @@ private:
    QThread thread;
    QObject *worker;
    std::unique_ptr<PersistentTaskSession> session;
+   std::string unresolvedDataset;
+   std::string unresolvedOperation; // Worker thread only.
    std::vector<taskcompass::Task> currentTasks;
    taskcompass::WorkspaceSnapshot currentWorkspace;
    QString undoText;

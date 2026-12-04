@@ -5,21 +5,13 @@
 A traditional desktop task manager organized around responsibilities, objectives,
 projects, and guided planning at quarterly, sprint, weekly, and daily horizons.
 
-**Status: Phase 1.1 accepted by the owner on 2026-11-14.**
-The original `TaskCompassPrototype` remains a disposable in-memory demonstration.
-The new persistent `TaskCompass` desktop and `TaskCompassMigrate` tool are implemented.
-Linux and Windows validation evidence is recorded, including the owner's confirmation
-that the Windows GUI reopened after restart with persisted data intact. Preserve
-all backups, exports and restored integration databases.
-**Phase 1.2 source-only organizational management implementation is under review;
-live migration and platform validation remain pending.** See the
-[Phase 1.2 milestone](docs/milestones/Phase1.2.md) and
-[numbered source-validation guide](docs/TestingPhase1.2.md). The current persistent
-desktop requires schema 2; it never upgrades the accepted schema-1 database itself.
-Live operations require their specific owner approval;
-no Stage 2 SQL has been executed by the agent. See the
-[Phase 1.1 milestone report](docs/milestones/Phase1.1.md) for the owner-reported
-integration output, proposed Stage 2 SQL/procedures and approval checkpoints.
+**Phase 1.3 was formally accepted by the owner on 2026-12-04 on Linux and native Windows MSYS2 UCRT64.**
+The [Phase 1.3 milestone](docs/milestones/Phase1.3.md#2026-12-04--formal-phase-13-acceptance)
+records the combined offline regressions, interactive acceptance, isolated
+MariaDB validation and deferred recovery rehearsals. Earlier acceptance records
+remain in [Phase 1.1](docs/milestones/Phase1.1.md) and
+[Phase 1.2](docs/milestones/Phase1.2.md). The persistent desktop opens verified
+schema 2 or 3. Phase 1.3 features require schema 3. Startup never applies migrations.
 
 Milestone plans and results live under `docs/milestones/`.
 
@@ -45,7 +37,7 @@ Read in this order:
 
 Organization uses nested pillars and projects, with flat objectives owned by one
 pillar or project. Tasks belong to one objective, directly to one project, or remain
-independent. Objective tasks derive their context from the objective. Sprint
+independent. Primary task context is optional and independent of organizational ownership. Sprint
 selection is independent of ownership; project-, objective- and sprint-oriented
 views reference the same records. See the [logical model](docs/DataModel.md).
 
@@ -59,13 +51,11 @@ over the internet. Shared C++ domain/application logic stays independent of
 Widgets and QML. See the architecture proposal for layer boundaries, coding
 preferences, and remaining implementation decisions.
 
-Production designs now distinguish Worked Today, Done for Today and Completed;
-include undo/redo from the first persistence milestone; and specify numeric
-priorities, user-defined context order and persistent drag/drop behavior. These
-capabilities are **not implemented by the sample prototype**. Phase 1.1 adds only
-independent task capture/edit/completion/reopen and transactional session undo/redo
-in the separate persistent executable; later task/planning capabilities remain deferred. See the interaction
-specification for confirmed requirements and recommended policies needing review.
+The persistent desktop supports user-defined contexts, numeric priorities,
+grouped drag-and-drop and keyboard ordering, task types, editable due dates,
+Done for Today, work history, and undo/redo. The original
+`TaskCompassPrototype` remains an in-memory demonstration. Phase 1.4 remains
+outside the accepted milestone.
 
 TaskCompass project-owned code and documentation are free software: you may
 redistribute and/or modify them under the GNU General Public License as published

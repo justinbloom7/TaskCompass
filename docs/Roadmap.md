@@ -1,6 +1,14 @@
 # Implementation roadmap
 
-Current status (2026-11-22): **Phase1.2 FORMALLY ACCEPTED by the owner on Linux
+Current status (2026-12-04). **Phase 1.3 was formally accepted by the owner on 2026-12-04 on Linux and native Windows MSYS2 UCRT64.**
+Stages A–G are complete, with combined offline results of 32/32 on Linux
+and 34/34 on Windows, four integrated GUI checkpoints per platform and
+accepted primary Stage F database validation on both. The
+[Phase 1.3 record](milestones/Phase1.3.md#2026-12-04--formal-phase-13-acceptance)
+preserves the original failed runs, recovery evidence and seven deferred
+database scenarios. Phase 1.4 has not begun.
+
+Historical status (2026-11-22): **Phase1.2 FORMALLY ACCEPTED by the owner on Linux
 and Windows**, including completed B7.1–B7.9 and B7.10 reconciliation. E1's accepted
 protected-task variance retains the original FAILED checkpoint; E2's accepted
 functional persistence retains the historical restart comparison as NOT CAPTURED.
@@ -259,34 +267,33 @@ recurrence, advanced planning and organizational destructive subtree deletion.
 
 ### Phase 1.3 — everyday task management
 
+**Complete and accepted on 2026-12-04.** The original scope and validation goals follow.
+
 Prerequisite: 1.1/1.2; ordering/priority/primary-context behavior is approved.
 Specify/test canonical fractional-token encoding and bounded normalization first. First deliver
 context CRUD/assignment and persistent context order, then numeric priorities and
-rank storage, then grouped drag-and-drop. Also deliver Worked Today, Done for Today,
-Resume Today, consistent completion/reopen and undo/redo for all these operations.
-TaskDayDisposition allows progress/day intent without requiring a scheduled date.
+rank storage, then grouped drag-and-drop. The daily-task correction delivers
+Consumable and daily Repeatable types, Done for Today, and permanent completion
+for Consumable tasks. Done for Today clears or advances the task date and
+supports undo/redo. Preserve work history.
 
-User can record work without completing, return on later dates, undo work markers,
-and see No context last. Drops have a between-row line and destination/priority
-preview; cancelled/invalid drops do nothing, cross-context changes commit once.
-Tests: midnight/date capture, multiple sessions/corrections, day closure vs progress,
-completion/reopen invariants, context deletion/undo, archived context behavior,
-context-before-priority sorting, equal-priority/head/tail/empty drops, key collisions/
-local rebalance, persistence/restart and full drop rollback/undo. Manual: insertion
-line visibility, autoscroll, empty/unassigned destinations, keyboard alternatives,
-sort/filter disabling and post-drop position. Exit when ordering is deterministic,
-persistent, atomic and undoable. Defer dated scheduling integration to 1.4, occurrence
-behavior to 2, per-day manual-order overrides and multiple context assignment.
+Validate context and priority ordering, drag/keyboard parity, atomic moves,
+calendar boundaries, date restoration, completion eligibility and restart
+persistence. Basic due-date entry, editing and clearing are included in Phase 1.3.
+The planning wizard and broader date features remain in Phase 1.4.
+Advanced recurrence, independent occurrence history and schedule rules remain
+in Phase 2. Multiple primary-context assignments and per-day ordering stay
+out of scope.
 
 ### Phase 1.4 — dates, presentation and filters
 
-Prerequisite: 1.3 and approved calendar-zone/week-start policy. Deliver due dates,
+Prerequisite: 1.3 and approved calendar-zone/week-start policy. Build on the existing due-date editor. Deliver
 explicit date scheduling/rescheduling with minimal daily PlanningPeriod/Allocation
 rows, advisory daily workload, theme-aware due colors/text, basic status/date/
 context/priority/organizational filters and other sorts. Minimal daily persistence
 is deliberately introduced here; broad planning-period management waits for 3.
-Integrate existing day-closure commands with existing daily allocations, never
-create allocations just for recording progress.
+Design how Done for Today interacts with daily allocations. Work history can be
+recorded independently of allocation.
 
 Tests: inclusive editor/half-open storage, overdue/by-today/by-tomorrow/week end,
 missing due date, leap days/DST/week starts, zone changes without history rewriting,

@@ -1,20 +1,30 @@
 #include "MemoryWorkspaceRepository.h"
+#include "domain/FractionalRank.h"
 #include "desktop/models/OrganizationTreeModel.h"
 #include "desktop/dialogs/OrganizationMoveDialog.h"
 #include "desktop/dialogs/OrganizationEditDialog.h"
 #include "desktop/persistent/PersistentTaskWindow.h"
 #include "desktop/persistent/PersistentTaskModel.h"
 #include "desktop/persistent/PersistentTaskFilter.h"
+#include "desktop/persistent/PersistentTaskOrderView.h"
 #include <QAbstractItemModelTester>
 #include <QApplication>
 #include <QAction>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QDateEdit>
 #include <QDialogButtonBox>
 #include <QLineEdit>
+#include <QLabel>
+#include <QListWidget>
+#include <QDropEvent>
 #include <QPushButton>
 #include <QMessageBox>
 #include <QSignalSpy>
 #include <QTableView>
+#include <QStatusBar>
+#include <QShortcut>
+#include <QInputDialog>
 #include <QTextEdit>
 #include <QTreeView>
 #include <QMenu>
@@ -26,7 +36,10 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QDateTime>
+#include <QTimeZone>
 #include <QUuid>
+#include <limits>
 
 using namespace taskcompass;
 namespace {
@@ -55,6 +68,44 @@ PersistentTaskController::SessionFactory factory(const std::shared_ptr<MemoryWor
       session->commands = std::make_unique<CommandService>(*session->workspaceRepository, DATASET, []() { return 2000; }, uuid);
       return session;
    };
+}
+WorkspaceSnapshot taskOrderSample(bool many = false) {
+   auto snapshot = sample();
+   snapshot.schemaVersion = 3;
+   const auto home = uuid();
+   const auto office = uuid();
+   const auto empty = uuid();
+   const auto archived = uuid();
+   snapshot.contexts = {
+      {home, DATASET, "Home", "001", 1000, 1000, {}, {}, 1},
+      {office, DATASET, "Office", "01", 1000, 1000, {}, {}, 1},
+      {empty, DATASET, "Empty", "1", 1000, 1000, {}, {}, 1},
+      {archived, DATASET, "Archived", "11", 1000, 1000, 1000, {}, 1}
+   };
+   snapshot.tasks.clear();
+   const auto addTask = [&](std::string title, const std::string &context, std::int64_t priority, std::string rank,
+                            TaskStatus status = TaskStatus::ACTIVE, TaskOwner owner = {}) {
+      const auto id = uuid();
+      snapshot.tasks.push_back({id, DATASET, std::move(title), {}, status, 1000, 1000,
+                                status == TaskStatus::COMPLETED ? std::optional<Timestamp>(1000) : std::nullopt,
+                                {}, 1, std::move(owner), priority, std::move(rank)});
+      if (!context.empty()) { snapshot.taskContexts.push_back({uuid(), DATASET, id, context, 1000, 1000, {}, 1}); }
+   };
+   addTask("Home A", home, 5, "01");
+   addTask("Home B", home, 5, "1");
+   addTask("Home C", home, 5, "11", TaskStatus::ACTIVE,
+           {TaskOwnerKind::OBJECTIVE, organizationFields(snapshot.organizations.back()).id});
+   addTask("Office completed anchor", office, 1, "01", TaskStatus::COMPLETED);
+   addTask("Office urgent", office, 1, "1");
+   addTask("Office later", office, 7, "1");
+   addTask("Archived link", archived, 5, "1");
+   addTask("Independent task", {}, 5, "11");
+   if (many) {
+      for (int i = 1; i <= 36; ++i) {
+         addTask("Scroll task " + std::to_string(i), office, 9, seedRank(i, 36));
+      }
+   }
+   return snapshot;
 }
 void confirmMessage() {
    QTimer::singleShot(0, []() {
@@ -132,6 +183,282 @@ private slots:
       QCOMPARE(model.index(3, 0).data(OrganizationTreeModel::ID_ROLE).toString(), QString::fromStdString(alpha.id));
       QVERIFY(model.index(3, 0).data().toString().endsWith("(0)"));
    }
+   void dailyControlsRespectCalendarMidnight() {
+      QSettings settings(QSettings::IniFormat, QSettings::UserScope, "TaskCompass", "Desktop");
+      const auto previousZone = settings.value("calendarZone");
+      settings.setValue("calendarZone", QByteArray("America/Denver"));
+      auto store = std::make_shared<MemoryWorkspaceRepository>();
+      store->snapshot = taskOrderSample();
+      store->snapshot.tasks.front().type = TaskType::REPEATABLE;
+      store->snapshot.tasks.front().dueDate = "2026-02-01";
+      const auto id = store->snapshot.tasks.front().id;
+      auto now = QDateTime::fromString("2026-03-08T06:59:59Z", Qt::ISODate).toMSecsSinceEpoch();
+      PersistentTaskWindow window(factory(store), nullptr, [&] { return now; });
+      if (previousZone.isValid()) { settings.setValue("calendarZone", previousZone); }
+      else { settings.remove("calendarZone"); }
+      window.show();
+      auto *controller = window.findChild<PersistentTaskController *>();
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy());
+      auto *table = window.findChild<QTableView *>("persistentTaskTable");
+      auto *model = table->model();
+      const auto taskIndex = [&](int column) {
+         for (int row = 0; row < model->rowCount(); ++row) {
+            const auto index = model->index(row, column);
+            if (index.data(Qt::UserRole).toString().toStdString() == id) { return index; }
+         }
+         return QModelIndex{};
+      };
+      const auto done = [&] { return taskIndex(PersistentTaskModel::DONE_TODAY_COLUMN); };
+      QVERIFY(done().flags().testFlag(Qt::ItemIsUserCheckable));
+      QVERIFY(!taskIndex(PersistentTaskModel::STATUS_COLUMN).flags().testFlag(Qt::ItemIsEnabled));
+      QVERIFY(!model->setData(taskIndex(PersistentTaskModel::STATUS_COLUMN), Qt::Checked, Qt::CheckStateRole));
+      QVERIFY(model->setData(done(), Qt::Checked, Qt::CheckStateRole));
+      QTRY_COMPARE(taskIndex(PersistentTaskModel::DUE_DATE_COLUMN).data().toString(), QString("2026-03-08"));
+      QCOMPARE(done().data(Qt::CheckStateRole).toInt(), int(Qt::Unchecked));
+      QCOMPARE(taskIndex(PersistentTaskModel::ALLOCATION_COLUMN).data().toString(), QString("Allocated"));
+      QVERIFY(!window.findChild<QCheckBox *>("closedTodayOnly"));
+      now += 1000;
+      controller->undo();
+      QTRY_COMPARE(taskIndex(PersistentTaskModel::DUE_DATE_COLUMN).data().toString(), QString("2026-02-01"));
+      controller->redo();
+      QTRY_COMPARE(taskIndex(PersistentTaskModel::DUE_DATE_COLUMN).data().toString(), QString("2026-03-08"));
+      QVERIFY(controller->workspace().workEntries.empty());
+   }
+
+   void dailyTaskEditorSetsAndClearsDueDate() {
+      auto store = std::make_shared<MemoryWorkspaceRepository>();
+      store->snapshot = taskOrderSample();
+      PersistentTaskWindow window(factory(store));
+      window.show();
+      auto *controller = window.findChild<PersistentTaskController *>();
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy());
+      const auto edit = [&](const char *actionName, const std::function<void(QDialog *)> &apply) {
+         auto *action = window.findChild<QAction *>(actionName);
+         QVERIFY(action && action->isEnabled());
+         QTimer::singleShot(0, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            apply(dialog);
+            dialog->accept();
+         });
+         action->trigger();
+      };
+      edit("newTaskAction", [](QDialog *dialog) {
+         dialog->findChild<QLineEdit *>("titleEdit")->setText("Dated capture");
+         auto *type = dialog->findChild<QComboBox *>("taskType");
+         auto *enable = dialog->findChild<QCheckBox *>("hasDueDate");
+         auto *date = dialog->findChild<QDateEdit *>("dueDate");
+         QCOMPARE(type->currentIndex(), 0);
+         QVERIFY(!enable->isChecked() && !date->isEnabled());
+         type->setCurrentIndex(1);
+         enable->setChecked(true);
+         date->setDate(QDate(2026, 4, 15));
+      });
+      const auto captured = [&] {
+         const auto tasks = controller->tasks();
+         const auto found = std::ranges::find(tasks, std::string("Dated capture"), &Task::title);
+         return found == tasks.end() ? Task{} : *found;
+      };
+      QTRY_VERIFY(captured().dueDate == "2026-04-15");
+      const auto id = captured().id;
+      QCOMPARE(captured().type, TaskType::REPEATABLE);
+      auto *table = window.findChild<QTableView *>("persistentTaskTable");
+      for (int row = 0; row < table->model()->rowCount(); ++row) {
+         const auto index = table->model()->index(row, PersistentTaskModel::TITLE_COLUMN);
+         if (index.data(Qt::UserRole).toString().toStdString() == id) { table->selectRow(row); break; }
+      }
+      edit("editTaskAction", [](QDialog *dialog) {
+         auto *due = dialog->findChild<QDateEdit *>("dueDate");
+         QCOMPARE(due->date(), QDate(2026, 4, 15));
+         due->setDate(QDate(2026, 4, 20));
+      });
+      QTRY_VERIFY(captured().dueDate == "2026-04-20");
+      edit("editTaskAction", [](QDialog *dialog) {
+         dialog->findChild<QCheckBox *>("hasDueDate")->setChecked(false);
+         dialog->findChild<QComboBox *>("taskType")->setCurrentIndex(0);
+      });
+      QTRY_VERIFY(!captured().dueDate && captured().type == TaskType::CONSUMABLE);
+      controller->undo();
+      QTRY_VERIFY(captured().dueDate == "2026-04-20" && captured().type == TaskType::REPEATABLE);
+      controller->redo();
+      QTRY_VERIFY(!captured().dueDate && captured().type == TaskType::CONSUMABLE && captured().id == id);
+   }
+
+   void taskMoveKeyboardAndEligibility() {
+      auto store = std::make_shared<MemoryWorkspaceRepository>();
+      store->snapshot = taskOrderSample();
+      PersistentTaskWindow window(factory(store)); window.show();
+      auto *controller = window.findChild<PersistentTaskController *>();
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy());
+      auto *table = window.findChild<QTableView *>("persistentTaskTable");
+      auto *groups = window.findChild<QListWidget *>("taskOrderGroups");
+      auto *move = window.findChild<QAction *>("moveTaskAction");
+      QCOMPARE(groups->count(), 4);
+      QCOMPARE(groups->item(2)->text(), QString("Empty"));
+      QCOMPARE(groups->item(3)->text(), QString("No context"));
+      table->selectRow(0);
+      QTRY_VERIFY(move->isEnabled() && table->dragEnabled());
+
+      auto *contextPane = window.findChild<QAction *>("showTaskContextPaneAction");
+      QVERIFY(contextPane && contextPane->isChecked() && groups->isVisible());
+      contextPane->trigger();
+      QVERIFY(groups->isHidden() && move->isEnabled() && table->dragEnabled());
+      contextPane->trigger();
+      QVERIFY(groups->isVisible());
+
+      auto *orderView = window.findChild<PersistentTaskOrderView *>();
+      auto *preview = window.findChild<QLabel *>("taskMovePreview");
+      QVERIFY(orderView && preview);
+      const QString originalStatus = window.statusBar()->currentMessage();
+      const QString description = "Home · priority 5 · before Home A";
+      orderView->previewChanged(description);
+      QVERIFY(preview->isVisible());
+      QCOMPARE(preview->text(), description);
+      QCOMPARE(window.statusBar()->currentMessage(), originalStatus);
+      orderView->clearPreview();
+      QVERIFY(preview->isHidden());
+      QCOMPARE(window.statusBar()->currentMessage(), originalStatus);
+
+      auto *search = window.findChild<QLineEdit *>("searchEdit");
+      search->setText("Home A");
+      QVERIFY(!move->isEnabled() && !table->dragEnabled());
+      search->clear();
+      table->sortByColumn(PersistentTaskModel::PRIORITY_COLUMN, Qt::AscendingOrder);
+      QVERIFY(!move->isEnabled() && !table->dragEnabled());
+      table->sortByColumn(PersistentTaskModel::CONTEXT_COLUMN, Qt::AscendingOrder);
+      table->selectRow(0);
+      QTRY_VERIFY(move->isEnabled());
+      auto *completed = window.findChild<QCheckBox *>("showCompleted");
+      completed->setChecked(true);
+      QVERIFY(!move->isEnabled());
+      completed->setChecked(false);
+      table->selectRow(0);
+
+      const auto id = controller->workspace().tasks.front().id;
+      QTimer::singleShot(0, []() {
+         if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) { dialog->reject(); }
+      });
+      move->trigger();
+      QCOMPARE(store->receipts.size(), std::size_t(0));
+      QMimeData external;
+      QDropEvent event(QPointF(10, 10), Qt::MoveAction, &external, Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent(table->viewport(), &event);
+      QVERIFY(!event.isAccepted());
+      QCOMPARE(store->receipts.size(), std::size_t(0));
+
+      bool sawPreview = false;
+      QTimer::singleShot(0, [&]() {
+         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+         if (!dialog) { return; }
+         auto *group = dialog->findChild<QComboBox *>("taskMoveGroup");
+         auto *position = dialog->findChild<QComboBox *>("taskMovePosition");
+         auto *label = dialog->findChild<QLabel *>("keyboardTaskMovePreview");
+         if (!group || !position || !label) { dialog->reject(); return; }
+         group->setCurrentIndex(1);
+         position->setCurrentIndex(0);
+         sawPreview = label->text().contains("Office") && label->text().contains("priority 1")
+                   && label->text().contains("before") && label->text().contains("Office urgent");
+         dialog->accept();
+      });
+      move->trigger();
+      QTRY_VERIFY(!controller->isBusy());
+      QVERIFY(sawPreview);
+      QCOMPARE(store->receipts.size(), std::size_t(1));
+      const auto *link = primaryContext(controller->workspace(), id);
+      QVERIFY(link);
+      QCOMPARE(link->contextId, controller->workspace().contexts.at(1).id);
+      QCOMPARE(controller->workspace().tasks.front().priority, 1);
+      QCOMPARE(table->selectionModel()->selectedRows(0).front().data(Qt::UserRole).toString(), QString::fromStdString(id));
+      controller->undo();
+      QTRY_VERIFY(!controller->isBusy());
+      QCOMPARE(controller->workspace().tasks.front().priority, 5);
+
+      contextPane->setChecked(false);
+      QVERIFY(window.close());
+      PersistentTaskWindow reopened(factory(store)); reopened.show();
+      auto *newController = reopened.findChild<PersistentTaskController *>();
+      QTRY_VERIFY(newController->isReady() && !newController->isBusy());
+      auto *savedPaneAction = reopened.findChild<QAction *>("showTaskContextPaneAction");
+      QVERIFY(savedPaneAction && !savedPaneAction->isChecked());
+      QVERIFY(reopened.findChild<QListWidget *>("taskOrderGroups")->isHidden());
+      savedPaneAction->setChecked(true);
+      QVERIFY(reopened.close());
+   }
+
+   void priorityEditorAcceptsFullSignedRange() {
+      auto store = std::make_shared<MemoryWorkspaceRepository>();
+      store->snapshot = sample();
+      store->snapshot.schemaVersion = 3;
+      PersistentTaskWindow window(factory(store)); window.show();
+      auto *controller = window.findChild<PersistentTaskController *>();
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy());
+      auto *table = window.findChild<QTableView *>("persistentTaskTable");
+      auto *action = window.findChild<QAction *>("taskPriorityAction");
+      table->selectRow(0);
+      QTRY_VERIFY(action->isEnabled());
+      bool constrained = false;
+      QTimer::singleShot(0, [&]() {
+         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+         if (!dialog) { return; }
+         auto *input = dialog->findChild<QLineEdit *>("taskPriorityInput");
+         auto *buttons = dialog->findChild<QDialogButtonBox *>();
+         if (!input || !buttons) { dialog->reject(); return; }
+         auto *ok = buttons->button(QDialogButtonBox::Ok);
+         const bool untouchedDisabled = !ok->isEnabled();
+         input->setText("9223372036854775808");
+         const bool overflowDisabled = !ok->isEnabled();
+         input->setText("9223372036854775807");
+         constrained = untouchedDisabled && overflowDisabled && ok->isEnabled();
+         ok->click();
+         if (!constrained) { dialog->reject(); }
+      });
+      action->trigger();
+      QTRY_VERIFY(!controller->isBusy());
+      QVERIFY(constrained);
+      QCOMPARE(controller->workspace().tasks.front().priority, std::numeric_limits<std::int64_t>::max());
+      controller->undo();
+      QTRY_VERIFY(!controller->isBusy());
+      QCOMPARE(controller->workspace().tasks.front().priority, 5);
+   }
+
+   void contextPickerUsesSelectedIdentityWhenCaptionsCollide() {
+      auto store = std::make_shared<MemoryWorkspaceRepository>();
+      store->snapshot = sample();
+      store->snapshot.schemaVersion = 3;
+      const auto first = uuid();
+      const auto second = uuid();
+      const auto literal = uuid();
+      store->snapshot.contexts = {
+         {first, DATASET, "Desk", "1", 1000, 1000, {}, {}, 1},
+         {second, DATASET, "Desk", "11", 1000, 1000, {}, {}, 1},
+         {literal, DATASET, "Desk (" + first + ")", "111", 1000, 1000, {}, {}, 1}
+      };
+      PersistentTaskWindow window(factory(store)); window.show();
+      auto *controller = window.findChild<PersistentTaskController *>();
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy());
+      auto *table = window.findChild<QTableView *>("persistentTaskTable");
+      auto *action = window.findChild<QAction *>("assignContextAction");
+      table->selectRow(0);
+      QTRY_VERIFY(action->isEnabled());
+      bool distinguishable = false;
+      QTimer::singleShot(0, [&]() {
+         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+         if (!dialog) { return; }
+         auto *picker = dialog->findChild<QComboBox *>("contextPicker");
+         if (!picker || picker->count() != 4) { dialog->reject(); return; }
+         distinguishable = picker->itemText(1) != picker->itemText(3);
+         picker->setCurrentIndex(3);
+         dialog->accept();
+      });
+      action->trigger();
+      QTRY_VERIFY(!controller->isBusy());
+      QVERIFY(distinguishable);
+      const auto &snapshot = controller->workspace();
+      const auto *link = primaryContext(snapshot, snapshot.tasks.front().id);
+      QVERIFY(link);
+      QCOMPARE(link->contextId, literal);
+   }
+
    void countRefreshPreservesNavigationAndSharedHistory() {
       QSettings settings(QSettings::IniFormat, QSettings::UserScope, "TaskCompass", "Desktop"); settings.clear();
       auto store = std::make_shared<MemoryWorkspaceRepository>(); store->snapshot = sample();
@@ -446,6 +773,35 @@ int main(int argc, char **argv) {
    QApplication application(argc, argv);
    QTemporaryDir settings; if (!settings.isValid()) { return 1; }
    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
+   const auto arguments = application.arguments();
+   const bool daily = arguments == QStringList{arguments.front(), "--manual-daily-work"}
+                   || arguments == QStringList{arguments.front(), "--manual-daily-tasks"};
+   if (daily || arguments == QStringList{arguments.front(), "--manual-task-order"}) {
+      auto store = std::make_shared<MemoryWorkspaceRepository>();
+      store->snapshot = taskOrderSample(!daily);
+      if (daily) {
+         QSettings fixtureSettings(QSettings::IniFormat, QSettings::UserScope, "TaskCompass", "Desktop");
+         fixtureSettings.setValue("calendarZone", QByteArray("UTC"));
+         store->snapshot.tasks[0].dueDate = "2026-01-15";
+         store->snapshot.tasks[1].type = TaskType::REPEATABLE;
+         store->snapshot.tasks[1].dueDate = "2026-01-14";
+         store->snapshot.tasks[2].dueDate = "2026-01-20";
+         store->snapshot.legacyCompletions.push_back({store->snapshot.tasks.front().id, 1735689600000LL, true});
+      }
+      auto fixtureTime = QDateTime::fromString("2026-01-15T23:59:00Z", Qt::ISODate).toMSecsSinceEpoch();
+      PersistentTaskWindow window(factory(store), nullptr, daily ? CommandService::Clock([&] { return fixtureTime; }) : CommandService::Clock{});
+      if (daily) {
+         auto *advance = new QShortcut(QKeySequence("F12"), &window);
+         QObject::connect(advance, &QShortcut::activated, &window, [&] {
+            fixtureTime += 86400000;
+            window.statusBar()->showMessage("Fixture clock advanced one day");
+         });
+      }
+      window.setWindowTitle(daily ? "TaskCompass — Stage E offline fixture" : "TaskCompass — Stage D offline fixture");
+      window.resize(1180, 620);
+      window.show();
+      return application.exec();
+   }
    OrganizationDesktopTests tests; return QTest::qExec(&tests, argc, argv);
 }
 #include "OrganizationDesktopTests.moc"

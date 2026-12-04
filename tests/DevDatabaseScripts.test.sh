@@ -84,7 +84,7 @@ case "$sql" in
       [[ "$sql" == *"CREATE USER 'taskcompass_dev'@'127.0.0.1'"* ]]
       [[ "$sql" == *'GRANT SELECT ON `taskcompass\_dev`.*'* ]]
       [[ "$sql" != *'CREATE TABLE'* ]]
-      [[ "$sql" == *"IDENTIFIED BY 'fixture-password-with-quote''and\\slash';"* ]]
+      [[ "$sql" == *"IDENTIFIED BY 'fixture-password-with-quote''and\\slash';"* || "$sql" == *"IDENTIFIED BY 'short';"* ]]
       touch "$MOCK_STATE_DIRECTORY/created" ;;
    *) printf 'Unexpected mock query\n' >&2; exit 92 ;;
 esac
@@ -123,8 +123,8 @@ if printf 'admin-fixture-password\n' | MOCK_EXISTING=1 bash "$scriptPath" setup 
    printf 'FAIL: existing resources accepted for setup.\n' >&2; exit 1
 fi
 [[ ! -e "$temporaryDirectory/created" ]]
-if printf 'admin-fixture-password\nshort\n' | bash "$scriptPath" setup --client "$clientPath" >/dev/null 2>&1; then
-   printf 'FAIL: short password accepted.\n' >&2; exit 1
+if printf 'admin-fixture-password\n\n' | bash "$scriptPath" setup --client "$clientPath" >/dev/null 2>&1; then
+   printf 'FAIL: empty password accepted.\n' >&2; exit 1
 fi
 [[ ! -e "$temporaryDirectory/created" ]]
 if printf 'admin-fixture-password\n' | bash "$scriptPath" setup --client "$clientPath" >/dev/null 2>&1; then
@@ -135,13 +135,16 @@ if printf 'admin-fixture-password\n' | MOCK_FAILURE=1 bash "$scriptPath" setup -
 fi
 [[ ! -e "$temporaryDirectory/created" ]]
 printf 'PASS: existing resources, cancelled/rejected password and failed inspection cannot trigger provisioning.\n'
+shortOutput=$(printf 'admin-fixture-password\nshort\n' |
+   bash "$scriptPath" setup --client "$clientPath" --build-dir "$temporaryDirectory/build" 2>&1)
+[[ -e "$temporaryDirectory/created" && "$shortOutput" == *'CLI and Qt validation passed'* ]]
 newPassword="fixture-password-with-quote'and\\slash"
-output=$(printf '%s\n%s\n%s\n' admin-fixture-password "$newPassword" "$newPassword" |
+output=$(printf '%s\n%s\n' admin-fixture-password "$newPassword" |
    bash "$scriptPath" setup --client "$clientPath" --build-dir "$temporaryDirectory/build" 2>&1)
 [[ -e "$temporaryDirectory/created" && "$output" == *'CLI and Qt validation passed'* ]]
 [[ "$output" != *'fixture-password'* && "$output" != *'FAKE-HASH'* ]]
 printf 'PASS: fresh setup uses escaped password SQL, exact grant and restricted validation.\n'
-warningOutput=$(printf '%s\n%s\n%s\n' admin-fixture-password "$newPassword" "$newPassword" |
+warningOutput=$(printf '%s\n%s\n' admin-fixture-password "$newPassword" |
    MOCK_WARNING=1 bash "$scriptPath" setup --client "$clientPath" --build-dir "$temporaryDirectory/build" 2>&1)
 [[ "$warningOutput" == *'CLI and Qt validation passed'* ]]
 [[ "$warningOutput" == *'TaskCompass database: (absent)'* && "$warningOutput" == *'TaskCompass account hosts: (absent)'* ]]

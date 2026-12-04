@@ -1,6 +1,9 @@
 #include "Task.h"
+#include "FractionalRank.h"
 
 #include <algorithm>
+#include <charconv>
+#include <chrono>
 #include <stdexcept>
 
 namespace taskcompass {
@@ -73,17 +76,65 @@ std::string normalizeTitle(const std::string &title) {
    return result;
 }
 
+std::optional<std::int64_t> parseTaskPriority(std::string_view input) {
+   if (input.empty()) { return {}; }
+   std::int64_t priority = 0;
+   const auto end = input.data() + input.size();
+   const auto result = std::from_chars(input.data(), end, priority);
+   if (result.ec != std::errc{} || result.ptr != end || priority <= 0) { return {}; }
+   return priority;
+}
+
+void validateTaskNote(const std::optional<std::string> &note) {
+   if (note && (!validUtf8(*note) || note->size() > 65535 || note->find('\0') != std::string::npos)) {
+      throw std::invalid_argument("Notes must contain at most 65535 UTF-8 bytes and no NUL characters.");
+   }
+}
+
+static int digits(std::string_view part) {
+   int number = 0;
+   const auto parsed = std::from_chars(part.data(), part.data() + part.size(), number);
+   return parsed.ec == std::errc{} && parsed.ptr == part.data() + part.size() ? number : -1;
+}
+
+bool validWorkDate(std::string_view date) {
+   using namespace std::chrono;
+   if (date.size() != 10 || date[4] != '-' || date[7] != '-') { return false; }
+   for (std::size_t i = 0; i < date.size(); ++i) {
+      if (i != 4 && i != 7 && (date[i] < '0' || date[i] > '9')) { return false; }
+   }
+   const auto yyyy = digits(date.substr(0, 4));
+   return yyyy >= 1000 && year_month_day(year(yyyy), month(digits(date.substr(5, 2))), day(digits(date.substr(8, 2)))).ok();
+}
+
+std::string nextDailyDate(std::string_view date) {
+   using namespace std::chrono;
+   if (!validWorkDate(date) || date == "9999-12-31") {
+      throw std::invalid_argument("No supported next calendar date.");
+   }
+   const auto current = year(digits(date.substr(0, 4))) / digits(date.substr(5, 2)) / digits(date.substr(8, 2));
+   const year_month_day next{sys_days(current) + days(1)};
+   const auto two = [](unsigned n) { return (n < 10 ? "0" : "") + std::to_string(n); };
+   return std::to_string(int(next.year())) + "-" + two(unsigned(next.month())) + "-" + two(unsigned(next.day()));
+}
+
 void validateTask(const Task &task) {
+   if ((task.type != TaskType::CONSUMABLE && task.type != TaskType::REPEATABLE)
+       || (task.type == TaskType::REPEATABLE && task.status != TaskStatus::ACTIVE)) {
+      throw std::invalid_argument("Repeatable tasks must remain active.");
+   }
+   if (task.dueDate && !validWorkDate(*task.dueDate)) {
+      throw std::invalid_argument("Invalid task due date.");
+   }
    validateTaskOwner(task.owner);
+   if (task.priority <= 0 || !validRank(task.manualOrderKey)) { throw std::invalid_argument("Invalid task priority or rank."); }
    if (!isUuid(task.id) || !isUuid(task.datasetId)) {
       throw std::invalid_argument("Invalid canonical task or dataset UUID.");
    }
    if (normalizeTitle(task.title) != task.title) {
       throw std::invalid_argument("Title must be trimmed.");
    }
-   if (task.notes && (!validUtf8(*task.notes) || task.notes->size() > 65535 || task.notes->find('\0') != std::string::npos)) {
-      throw std::invalid_argument("Notes must contain at most 65535 UTF-8 bytes and no NUL characters.");
-   }
+   validateTaskNote(task.notes);
    if (task.status != TaskStatus::ACTIVE && task.status != TaskStatus::COMPLETED) {
       throw std::invalid_argument("Unsupported task status.");
    }

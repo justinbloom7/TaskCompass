@@ -29,7 +29,7 @@ accountPassword=''
 newPassword=''
 confirmation=''
 serverIdentity=''
-trap 'unset adminPassword accountPassword newPassword confirmation MYSQL_PWD TASKCOMPASS_DB_PASSWORD TASKCOMPASS_TEST_DB_PASSWORD' EXIT
+trap 'unset adminPassword accountPassword newPassword MYSQL_PWD TASKCOMPASS_DB_PASSWORD TASKCOMPASS_TEST_DB_PASSWORD' EXIT
 
 fail() { printf 'STOP: %s\n' "$1" >&2; exit 1; }
 usage() {
@@ -331,11 +331,7 @@ dumpDatabase() {
    printf 'PASS: backup exit 0, nonempty, hash recorded: %s\n' "$backupDirectory/$1"
 }
 readNewPassword() {
-   prompt "New $1 password from password manager (20+ characters)" newPassword
-   [[ ${#newPassword} -ge 20 ]] || fail 'Password too short.'
-   prompt "Repeat new $1 password" confirmation
-   [[ "$confirmation" == "$newPassword" ]] || fail 'Passwords differ.'
-   unset confirmation
+   prompt "New $1 password" newPassword
 }
 applyTemplate() {
    local sql=''
