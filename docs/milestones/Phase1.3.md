@@ -4679,3 +4679,60 @@ and their supporting Windows scripts are present at that revision.
 Use that clean revision for the entire Windows run. This approval
 entry is a local Markdown update. No tests or live database operations
 were run for this handoff. Stage G remains pending.
+
+### Native Windows Stage 18 passed — Stage 19 stopped at data-directory ACL check
+
+The owner reported Stage 18 PASS on clean revision
+`22dd518062e674e48c3a90de80b8d214d2ad757d` at source SHA-256
+`c26094549ed4130471c12bc4b87d94ce3698dec304f50da1f61aba2fc92b1590`.
+The reported environment is Windows 10 build 19045, native UCRT64 and
+Qt Widgets 6.12.0. The snapshot is
+`build-ucrt64-stage-f-db/18-evidence/environment-2026-12-04T035631.477514_0000-d9258c8e.json`.
+Stage 18 reported no database query.
+
+Stage 19 stopped when the Windows ACL helper returned exit 1 for
+`build-ucrt64-stage-f-db/fixture/3313/data`. This does not indicate a
+password authentication failure. Provisioning checks that ACL both
+before and after the initializer. The console summary alone does not
+show which check failed or the PowerShell diagnostic. Preserve the
+fixture and report the saved log tail:
+
+```bash
+tail -n 50 build-ucrt64-stage-f-db/fixture/11-evidence/checkpoint.log
+```
+
+No recovery or retry is approved from this report. Do not rerun Stage 18
+or 19 or proceed to Stage 20 until the failure state is reviewed.
+
+### Windows Stage 19 post-initializer ACL failure diagnosed
+
+The owner supplied `fixture/11-evidence/checkpoint.log`. It reports
+successful creation of the MariaDB system tables, then
+`Unexpected fixture ACL` from the PowerShell guard on
+`fixture/3313/data`. The initial inherited ACL check therefore passed.
+The second check rejected the directory after the Windows initializer
+ran, before the script set the fixture administrator credential or
+called the server startup routine. The failure was not password entry.
+The log does not identify the extra or unexpected access rule.
+
+The Windows provisioning adapter now reapplies owner-only ACLs to the
+newly initialized data tree before the private ACL check and server
+startup. The guard limits this operation to data directories at the
+numbered fixture path and checks the parent, ownership and absence of
+reparse points throughout the tree before changing ACLs. It verifies
+the resulting ACLs and retains the existing runtime checks. No code
+runs this operation as recovery on an existing failed fixture.
+
+`python3 tests/Phase13WindowsValidationMocks.py` passed 7/7, including
+the initializer/ACL/bootstrap/start ordering regression. Python
+compilation and `git diff --check` passed. This was an offline fix.
+The PowerShell ACL correction still requires a native Windows run.
+No server or account was changed by this review.
+
+**Approval Requested — Windows Stage 19 recovery planning.** Preserve the
+current failed directory and Stage 18/19 evidence. Review the fix before
+authorizing a fresh corrected Windows run and an evidence-preserving
+disposition of the reserved build root. The current build stamp pins
+the failed run's source revision. A corrected handoff must use a
+reviewed revision and satisfy the build guard. Do not advance the
+failed fixture to Stage 20.

@@ -1,35 +1,67 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 param(
-   [Parameter(Mandatory=$true)][ValidateSet('identity','protect','acl','listener','sessions','process')][string]$Action,
+   [Parameter(Mandatory=$true)][ValidateSet('identity','protect','protect-initialized-data','acl','listener','sessions','process')][string]$Action,
    [string]$Path,
    [int]$Port
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+function Set-PrivateAcl($item) {
+   $acl = Get-Acl -LiteralPath $item.FullName
+   if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+       $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) { throw 'Unsafe fixture item' }
+   $acl.SetAccessRuleProtection($true, $false)
+   foreach ($rule in $acl.GetAccessRules($true,$false,[Security.Principal.SecurityIdentifier])) {
+      $acl.RemoveAccessRuleSpecific($rule)
+   }
+   $inherit = if ($item.PSIsContainer) { 'ContainerInherit,ObjectInherit' } else { 'None' }
+   $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+      $owner, 'FullControl', $inherit, 'None', 'Allow'))
+   Set-Acl -LiteralPath $item.FullName -AclObject $acl
+   Assert-PrivateAcl $item
+}
+function Assert-PrivateAcl($item) {
+   $acl = Get-Acl -LiteralPath $item.FullName
+   $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+   if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+       $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner.Value -or
+       !$rules.Count -or @($rules | Where-Object { $_.IdentityReference.Value -ne $owner.Value -or
+       $_.AccessControlType -ne 'Allow' }).Count) { throw 'Unexpected fixture ACL' }
+}
 switch ($Action) {
    identity { $owner.Value }
    protect {
       $item = Get-Item -LiteralPath $Path
-      $acl = Get-Acl -LiteralPath $Path
-      if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-          $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) { throw 'Unsafe directory' }
-      $acl.SetAccessRuleProtection($true, $false)
-      foreach ($rule in $acl.GetAccessRules($true,$false,[Security.Principal.SecurityIdentifier])) {
-         $acl.RemoveAccessRuleSpecific($rule)
+      if (!$item.PSIsContainer) { throw 'Unsafe directory' }
+      Set-PrivateAcl $item
+   }
+   'protect-initialized-data' {
+      $item = Get-Item -LiteralPath $Path
+      if (!$item.PSIsContainer -or $item.FullName -notmatch
+          '\\build-ucrt64-stage-f-db\\fixture\\(3313|3314)\\data$') { throw 'Unexpected initialized data path' }
+      Assert-PrivateAcl $item.Parent
+      $pending = [Collections.Generic.Queue[IO.FileSystemInfo]]::new()
+      $checked = [Collections.Generic.List[IO.FileSystemInfo]]::new()
+      $pending.Enqueue($item)
+      while ($pending.Count) {
+         $entry = $pending.Dequeue()
+         if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+             (Get-Acl -LiteralPath $entry.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) {
+            throw 'Unexpected owner or reparse point in newly initialized data'
+         }
+         $checked.Add($entry)
+         if ($entry.PSIsContainer) {
+            foreach ($child in Get-ChildItem -LiteralPath $entry.FullName -Force) { $pending.Enqueue($child) }
+         }
       }
-      $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-         $owner, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
-      Set-Acl -LiteralPath $Path -AclObject $acl
+      foreach ($entry in $checked) { Set-PrivateAcl $entry }
+      'OK'
    }
    acl {
       $item = Get-Item -LiteralPath $Path
-      $acl = Get-Acl -LiteralPath $Path
-      if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-          $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) { throw 'Unsafe directory' }
-      $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
-      if (!$rules.Count -or @($rules | Where-Object { $_.IdentityReference.Value -ne $owner.Value -or
-          $_.AccessControlType -ne 'Allow' }).Count) { throw 'Unexpected fixture ACL' }
+      if (!$item.PSIsContainer) { throw 'Unsafe directory' }
+      Assert-PrivateAcl $item
       'OK'
    }
    { $_ -in 'listener','sessions' } {

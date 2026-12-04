@@ -159,6 +159,9 @@ class WindowsInstance(db.Instance):
       # No service registration or TCP listener during initialization.
       db.run([BINS["init"], f"--datadir={self.data}", f"--port={self.port}",
               "--skip-networking", f"--config={self.config}"], cwd=self.root)
+      # The Windows initializer can rewrite ACLs on the newly populated tree.
+      db.require(ps("protect-initialized-data", self.data) == "OK",
+                 "Could not verify private ACLs on newly initialized data.")
       private(self.data)
       digest = native_password_hash(self.admin_secret)
       # Configure only the fresh system tables via offline bootstrap stdin,
