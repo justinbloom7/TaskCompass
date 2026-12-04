@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 param(
-   [Parameter(Mandatory=$true)][ValidateSet('identity','protect','protect-initialized-data','acl','listener','sessions','process')][string]$Action,
+   [Parameter(Mandatory=$true)][ValidateSet('identity','protect','protect-initialized-data','acl','owned','listener','sessions','process','fixture-processes')][string]$Action,
    [string]$Path,
    [int]$Port
 )
@@ -63,6 +63,22 @@ switch ($Action) {
       if (!$item.PSIsContainer) { throw 'Unsafe directory' }
       Assert-PrivateAcl $item
       'OK'
+   }
+   owned {
+      $item = Get-Item -LiteralPath $Path
+      if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+          (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) {
+         throw 'Unexpected fixture directory owner or reparse point'
+      }
+      'OK'
+   }
+   fixture-processes {
+      $directory = (Get-Item -LiteralPath $Path).FullName.Replace('/', '\')
+      $rows = @(Get-CimInstance Win32_Process | Where-Object {
+         $_.Name -in 'mysqld.exe','mariadbd.exe','mariadb-install-db.exe','mysql_install_db.exe' -and
+         $_.CommandLine -and $_.CommandLine.Replace('/', '\').IndexOf($directory, [StringComparison]::OrdinalIgnoreCase) -ge 0
+      } | Select-Object ProcessId)
+      ConvertTo-Json -InputObject $rows -Compress
    }
    { $_ -in 'listener','sessions' } {
       $state = if ($Action -eq 'listener') { 'Listen' } else { 'Established' }

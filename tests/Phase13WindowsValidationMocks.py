@@ -85,6 +85,53 @@ class WindowsFixtureGuards(unittest.TestCase):
          result = win.native_password_hash("a")
       self.assertRegex(result, r"^\*[0-9A-F]{40}$")
 
+   def test_recovery_checks_build_inputs(self):
+      allowed = b"scripts/phase13/windows-db-validation.py\0docs/milestones/Phase1.3.md\0"
+      with patch.object(win.db, "run"), patch.object(win.db, "git_bytes", return_value=allowed):
+         win.verify_recovery_source("corrected")
+      with patch.object(win.db, "run"), patch.object(win.db, "git_bytes",
+                                                    return_value=allowed + b"tests/Schema3NativeProbe.cpp\0"):
+         with self.assertRaisesRegex(RuntimeError, "unexpected source changes"):
+            win.verify_recovery_source("changed")
+
+   def test_recovery_refuses_active_fixture_and_preserves_inactive_run(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-ucrt64-stage-f-db"
+         fixture = base / "fixture"
+         build = base / "tools"
+         instance = win.WindowsInstance(fixture, 3313)
+         instance.data.mkdir(parents=True)
+         build.mkdir()
+         win.db.new_file(instance.config, instance.configuration())
+         evidence = fixture / "11-evidence"
+         evidence.mkdir()
+         win.db.new_file(evidence / "checkpoint.log", "Creation of the database was successful\nUnexpected fixture ACL")
+         for name in win.TOOLS:
+            win.db.new_file(build / name, name)
+         old = {"revision": win.FAILED_ACL_REVISION, "schema": {},
+                "installation": {key: {"path": str(base / (key + ".exe"))}
+                                 for key in ("server", "init", "sql", "dump")},
+                "binaries": {name: win.db.file_hash(build / name) for name in win.TOOLS}}
+         win.db.save(base / "18.done.json", old)
+         archive = base.with_name(base.name + "-failed-stage19-22dd518")
+         with patch.multiple(win, BASE=base, BUILD=build, FIXTURE=fixture, BINS={}), \
+              patch.object(win, "verify_recovery_source"), patch.object(win, "verify_run"), \
+              patch.object(win, "installation_stamp"), patch.object(win, "private"), \
+              patch.object(win, "verify_embedded"), patch.object(win, "listener", return_value=[]), \
+              patch.object(win, "protected_new", side_effect=lambda path: path.mkdir()), \
+              patch.object(win.db, "schema_inputs", return_value={}), patch.object(win.db, "reviewed_checkout"):
+            with patch.object(win, "ps", side_effect=["OK", '[{"ProcessId":42}]']):
+               with self.assertRaisesRegex(RuntimeError, "still active"):
+                  win.recover_stage19("corrected")
+            self.assertFalse(archive.exists())
+            with patch.object(win, "ps", side_effect=["OK", "[]"]):
+               win.recover_stage19("corrected")
+         self.assertEqual(win.db.load(archive / "18.done.json"), old)
+         self.assertTrue((archive / "fixture/11-evidence/checkpoint.log").exists())
+         self.assertFalse(fixture.exists())
+         self.assertEqual(win.db.load(base / "18.done.json")["revision"], "corrected")
+         self.assertEqual({name: win.db.file_hash(build / name) for name in win.TOOLS}, old["binaries"])
+
 
 if __name__ == "__main__":
    unittest.main()

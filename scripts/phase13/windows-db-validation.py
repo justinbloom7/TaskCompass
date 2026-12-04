@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -28,6 +29,13 @@ VERSION = "13.0.2-MariaDB"
 BINS = {}
 OWNER = ""
 TOOLS = ("TaskCompassMigrate.exe", "TaskCompassSchema3Probe.exe", "TaskCompassDbDiagnostic.exe")
+FAILED_ACL_REVISION = "22dd518062e674e48c3a90de80b8d214d2ad757d"
+RECOVERY_FILES = {
+   "scripts/phase13/windows-db-guard.ps1",
+   "scripts/phase13/windows-db-launch.sh",
+   "scripts/phase13/windows-db-validation.py",
+   "tests/Phase13WindowsValidationMocks.py",
+}
 STAGES = {
    19: (11, "", "11"), 20: (12, "", "12"), 21: (13, "", "13"),
    22: (14, "", "14"), 23: (14, "-restart", "14-restart"),
@@ -268,6 +276,64 @@ def verify_run(revision, installation):
    verify_embedded(revision)
 
 
+def verify_recovery_source(revision):
+   db.run(["git", "-C", db.REPO, "merge-base", "--is-ancestor", FAILED_ACL_REVISION, revision])
+   changed = db.git_bytes("diff", "--name-only", "--no-renames", "-z", FAILED_ACL_REVISION, revision, "--")
+   paths = {path for path in changed.decode("utf-8").split("\0") if path}
+   db.require(bool(paths & RECOVERY_FILES) and all(path in RECOVERY_FILES or path.endswith(".md") for path in paths),
+              "Recovery includes unexpected source changes; review before reusing the native build.")
+
+
+def recover_stage19(revision):
+   verify_recovery_source(revision)
+   private(BASE)
+   prior = db.load(BASE / "18.done.json")
+   for key in ("server", "init", "sql", "dump"):
+      BINS[key] = Path(prior["installation"][key]["path"])
+      db.require(BINS[key].is_absolute(), "Invalid recorded MariaDB tool path.")
+   verify_run(FAILED_ACL_REVISION, installation_stamp())
+   db.require(db.schema_inputs(revision) == prior["schema"], "Recovery schema assets changed.")
+   instance = WindowsInstance(FIXTURE, 3313)
+   private(FIXTURE)
+   private(instance.root)
+   db.require(ps("owned", instance.data) == "OK", "Failed data directory identity differs.")
+   db.require(not instance.config.is_symlink() and instance.config.read_text(encoding="utf-8") == instance.configuration(),
+              "Failed fixture configuration differs.")
+   log = FIXTURE / "11-evidence/checkpoint.log"
+   db.require(log.is_file() and not log.is_symlink(), "Missing failed ACL checkpoint log.")
+   detail = log.read_text(encoding="utf-8")
+   db.require("Creation of the database was successful" in detail and "Unexpected fixture ACL" in detail,
+              "Recorded failure does not match the reviewed Stage 19 ACL stop.")
+   db.require(not (BASE / "active-stage").exists() and not instance.pid.exists()
+              and not instance.pid.is_symlink() and not (FIXTURE / "3314").exists()
+              and not any(path.exists() for path in FIXTURE.glob("*.done.json"))
+              and not any(path.exists() for path in FIXTURE.glob("1[2-5]*-evidence")),
+              "Unexpected process marker or later checkpoint evidence.")
+   db.require(not listener(3313) and not listener(3314) and not json.loads(ps("fixture-processes", BASE)),
+              "An instance or initializer is still active, or a fixture port is occupied.")
+   archive = BASE.with_name(BASE.name + "-failed-stage19-22dd518")
+   db.require(not archive.exists() and not archive.is_symlink(), "Failed-run archive already exists.")
+   print(f"Preserving failed run at: {archive}", flush=True)
+   BASE.rename(archive)
+   protected_new(BASE)
+   evidence = BASE / "18-evidence"
+   evidence.mkdir()
+   BUILD.mkdir()
+   print(f"Evidence directory: {evidence}", flush=True)
+   for name in TOOLS:
+      shutil.copyfile(archive / "tools" / name, BUILD / name)
+   db.require({name: db.file_hash(BUILD / name) for name in TOOLS} == prior["binaries"],
+              "Copied executable bytes differ from the original build.")
+   db.reviewed_checkout(revision)
+   verify_embedded(revision)
+   db.save(evidence / "stage19-recovery.json", {
+      "archive": str(archive), "builtRevision": FAILED_ACL_REVISION, "revision": revision,
+      "failedCheckpointSha256": db.file_hash(archive / "fixture/11-evidence/checkpoint.log"),
+      "originalBuildStampSha256": db.file_hash(archive / "18.done.json"),
+   })
+   db.save(BASE / "18.done.json", prior | {"revision": revision})
+
+
 def prerequisites(number, revision):
    for stage, (_, _, marker) in STAGES.items():
       if stage >= number:
@@ -327,7 +393,7 @@ def summarize(revision):
                                       "checkpoints": list(range(18, 27)), "sha256": checks})
 
 
-def main(number):
+def main(number, recover=False):
    global OWNER
    db.require(sys.platform == "win32" and os.environ.get("MSYSTEM") == "UCRT64", "Run in native MSYS2 UCRT64.")
    print(f"Stage {number}: {PURPOSE[number]}", flush=True)
@@ -336,7 +402,10 @@ def main(number):
    revision = db.git_bytes("rev-parse", "HEAD").decode("ascii").strip()
    db.reviewed_checkout(revision)
    if number == 18:
-      stage_build(revision, discover())
+      if recover:
+         recover_stage19(revision)
+      else:
+         stage_build(revision, discover())
       return
    private(BASE)
    installation = db.load(BASE / "18.done.json")["installation"]
@@ -360,11 +429,13 @@ def main(number):
 if __name__ == "__main__":
    try:
       number = int(sys.argv[1])
+      recover = number == 18 and sys.argv[2:] == ["--recover-stage19"]
+      db.require(len(sys.argv) == 2 or recover, "Unexpected Stage F arguments.")
       db.Instance = WindowsInstance
       db.listener = listener
       db.password = account_secret
       db.run = native_run
-      main(number)
+      main(number, recover)
       print(f"Stage {number} PASS. Evidence root: {BASE}")
    except (OSError, RuntimeError, ValueError, KeyError, subprocess.CalledProcessError) as error:
       print(f"FAIL: {error}. Preserve evidence under {BASE} and stop.", file=sys.stderr)

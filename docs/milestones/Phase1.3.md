@@ -4736,3 +4736,68 @@ disposition of the reserved build root. The current build stamp pins
 the failed run's source revision. A corrected handoff must use a
 reviewed revision and satisfy the build guard. Do not advance the
 failed fixture to Stage 20.
+
+### Corrected Windows Stage F recovery and execution approved
+
+The owner accepted the Stage 19 diagnosis and ACL correction and
+authorized evidence-preserving relocation of the inactive failed run,
+followed by a fresh corrected Windows sequence through Stage 26.
+No separate approval is required between successful stages.
+
+Stage 18 now has a one-time `--recover-stage19` path for the failed
+build at `22dd518062e674e48c3a90de80b8d214d2ad757d`. The corrected
+checkout must be a committed descendant. Compared with the failed
+build, it may change the reviewed Windows recovery scripts, their
+offline mocks, and Markdown. The recovery checks the old build stamp,
+executable hashes, corrected migration previews, schema assets and
+installed MariaDB executable hashes before any relocation. It checks
+the old run's owner and config, the exact saved ACL failure, absence
+of subsequent evidence, absence of its MariaDB or initializer process,
+and availability of ports 3313 and 3314. Any mismatch stops before
+relocation.
+
+On success the driver renames the entire failed directory to
+`build-ucrt64-stage-f-db-failed-stage19-22dd518`. All original files,
+including the inactive data directory, Stage 18 stamp and environment,
+and Stage 19 checkpoint log, stay there. It creates a fresh protected
+run root, copies the three verified executables, verifies their bytes
+again, and records the prior build provenance in
+`build-ucrt64-stage-f-db/18-evidence/stage19-recovery.json`. No fixture
+directory is created until the fresh Stage 19. No rebuild is needed for
+these ACL and recovery changes. Changes to compiled inputs stop the
+recovery and require review of the new build request.
+
+The corrective source was prepared on
+`75d3b1fa57e12e54394dc3c2e6ac3a5620b29e2b`. The final recovery edits
+are still uncommitted. Commit and push the reviewed changes before
+switching to a clean checkout of that commit on Windows. Keep the
+same resulting committed revision for the entire corrected run.
+
+Run these commands individually in native MSYS2 UCRT64, proceeding
+only after PASS:
+
+```bash
+bash scripts/phase13/18-windows-db-build.sh --recover-stage19
+bash scripts/phase13/19-windows-db-provision.sh
+bash scripts/phase13/20-windows-db-bootstrap.sh
+bash scripts/phase13/21-windows-db-migrate.sh
+bash scripts/phase13/22-windows-db-runtime.sh
+bash scripts/phase13/23-windows-db-restart.sh
+bash scripts/phase13/24-windows-db-backup.sh
+bash scripts/phase13/25-windows-db-restore.sh
+bash scripts/phase13/26-windows-db-summary.sh
+```
+
+On any failure, preserve both directory trees and logs and report the
+stage and evidence path. On success submit the combined evidence after
+Stage 26. The original and corrected build stamps can be compared using
+the saved recovery record.
+
+`python3 tests/Phase13WindowsValidationMocks.py` passed 9/9. It covers
+the post-initializer ACL sequence, rejection of changed compiled input,
+refusal to relocate an active fixture, and preservation of the old
+stamp and binaries while preparing the fresh run. Python compilation,
+launcher syntax and `git diff --check` passed. Native Windows ACL
+application and relocation remain unexecuted in this preparation.
+No live operations, builds or full regression suites ran. Stage G
+remains pending.
