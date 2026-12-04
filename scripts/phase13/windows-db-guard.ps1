@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 param(
-   [Parameter(Mandatory=$true)][ValidateSet('identity','protect','protect-initialized-data','acl','owned','listener','sessions','process','fixture-processes')][string]$Action,
+   [Parameter(Mandatory=$true)][ValidateSet('identity','protect','protect-initialized-data','acl','owned','listener','sessions','process','fixture-processes','restart-workers')][string]$Action,
    [string]$Path,
    [int]$Port
 )
@@ -77,6 +77,13 @@ switch ($Action) {
       $rows = @(Get-CimInstance Win32_Process | Where-Object {
          $_.Name -in 'mysqld.exe','mariadbd.exe','mariadb-install-db.exe','mysql_install_db.exe' -and
          $_.CommandLine -and $_.CommandLine.Replace('/', '\').IndexOf($directory, [StringComparison]::OrdinalIgnoreCase) -ge 0
+      } | Select-Object ProcessId)
+      ConvertTo-Json -InputObject $rows -Compress
+   }
+   'restart-workers' {
+      $rows = @(Get-CimInstance Win32_Process | Where-Object {
+         $_.ProcessId -ne $Port -and $_.Name -in 'python.exe','python3.exe' -and
+         $_.CommandLine -match 'windows-db-validation\.py"?\s+23\b'
       } | Select-Object ProcessId)
       ConvertTo-Json -InputObject $rows -Compress
    }

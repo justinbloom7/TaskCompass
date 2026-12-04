@@ -16,6 +16,41 @@ SPEC.loader.exec_module(win)
 
 
 class WindowsFixtureGuards(unittest.TestCase):
+   def test_restart_recovery_uses_preserved_capture_and_does_not_replay_shutdown(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory)
+         fixture = base / "fixture"
+         (fixture / "3313").mkdir(parents=True)
+         (fixture / "3313/launcher.log").write_text("2026-12-03 21:39:56 Shutdown complete\n", encoding="utf-8")
+         (base / "active-stage").mkdir()
+         interrupted = fixture / "14-restart-evidence"
+         interrupted.mkdir()
+         before = interrupted / "before.sql"
+         before.write_bytes(b"x" * win.RESTART_BYTES)
+         win.db.save(fixture / "upgraded.json", {})
+         transition = {"beforeSha256": win.db.file_hash(before)}
+         evidence = fixture / "14-restart-recovery-evidence"
+         with patch.multiple(win, BASE=base, FIXTURE=fixture), \
+              patch.object(win, "verify_run"), patch.object(win, "installation_stamp"), \
+              patch.object(win, "restart_transition", return_value=transition), \
+              patch.object(win, "prerequisites"), patch.object(win, "private"), \
+              patch.object(win, "listener", return_value=[]), patch.object(win, "account_secret", return_value="a"), \
+              patch.object(win, "closed_clients"), patch.object(win.db, "schema_identity", return_value={}), \
+              patch.object(win.WindowsInstance, "check_config"), patch.object(win.WindowsInstance, "start") as start, \
+              patch.object(win.WindowsInstance, "sql") as sql, \
+              patch.object(win.WindowsInstance, "dump", side_effect=lambda account, secret, path, **k: path.write_bytes(before.read_bytes())):
+            with patch.object(win, "ps", return_value='[{"ProcessId":42}]'):
+               with self.assertRaisesRegex(RuntimeError, "still active"):
+                  win.recover_restart("corrected")
+            self.assertFalse(evidence.exists())
+            with patch.object(win, "ps", return_value="[]"):
+               win.recover_restart("corrected")
+            start.assert_called_once()
+            sql.assert_not_called()
+         self.assertTrue((evidence / "interrupted-stage-reservation").is_dir())
+         self.assertEqual(win.db.load(fixture / "14-restart.done.json"), {"revision": "corrected"})
+         self.assertEqual(win.db.file_hash(before), transition["beforeSha256"])
+
    def test_pid_image_owner_and_config_path_with_spaces(self):
       image = Path("C:/Program Files/MariaDB 13.0/bin/mysqld.exe")
       config = "--defaults-file=C:/Repo Ω/build-ucrt64-stage-f-db/fixture/3313/server.ini"

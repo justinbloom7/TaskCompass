@@ -4801,3 +4801,89 @@ launcher syntax and `git diff --check` passed. Native Windows ACL
 application and relocation remain unexecuted in this preparation.
 No live operations, builds or full regression suites ran. Stage G
 remains pending.
+
+### Native Windows Stage 23 interrupted after the first capture
+
+The owner reported that Stage 23 returned to the shell after the runtime
+and administrator password prompts without a PASS or FAIL line. The
+owner's read-only inspection found a 128,508-byte
+`fixture/14-restart-evidence/before.sql`. Both `after.sql` and
+`fixture/14-restart.done.json` were absent. The checkpoint log contains
+client TLS notices but no explicit shutdown or restart result. The shown
+`server.log` entries are the earlier initializer output. The Windows
+runner redirects the live server's console output to `3313/launcher.log`.
+The supplied evidence does not establish whether shutdown completed or
+the server restarted, or whether password authentication failed.
+
+Preserve the capture, logs and fixture. Keep Stage 24 blocked. Request
+only read-only diagnostics before proposing a recovery:
+
+```bash
+root=build-ucrt64-stage-f-db/fixture
+tail -n 50 "$root/3313/launcher.log"
+ls -ld build-ucrt64-stage-f-db/active-stage "$root/3313/server.pid"
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+  -File "$(cygpath -w scripts/phase13/windows-db-guard.ps1)" -Action listener -Port 3313
+```
+
+No restart retry, password change, or other database operation was
+performed in response to the report.
+
+### Windows Stage 23 stopped after clean shutdown — recovery proposal
+
+The owner supplied the live `3313/launcher.log`. It records a normal
+shutdown initiated by the authenticated local fixture administrator at
+21:39:55 and `Shutdown complete` at 21:39:56 on 2026-12-03. The PID
+file is gone, the listener query returned `[]`, and the
+`active-stage` reservation survives. There is no second startup in the
+reported log. The 128,508-byte initial capture survives. The evidence
+supports completed shutdown and an interrupted runner before restart.
+It does not identify the cause of the runner exit.
+
+Prepared a fixture-specific Stage 23 `--recover-restart` action.
+It verifies the original Stage 18 build stamp and executable hashes,
+unchanged compiled and schema inputs, Stage 19–22 markers at the
+interrupted revision `d5c9d8039746419b9b29fe9eea55252bae6d384b`, the
+fixture configuration, saved shutdown log, original capture and stale
+reservation. It refuses if the fixture listener, a fixture process,
+or an earlier restart worker is active. It preserves the original
+reservation in `14-restart-recovery-evidence/` alongside the compatible
+revision transition and the original capture hash. It starts only the
+existing isolated primary on port 3313, checks the authenticated
+schema-3 identity, and captures the missing `after.sql`. Both hash and
+raw byte comparison against the original `before.sql` are required
+before the completion marker is written. Only after recovery passes can
+Stages 24–26 use the checked compatible revision with the same build.
+Server launch now detaches from the terminal console and the launcher
+reports abnormal child exits. Those changes are precautionary and the
+original exit cause remains unverified.
+
+`python3 tests/Phase13WindowsValidationMocks.py` passed 10/10, including
+active-worker refusal, preserved first capture and completion without
+replaying shutdown. Python compilation, Bash syntax and
+`git diff --check` passed. No live operation or rebuild ran in
+preparation.
+
+**Approval Requested — finish the interrupted Windows restart.** After
+reviewing and committing the correction, approve starting the existing
+stopped fixture at 127.0.0.1:3313 and comparing its state with the
+preserved first capture. Run from a clean checkout of that corrected
+revision on Windows:
+
+```bash
+bash scripts/phase13/23-windows-db-restart.sh --recover-restart
+```
+
+Enter the existing runtime password once. The recovery has no shutdown,
+provisioning, migration, password change or data-write step. Preserve all
+evidence if it fails. If it passes, continue the already approved
+Stages 24–26. Stage G remains separate.
+
+The owner approved the targeted Stage 23 recovery. The correction is
+prepared on `d5c9d8039746419b9b29fe9eea55252bae6d384b` and remains
+uncommitted. Use a clean Windows checkout of the committed correction
+before invoking `23-windows-db-restart.sh --recover-restart`. The script
+verifies the original tools build and the compatible source transition.
+No rebuild or new fixture is required. The approval covers recovery of
+the existing stopped fixture and the comparison only. No recovery
+operation ran during this handoff.

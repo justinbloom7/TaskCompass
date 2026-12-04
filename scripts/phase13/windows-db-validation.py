@@ -30,6 +30,8 @@ BINS = {}
 OWNER = ""
 TOOLS = ("TaskCompassMigrate.exe", "TaskCompassSchema3Probe.exe", "TaskCompassDbDiagnostic.exe")
 FAILED_ACL_REVISION = "22dd518062e674e48c3a90de80b8d214d2ad757d"
+INTERRUPTED_RESTART_REVISION = "d5c9d8039746419b9b29fe9eea55252bae6d384b"
+RESTART_BYTES = 128508
 RECOVERY_FILES = {
    "scripts/phase13/windows-db-guard.ps1",
    "scripts/phase13/windows-db-launch.sh",
@@ -198,7 +200,7 @@ class WindowsInstance(db.Instance):
       with (self.root / "launcher.log").open("ab") as log:
          process = subprocess.Popen([str(BINS["server"]), *self.server_arguments()], cwd=self.root,
                                     env=db.CLIENT_ENV, stdout=log, stderr=log,
-                                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+                                    creationflags=subprocess.DETACHED_PROCESS)
       for _ in range(60):
          db.require(process.poll() is None, "Isolated process exited. Preserve server and launcher logs.")
          if self.pid.is_file() and listener(self.port):
@@ -276,9 +278,9 @@ def verify_run(revision, installation):
    verify_embedded(revision)
 
 
-def verify_recovery_source(revision):
-   db.run(["git", "-C", db.REPO, "merge-base", "--is-ancestor", FAILED_ACL_REVISION, revision])
-   changed = db.git_bytes("diff", "--name-only", "--no-renames", "-z", FAILED_ACL_REVISION, revision, "--")
+def verify_recovery_source(revision, original=FAILED_ACL_REVISION):
+   db.run(["git", "-C", db.REPO, "merge-base", "--is-ancestor", original, revision])
+   changed = db.git_bytes("diff", "--name-only", "--no-renames", "-z", original, revision, "--")
    paths = {path for path in changed.decode("utf-8").split("\0") if path}
    db.require(bool(paths & RECOVERY_FILES) and all(path in RECOVERY_FILES or path.endswith(".md") for path in paths),
               "Recovery includes unexpected source changes; review before reusing the native build.")
@@ -334,17 +336,18 @@ def recover_stage19(revision):
    db.save(BASE / "18.done.json", prior | {"revision": revision})
 
 
-def prerequisites(number, revision):
+def prerequisites(number, revision, *, prior_revision=None):
    for stage, (_, _, marker) in STAGES.items():
       if stage >= number:
          break
-      db.require(db.load(FIXTURE / f"{marker}.done.json") == {"revision": revision},
+      expected = prior_revision if stage < 23 and prior_revision else revision
+      db.require(db.load(FIXTURE / f"{marker}.done.json") == {"revision": expected},
                  f"Missing or incompatible checkpoint {stage}.")
 
 
-def run_checkpoint(number, revision):
+def run_checkpoint(number, revision, *, prior_revision=None):
    stage, suffix, marker = STAGES[number]
-   prerequisites(number, revision)
+   prerequisites(number, revision, prior_revision=prior_revision)
    if number == 19:
       db.require(not listener(3313) and not listener(3314), "A fixture port is occupied.")
       protected_new(FIXTURE)
@@ -372,8 +375,8 @@ def run_checkpoint(number, revision):
    db.require(db.load(FIXTURE / f"{marker}.done.json") == {"revision": revision}, "Checkpoint produced no completion marker.")
 
 
-def summarize(revision):
-   prerequisites(26, revision)
+def summarize(revision, *, prior_revision=None):
+   prerequisites(26, revision, prior_revision=prior_revision)
    pairs = [("14-restart-evidence/before.sql", "14-restart-evidence/after.sql"),
             ("15-restore-evidence/primary-rows.sql", "15-restore-evidence/restored-rows.sql")]
    checks = {}
@@ -393,7 +396,67 @@ def summarize(revision):
                                       "checkpoints": list(range(18, 27)), "sha256": checks})
 
 
-def main(number, recover=False):
+def restart_transition(revision):
+   verify_recovery_source(revision, INTERRUPTED_RESTART_REVISION)
+   db.require(db.schema_inputs(revision) == db.schema_inputs(INTERRUPTED_RESTART_REVISION),
+              "Restart recovery schema assets changed.")
+   return {"from": INTERRUPTED_RESTART_REVISION, "to": revision,
+           "buildStampSha256": db.file_hash(BASE / "18.done.json"),
+           "beforeSha256": db.file_hash(FIXTURE / "14-restart-evidence/before.sql")}
+
+
+def recover_restart(revision):
+   verify_run(INTERRUPTED_RESTART_REVISION, installation_stamp())
+   transition = restart_transition(revision)
+   prerequisites(23, INTERRUPTED_RESTART_REVISION)
+   private(FIXTURE)
+   instance = WindowsInstance(FIXTURE, 3313)
+   instance.check_config()
+   interrupted = FIXTURE / "14-restart-evidence"
+   before = interrupted / "before.sql"
+   db.require(before.stat().st_size == RESTART_BYTES and not (interrupted / "after.sql").exists()
+              and not (FIXTURE / "14-restart.done.json").exists()
+              and not (FIXTURE / "15-evidence").exists(), "Unexpected interrupted-restart evidence.")
+   db.require(not instance.pid.exists() and not instance.pid.is_symlink() and not listener(3313)
+              and not json.loads(ps("fixture-processes", BASE))
+              and not json.loads(ps("restart-workers", port=os.getpid())),
+              "The fixture or an earlier restart worker is still active.")
+   launcher = (instance.root / "launcher.log").read_text(encoding="utf-8").rstrip()
+   db.require(launcher.endswith("Shutdown complete")
+              and "2026-12-03 21:39:56" in launcher.splitlines()[-1],
+              "Expected normal shutdown evidence is missing.")
+   stale_lock = BASE / "active-stage"
+   private(BASE)
+   db.require(stale_lock.is_dir() and not stale_lock.is_symlink() and not any(stale_lock.iterdir()),
+              "Unexpected interrupted-stage reservation.")
+   evidence = FIXTURE / "14-restart-recovery-evidence"
+   evidence.mkdir()
+   print(f"Evidence directory: {evidence}", flush=True)
+   stale_lock.rename(evidence / "interrupted-stage-reservation")
+   stale_lock.mkdir()
+   try:
+      db.save(evidence / "revision-transition.json", transition)
+      with (evidence / "checkpoint.log").open("xb") as log:
+         db.CHECKPOINT_LOG = log
+         try:
+            secret = account_secret(db.RUNTIME)
+            instance.start()
+            db.require(db.schema_identity(instance, db.RUNTIME, secret, 3) == db.load(FIXTURE / "upgraded.json"),
+                       "Restarted fixture identity differs.")
+            closed_clients(3313)
+            after = interrupted / "after.sql"
+            instance.dump(db.RUNTIME, secret, after, rows_only=True)
+            db.require(db.file_hash(before) == transition["beforeSha256"]
+                       and db.file_hash(after) == transition["beforeSha256"]
+                       and filecmp.cmp(before, after, shallow=False), "Restart changed the ordered row projection.")
+         finally:
+            db.CHECKPOINT_LOG = None
+      db.save(FIXTURE / "14-restart.done.json", {"revision": revision})
+   finally:
+      stale_lock.rmdir()
+
+
+def main(number, recover=False, restart_recovery=False):
    global OWNER
    db.require(sys.platform == "win32" and os.environ.get("MSYSTEM") == "UCRT64", "Run in native MSYS2 UCRT64.")
    print(f"Stage {number}: {PURPOSE[number]}", flush=True)
@@ -412,16 +475,26 @@ def main(number, recover=False):
    for key in ("server", "init", "sql", "dump"):
       BINS[key] = Path(installation[key]["path"])
       db.require(BINS[key].is_absolute(), "The recorded native tool path must be absolute.")
-   verify_run(revision, installation_stamp())
+   if restart_recovery:
+      recover_restart(revision)
+      return
+   prior = None
+   transition = FIXTURE / "14-restart-recovery-evidence/revision-transition.json"
+   if transition.exists():
+      db.require(number >= 24 and db.load(transition) == restart_transition(revision)
+                 and db.load(FIXTURE / "14-restart.done.json") == {"revision": revision},
+                 "Restart recovery has no valid completion under this revision.")
+      prior = INTERRUPTED_RESTART_REVISION
+   verify_run(prior or revision, installation_stamp())
    # Exclusive reservation survives interruptions. A failed checkpoint's
    # evidence directory also prevents that stage from running again.
    lock = BASE / "active-stage"
    lock.mkdir()
    try:
       if number == 26:
-         summarize(revision)
+         summarize(revision, prior_revision=prior)
       else:
-         run_checkpoint(number, revision)
+         run_checkpoint(number, revision, prior_revision=prior)
    finally:
       lock.rmdir()
 
@@ -430,12 +503,13 @@ if __name__ == "__main__":
    try:
       number = int(sys.argv[1])
       recover = number == 18 and sys.argv[2:] == ["--recover-stage19"]
-      db.require(len(sys.argv) == 2 or recover, "Unexpected Stage F arguments.")
+      restart_recovery = number == 23 and sys.argv[2:] == ["--recover-restart"]
+      db.require(len(sys.argv) == 2 or recover or restart_recovery, "Unexpected Stage F arguments.")
       db.Instance = WindowsInstance
       db.listener = listener
       db.password = account_secret
       db.run = native_run
-      main(number, recover)
+      main(number, recover, restart_recovery)
       print(f"Stage {number} PASS. Evidence root: {BASE}")
    except (OSError, RuntimeError, ValueError, KeyError, subprocess.CalledProcessError) as error:
       print(f"FAIL: {error}. Preserve evidence under {BASE} and stop.", file=sys.stderr)
