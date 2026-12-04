@@ -4027,3 +4027,119 @@ synthetic tasks, and capture the backup, checksum, UUID and fingerprint.
 A failure requires preserving the fixture and logs for review. No
 transition or live operation was executed in this update. Migration 003
 and Stage G require separate approval.
+
+### Approved successor transition recorded — Stage 12 terminal handoff
+
+The owner formally accepted corrective Stage E on both platforms and the
+corrected Stage F offline transition review and tools build. The owner
+approved the exact successor transition and Linux F-DB-02 on `run-linux-02`.
+
+Recorded `revision-transitions/0001.json` at the approved
+`248df12ae0f21076dfb1b08cce4434780c426087`, with diff SHA-256
+`06cbccc470d9298a29bbdf96babe54c7cea620464d6ed343202b60449654e2d7`.
+The branch had advanced to `78ff2111e2a4d6cc3fd6af6142ffb6aa80418918`.
+Its only changed path was this milestone Markdown. The ordinary
+`--review-transition` and `--approve-transition` actions recorded that
+follow-on in `revision-transitions/0002.json`, with diff SHA-256
+`06b12973005db1210b0aa1439e195763fcfb53c52ff595a4d6736e346eba2847`.
+A temporary checkout of the original approved target was used for the
+first record, then the checkout returned to `jb_20261122_ms1p3`.
+The original provisioning marker and both fixtures were preserved.
+The complete revision chain, existing tools build stamp, binary hashes
+and embedded 001–003 previews verified offline against the current
+revision. No rebuild or test rerun was needed.
+
+Run the already approved Stage 12 command in the operator terminal from
+the repository root. Stage 12 prompts securely for the existing migration
+and runtime passwords once each. The current milestone edit is allowed
+by the runner. Keep HEAD at the recorded revision through this command.
+
+```bash
+bash scripts/phase13/12-bootstrap.sh --execute \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 78ff2111e2a4d6cc3fd6af6142ffb6aa80418918 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected
+```
+
+Stage 12 has not started. It checks the live guard and empty schema before
+DDL. On success it writes `12.done.json`, `baseline.json` and the
+`12-evidence/baseline-v2.sql` dump. Report the final status and path
+without credentials. Preserve any partial evidence on failure. The
+Stage 13 approval request will pin the dataset UUID, schema-2 fingerprint
+and backup checksum after those files are verified. No database was
+contacted in this update. Migration 003 and later gates remain pending.
+
+### 2026-12-03 — Stage 12 stopped before bootstrap
+
+The owner ran the approved Stage 12 command at
+`78ff2111e2a4d6cc3fd6af6142ffb6aa80418918`. It stopped with
+`Unexpected fixture socket or PID file`. Inspection of
+`build-phase13-db/run-linux-02/3313/server.log` shows normal shutdown
+completed at 15:40:11 local time, with the initiator recorded as unknown.
+Both the fixture socket and PID file were absent. A read-only
+`ss -H -ltn '( sport = :3313 )'` returned no listeners. The runner invokes
+the instance guard before creating Stage 12 evidence, prompting for
+credentials or invoking a database client. The fixture has no
+`12-evidence/`, `12.done.json` or `baseline.json`. This invocation
+therefore stopped before any schema or data writes.
+
+**Approval Requested — start the existing isolated fixture.** Start only
+the previously provisioned MariaDB 10.5.29 process using the existing
+`run-linux-02/3313/server.cnf` and data directory. First validate the
+saved provisioning identity, revision chain, configuration, private
+directory ownership, absent PID/socket, shutdown evidence and free port.
+Use the numbered driver's existing `Instance.start()` procedure. Expect
+a fresh fixture-owned PID, private socket and listener at
+`127.0.0.1:3313`. Verify these with the driver's guard. Preserve the
+existing files and appended startup logs. If the process does not start
+or its identity differs, stop for review. This operation needs no
+reprovisioning or restore. After verified startup, the already approved
+Stage 12 terminal command above can run from the same revision. It will
+check authenticated identities and the empty schema before any DDL.
+Migration 003 remains pending.
+
+The owner approved starting the existing instance. The saved provisioning
+identity and revision chain verified, and the guarded startup confirmed the
+private socket and loopback listener at `127.0.0.1:3313`, PID `191211`.
+The existing fixture and logs were retained. No database client connected
+and no migration ran. The operator may now run the approved Stage 12
+terminal command at `78ff2111e2a4d6cc3fd6af6142ffb6aa80418918`.
+
+### 2026-12-03 — Linux F-DB-02 passed
+
+The owner reported Stage 12 PASS at
+`78ff2111e2a4d6cc3fd6af6142ffb6aa80418918`. Verified the matching
+`run-linux-02/12.done.json` and the two schema-2 verifications in
+`12-evidence/checkpoint.log`. Stage 12 completion follows runtime grant
+setup, synthetic task creation with completion/reopen, and dump capture.
+The saved `baseline.json` records the dataset UUID
+`5608146a-b8d2-400a-bcbe-3ecb4d451da1` and schema-2 fingerprint
+`7141bdf6b9e364bd9717b795c525e7b18a2985df9b682ba5f6ce6c74cd75e132`.
+The 24,970-byte `12-evidence/baseline-v2.sql` matches the recorded SHA-256
+`9b71045e1420ba5cad6ce92b73c0a8d44eccd8c6583d377953733d9a99629dac`.
+No Stage 13 evidence or upgraded marker is present. This review read
+only saved files and performed no live database operations.
+
+### Approval Requested — Linux F-DB-03 migration 003 only
+
+Approve applying corrected migration 003, SHA-256
+`b2a5d4921f1a8c670882bc2f97ab36319dd14118884592f7ef17b8a17d2db507`,
+to the reviewed `run-linux-02` schema `taskcompass_phase13_test`
+on `127.0.0.1:3313`, using the existing migrator account and the
+baseline UUID, fingerprint and backup digest above.
+
+```bash
+bash scripts/phase13/13-migration.sh --execute \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 78ff2111e2a4d6cc3fd6af6142ffb6aa80418918 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected \
+  --baseline-sha256 9b71045e1420ba5cad6ce92b73c0a8d44eccd8c6583d377953733d9a99629dac
+```
+
+Stage 13 checks the fixture identity, build and backup before applying.
+Expect the completed attempt at step 10, unchanged schema-2 projections,
+default Consumable tasks with NULL due dates and seeded ranks, verified
+schema 3, `upgraded.json` and `13.done.json`. DDL can persist after a
+failure. Preserve the fixture and checkpoint evidence without replay.
+Recovery may use the verified baseline backup in a separately approved
+empty isolated target. Stage 14, Stage 15 and Stage G remain pending.
