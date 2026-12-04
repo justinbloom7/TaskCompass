@@ -16,6 +16,69 @@ SPEC.loader.exec_module(stageG)
 
 
 class StageGTests(unittest.TestCase):
+   def testWindowsResume(self):
+      with tempfile.TemporaryDirectory(prefix="stage g path ") as directory:
+         root = Path(directory)
+         base = root / "build-phase13-stage-g-windows"
+         build = base / "build"
+         build.mkdir(parents=True)
+         original = base / "evidence/regression"
+         original.mkdir(parents=True)
+         binaries = {}
+         for name in ("TaskCompass.exe", "OrganizationDesktopTests.exe", "TaskCompassMigrate.exe"):
+            (build / name).write_bytes(b"built")
+            binaries[name] = stageG.hash_file(build / name)
+         stamp = base / "evidence/build/complete.json"
+         stamp.parent.mkdir()
+         stageG.save(stamp, {"revision": stageG.WINDOWS_BUILD_REVISION, "platform": "windows",
+                             "binaries": binaries})
+         inventory = {"tests": [{"name": name, "command": [str(root / "bash.exe"),
+                       str(root / "tests" / (name + ".test.sh"))]}
+                      for name in sorted(stageG.reviewed_tests("windows"))]}
+         stageG.save(original / "ctest-inventory.json", inventory)
+         stageG.save(original / "selection.json", {"platform": "windows", "tier": "full",
+                     "sourceRevision": stageG.WINDOWS_BUILD_REVISION,
+                     "selected": [test["name"] for test in inventory["tests"]], "deferred": [],
+                     "executed": 34, "ctestExit": 8, "failed": 8, "skipped": 0, "elapsedSeconds": 96.44})
+         (original / "ctest.log").write_bytes(b"FileNotFoundError: preflight.sql\n")
+
+         def writeResults(path, names, failed=()):
+            rows = [f'<testcase name="{name}" time="1">' +
+                    ("<failure/>" if name in failed else "") + "</testcase>" for name in sorted(names)]
+            path.write_bytes(("<testsuite>" + "".join(rows) + "</testsuite>").encode("utf-8"))
+
+         writeResults(original / "ctest.xml", stageG.reviewed_tests("windows"), stageG.WINDOWS_PATH_TESTS)
+         originalHash = stageG.hash_file(original / "ctest.xml")
+
+         def fakeExecute(command, *, log, environment):
+            self.assertNotIn("MSYS2_ARG_CONV_EXCL", environment)
+            self.assertNotIn("MSYS2_ENV_CONV_EXCL", environment)
+            if command[-1] == "--show-only=json-v1":
+               stageG.save(log, inventory)
+            elif command[-1] == "--manual-daily-tasks":
+               log.write_bytes(b"fixture exit")
+            else:
+               self.assertEqual(set(command[command.index("-R") + 1][2:-2].split("|")),
+                                stageG.WINDOWS_PATH_TESTS)
+               writeResults(command[-1], stageG.WINDOWS_PATH_TESTS)
+               log.write_bytes(b"targeted PASS")
+
+         changed = "scripts/phase13/stage-g.py\nscripts/phase13/stage-g.sh\n"
+         with patch.object(stageG, "ROOT", root), patch.object(sys, "platform", "win32"), \
+              patch.dict(stageG.os.environ, {"MSYSTEM": "UCRT64", "MSYS2_ARG_CONV_EXCL": "*",
+                                              "MSYS2_ENV_CONV_EXCL": "*"}), \
+              patch.object(stageG, "clean_revision", return_value="successor"), \
+              patch.object(stageG, "git", return_value=changed), \
+              patch.object(stageG, "execute", side_effect=fakeExecute):
+            stageG.main(31, "windows", resume=True)
+            stageG.main(32, "windows")
+            stageG.main(33, "windows")
+         summary = stageG.load(base / "evidence/summary/summary.json")["offlineRegression"]
+         self.assertEqual(summary["mode"], "combined")
+         self.assertEqual(summary["originalRun"]["passed"], 26)
+         self.assertEqual(summary["combinedPassed"], 34)
+         self.assertEqual(stageG.hash_file(original / "ctest.xml"), originalHash)
+
    def testPinnedSequence(self):
       for platform, native, msystem in (("linux", "linux", ""), ("windows", "win32", "UCRT64")):
          with self.subTest(platform=platform), tempfile.TemporaryDirectory() as directory:

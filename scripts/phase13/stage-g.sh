@@ -5,7 +5,7 @@ set -euo pipefail
 stageGLaunch() {
    local stage=$1 platform=$2 directory python key
    shift 2
-   if [[ $# != 0 && ! ( $stage == 28 && $# == 1 && $1 == --resume ) ]]; then
+   if [[ $# != 0 && ! ( ( $stage == 28 || $stage == 31 ) && $# == 1 && $1 == --resume ) ]]; then
       printf 'Stage %s FAIL: unsupported arguments.\n' "$stage" >&2
       return 1
    fi
@@ -22,7 +22,6 @@ stageGLaunch() {
       export CMAKE_PREFIX_PATH
       CMAKE_PREFIX_PATH=$(cygpath -m /ucrt64)
       directory=$(cygpath -m "$directory")
-      export MSYS2_ARG_CONV_EXCL='*'
    else
       if [[ $(uname -s) != Linux || -n ${MSYSTEM:-} ]]; then
          printf 'Stage %s FAIL: use native Linux.\n' "$stage" >&2

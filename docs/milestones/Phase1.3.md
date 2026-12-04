@@ -5261,3 +5261,56 @@ count, marker revalidation and rejection of modified evidence. Bash
 syntax and `git diff --check` passed. The actual Stage 28 resume, GUI
 and summaries remain pending. No builds, full suites, or database
 operations ran during this preparation.
+
+### Stage 31 — Windows offline regression failure and same-stage resume
+
+The owner reported 26 PASS and 8 FAIL in 96.44 seconds with all 34 offline
+tests selected. The eight failures share a native Python
+`FileNotFoundError` reading `preflight.sql`. The shell fixture passed a
+POSIX-style `/c/Users/...` path and native Python interpreted it as
+`\c\Users\...`. The Stage G launcher exported
+`MSYS2_ARG_CONV_EXCL=*` through CTest into fixture shells, disabling their
+normal POSIX-to-Windows argument conversion. The launcher already passes
+a Windows-native path to the Python driver. It now leaves MSYS2's
+default conversion enabled and the driver strips inherited conversion
+exclusions from child environments. No Phase 1.2 test assertions, build
+inputs, migration files or runtime code changed.
+
+After the owner commits and transfers this correction, keep the Windows
+Stage G root and Stage 30 build in place. The revision guard expects the
+original build and full regression evidence at
+`98b3692fc5f17311f23b51a2f988451b3bde4c67`, the revision also recorded in
+the saved Linux Stage G summary. Report a pin mismatch if the Windows
+run was built at a different commit. From the clean successor in native
+UCRT64, execute each existing numbered script individually:
+
+```bash
+bash scripts/phase13/31-stage-g-windows-regression.sh --resume
+bash scripts/phase13/32-stage-g-windows-gui.sh
+bash scripts/phase13/33-stage-g-summary.sh
+```
+
+Stage 31 reuses the verified Stage 30 build. It checks the original full
+inventory, the unchanged current inventory, build hashes, revision
+lineage, the eight original named failures and their shared path error
+before running just those failed suites. The original
+`evidence/regression/` is retained, including logs, XML and the original
+failure count. The targeted rerun logs progress to
+`evidence/regression-transition/ctest.log`. Several of the eight suites
+are long-running when they reach all their checks.
+
+If all eight pass, Stage 31 records a combined 34/34 with 26 retained
+passes and eight targeted passes, including per-test revision and timing.
+Stage 32 and Stage 33 use that evidence. This is a combined regression
+result and the original full execution remains failed. Stop and report
+any failure with its evidence directory. The saved Linux summary
+remains at the earlier revision. Final reconciliation should identify
+the Windows validation-only successor and preserve both revision
+records. This Windows launcher correction requires no Linux rerun.
+
+Preparation ran `python3 tests/Phase13StageGMocks.py` (2 passed), Bash
+syntax checking and `git diff --check`. The new mock checks stripping
+inherited conversion exclusions, exact rerun selection, preservation of
+the original XML and propagation through Stages 32–33. Native Windows
+confirmation remains pending. No application build, live database
+operation or full regression ran during this correction.
