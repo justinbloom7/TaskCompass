@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. F-DB-03 acceptance and Stage 14 runtime approval are pending. Stage G remains on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03 is accepted and Stage 14 runtime probes passed. Runtime acceptance and restart approval are pending. Stage G remains on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -4225,3 +4225,74 @@ change requires the supported offline revision transition, with build
 reuse if the source and embedded migrations match. If runtime validation
 fails, preserve the state and checkpoint log for review. Restart,
 backup/restore, and Stage G remain separate decisions. Stage 14 was not run.
+
+### Linux F-DB-03 accepted — approved Stage 14 runtime handoff
+
+The owner accepted Linux F-DB-03 and authorized Stage 14 runtime probes
+only for the saved run-linux-02 dataset and schema-3 fingerprint above.
+The branch advanced to `9a0ff2e5d0b73247f65a7bbbd52fa36bb36c6199` with
+only a milestone Markdown change. The supported transition recorded
+`revision-transitions/0004.json` with diff SHA-256
+`065b432c3c45ea25dc4e945a23cc77e81cda78ed6ff1d367b221855c97fe33d3`.
+Verified the full chain, build stamp, binary hashes, embedded migrations
+and saved schema-3 identity. The live process guard verified PID 191211
+on 127.0.0.1:3313 without a database connection. Stage 14 verifies the
+authenticated runtime login and live fingerprint before changing grants.
+
+Run the approved operation from the repository root with the existing
+runtime password. This Markdown update can remain uncommitted.
+
+```bash
+bash scripts/phase13/14-native-probes.sh --execute \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 9a0ff2e5d0b73247f65a7bbbd52fa36bb36c6199 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected
+```
+
+Stage 14 is awaiting operator execution. Preserve any partial evidence
+on failure. Restart approval follows runtime results and acceptance.
+
+### Linux F-DB-04 runtime probes passed
+
+The owner reported Stage 14 PASS using the approved runtime command at
+`9a0ff2e5d0b73247f65a7bbbd52fa36bb36c6199`. Verified the matching
+`build-phase13-db/run-linux-02/14.done.json` and probe output in
+`14-evidence/checkpoint.log`. The native run rejected the 129-byte rank
+with MariaDB error 1406 and passed the QMYSQL bindings, stale-anchor,
+injected rollback, work correction, task date, completion and midnight
+undo/redo assertions. These include the reviewed Consumable and Repeatable
+paths, preservation of unrelated task fields, and audit/outbox checks.
+
+The successful checkpoint followed the reviewed runtime grant application.
+`14-evidence/runtime-denials.log` records five expected denials. MariaDB
+error 1142 denied Task deletion and updates to SchemaMigration,
+CommandRecord and LocalChange. Error 1143 denied updates to the WorkEntry
+note. The schema-2 backup still matches its pinned SHA-256. This review
+used saved files and made no live connection or new test run.
+
+### Approval Requested — Linux F-DB-04 restart only
+
+Formally accept the runtime results and approve the restart comparison on
+`run-linux-02`, 127.0.0.1:3313, for dataset
+`5608146a-b8d2-400a-bcbe-3ecb4d451da1` and schema-3 fingerprint
+`a9157dcc7bab088959710127058f5c1fb74cf8faa2382e7e672f388205ef759a`.
+Close other fixture clients before the run. The approved operation would
+capture the ordered data-only dump, shut down and start only the
+verified existing isolated process, reverify identity and compare the
+second dump byte for byte. Expect `14-restart.done.json` and
+`14-restart-evidence/before.sql` and `after.sql`.
+
+If HEAD stays at the current approved revision:
+
+```bash
+bash scripts/phase13/14-native-probes.sh --execute --restart \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 9a0ff2e5d0b73247f65a7bbbd52fa36bb36c6199 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected
+```
+
+A committed Markdown-only update requires the usual offline transition,
+with build reuse if verified. Use the existing runtime password prompt.
+If restart or comparison fails, preserve both captures if present and
+the process logs, then inspect before retrying. This restart has not run.
+Stage 15 backup/restore and Stage G remain separate decisions.
