@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. The Linux successor transition and F-DB-02 are ready for approval. Stage G remains on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. F-DB-03 acceptance and Stage 14 runtime approval are pending. Stage G remains on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -4143,3 +4143,85 @@ schema 3, `upgraded.json` and `13.done.json`. DDL can persist after a
 failure. Preserve the fixture and checkpoint evidence without replay.
 Recovery may use the verified baseline backup in a separately approved
 empty isolated target. Stage 14, Stage 15 and Stage G remain pending.
+
+### Linux F-DB-02 accepted — approved Stage 13 terminal handoff
+
+The owner formally accepted Linux F-DB-02 and authorized the corrected 003
+apply only on the existing run-linux-02 fixture, pinning the UUID,
+schema-2 fingerprint, backup and migration hashes above. The branch
+advanced to `58d4db8eddbe56203f0a5684373d34e406144130` with only a milestone
+Markdown change. The runner reviewed and recorded the documentation-only
+transition in `revision-transitions/0003.json` with diff SHA-256
+`8f686e672f340149cf037a9700fca4aa7f9c352241e9ae479150873f8bfa3379`.
+The original provisioning evidence and previous transition records were
+preserved. Verified the full revision chain, tools build hashes, embedded
+SQL bytes, and baseline file SHA-256 against the approved values.
+The existing build was reused.
+
+The driver's process guard verified the isolated instance and listener
+at 127.0.0.1:3313, PID 191211. The saved schema-2 fingerprint matches the
+owner-approved value. Stage 13 verifies the live fingerprint, selected
+schema and authenticated migration account after secure credential entry
+and before applying DDL. Run from the repository root while HEAD remains
+at the recorded revision:
+
+```bash
+bash scripts/phase13/13-migration.sh --execute \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 58d4db8eddbe56203f0a5684373d34e406144130 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected \
+  --baseline-sha256 9b71045e1420ba5cad6ce92b73c0a8d44eccd8c6583d377953733d9a99629dac
+```
+
+Report the result and evidence path without credentials. Preserve any
+partial state on failure. No database client connected in this preflight
+and 003 has not run. Stage 14 runtime approval follows F-DB-03 evidence
+review and acceptance.
+
+### Linux F-DB-03 passed — corrected migration 003
+
+The owner reported Stage 13 PASS on the approved existing `run-linux-02`
+fixture at revision `58d4db8eddbe56203f0a5684373d34e406144130`. The saved
+`13.done.json` matches that revision, and `13-evidence/checkpoint.log`
+contains two successful schema-3 verifications for dataset
+`5608146a-b8d2-400a-bcbe-3ecb4d451da1`. The recorded schema-3 fingerprint
+in `upgraded.json` is
+`a9157dcc7bab088959710127058f5c1fb74cf8faa2382e7e672f388205ef759a`.
+
+The passing migration and verifier require the completed journal at
+step 10, original schema-2 projection preservation, legacy Consumable
+and NULL due-date defaults, default priority 5 and canonical backfilled
+ranks. The corrected manifest verifies the Task constraints and expected
+table set without TaskDayDisposition. These findings follow from the
+successful guarded procedure and its saved evidence. This evidence
+review made no independent live SQL queries. The schema-2 rollback
+backup still matches SHA-256
+`9b71045e1420ba5cad6ce92b73c0a8d44eccd8c6583d377953733d9a99629dac`.
+
+### Approval Requested — Linux F-DB-04 runtime probes only
+
+Formally accept Linux F-DB-03 and approve Stage 14 on the same
+`run-linux-02` fixture at `127.0.0.1:3313`, for the dataset and schema-3
+fingerprint above. Stage 14 verifies identity, adds the reviewed schema-3
+runtime grants for Context, TaskContext and WorkEntry, checks forbidden
+runtime mutations, and runs the synthetic native QMYSQL probes. Expected
+results include round-tripping task dates and ranks, enforcing completion
+eligibility, exercising both Done for Today behaviors, verifying undo/redo,
+rejecting stale edits, and rolling back injected failures. It writes
+`14-evidence/` and `14.done.json` on success. The fixture is expected to
+retain the successful synthetic runtime changes.
+
+If HEAD stays at the current approved revision, the operator command is:
+
+```bash
+bash scripts/phase13/14-native-probes.sh --execute \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision 58d4db8eddbe56203f0a5684373d34e406144130 \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected
+```
+
+Use the existing runtime password prompt. A later committed Markdown-only
+change requires the supported offline revision transition, with build
+reuse if the source and embedded migrations match. If runtime validation
+fails, preserve the state and checkpoint log for review. Restart,
+backup/restore, and Stage G remain separate decisions. Stage 14 was not run.
