@@ -276,6 +276,12 @@ SCHEMA_INPUTS = (
    "src/infrastructure/storage/Migrations.qrc",
 )
 CHECKPOINTS = ("11", "12", "13", "14", "14-restart", "15", "15-restore")
+SUCCESSOR_CANDIDATE = {
+   SCHEMA_INPUTS[2]: ("86e4a84969a6eb36e77682ef2b8410546dbd511607a11840c817568c294abf32",
+                     "b2a5d4921f1a8c670882bc2f97ab36319dd14118884592f7ef17b8a17d2db507"),
+   SCHEMA_INPUTS[4]: ("a2c60f2787bb0aa4de6eb00caa0414a792f5733746e3e9597867b66e719220f5",
+                     "de883c472a66815033a67056e4e9c31d41cfeba943565a2ffc054525f42e399a"),
+}
 
 
 def git_bytes(*args):
@@ -322,25 +328,38 @@ def revision_chain(instance):
          record = load(path)
          require(path.name == f"{index:04d}.json" and record["from"] == revisions[-1]
                  and re.fullmatch(REVISION, record["to"]) and record["to"] not in revisions
-                 and record["provisioning"] == identity and record["schemaInputs"] == schema_inputs(original)
-                 and record == transition_record(instance, revisions[-1], record["to"], identity, original),
+                 and record["provisioning"] == identity
+                 and record == transition_record(instance, revisions[-1], record["to"], identity, original,
+                                                 successor=record.get("mode") == "schema3-daily-correction"),
                  "Invalid fixture revision history.")
          revisions.append(record["to"])
    return revisions, identity
 
 
-def transition_record(instance, previous, revision, identity, original):
-   # Require a forward transition and byte-identical schema assets, even for
-   # changes that have no currently applied migration.
+def transition_record(instance, previous, revision, identity, original, *, successor=False):
    run(["git", "-C", REPO, "merge-base", "--is-ancestor", previous, revision])
-   hashes = schema_inputs(original)
-   require(schema_inputs(revision) == hashes, "Migration, manifest or resource checksum changed.")
+   before = schema_inputs(previous)
+   hashes = schema_inputs(revision)
+   if successor:
+      require(instance.root.parent == REPO / "build-phase13-db/run-linux-02"
+              and original == "67a83cc30066292334d475ece2c0e2f5bac5a1c9",
+              "The schema-3 correction is approved for review only on the preserved run-linux-02 fixture.")
+      expected = before.copy()
+      for path, (old, new) in SUCCESSOR_CANDIDATE.items():
+         require(before[path] == old, "Unexpected previous schema-3 candidate checksum.")
+         expected[path] = new
+      require(hashes == expected, "The successor differs from the reviewed schema-3 candidate or changes other schema assets.")
+   else:
+      require(hashes == before, "Migration, manifest or resource checksum changed.")
    diff = git_bytes("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
                     "--full-index", "--binary", previous, revision, "--")
    files = git_bytes("diff", "--name-status", "--no-renames", previous, revision, "--").decode("utf-8").splitlines()
-   return {"from": previous, "to": revision, "fixture": str(instance.root.parent),
-           "provisioningRevision": original, "provisioning": identity, "schemaInputs": hashes,
-           "diffSha256": hashlib.sha256(diff).hexdigest(), "changedFiles": files}
+   record = {"from": previous, "to": revision, "fixture": str(instance.root.parent),
+             "provisioningRevision": original, "provisioning": identity, "schemaInputs": hashes,
+             "diffSha256": hashlib.sha256(diff).hexdigest(), "changedFiles": files}
+   if successor:
+      record.update(mode="schema3-daily-correction", previousSchemaInputs=before)
+   return record
 
 
 def approve_transition(instance, args, revisions, identity):
@@ -353,7 +372,13 @@ def approve_transition(instance, args, revisions, identity):
       if marker.exists() or evidence.exists():
          require(marker.exists() and load(marker)["revision"] in revisions,
                  f"Checkpoint {checkpoint} is incomplete or has unapproved provenance. Inspect before transitioning.")
-   record = transition_record(instance, revisions[-1], args.revision, identity, revisions[0])
+   if args.successor_candidate:
+      paths = [root / f"{stage}{suffix}" for stage in CHECKPOINTS[1:] for suffix in ("-evidence", ".done.json")]
+      paths += [root / name for name in ("baseline.json", "upgraded.json", "3314")]
+      require(not any(path.exists() or path.is_symlink() for path in paths),
+              "The corrected schema-3 candidate requires a provisioning-only fixture with no Stage 12 or later activity.")
+   record = transition_record(instance, revisions[-1], args.revision, identity, revisions[0],
+                              successor=args.successor_candidate)
    print(json.dumps(record, indent=2))
    if args.approve_transition:
       require(args.reviewed_diff_sha256 == record["diffSha256"], "Explicit approval of the reviewed diff SHA-256 is required.")
@@ -385,6 +410,8 @@ def main():
    action.add_argument("--review-transition", action="store_true", help="Review an offline revision transition (Stage 11).")
    action.add_argument("--approve-transition", action="store_true", help="Record a separately approved revision transition (Stage 11).")
    parser.add_argument("--from-revision")
+   parser.add_argument("--successor-candidate", action="store_true",
+                       help="Review the pinned daily correction on the provisioning-only run-linux-02 fixture.")
    parser.add_argument("--reviewed-diff-sha256")
    parser.add_argument("--build-dir", type=Path)
    parser.add_argument("--revision")
@@ -412,6 +439,7 @@ def main():
    require(args.backup_sha256 is None or args.restore, "--backup-sha256 is only valid with --restore.")
    os.umask(0o077)
    require(not transition or stage == 11, "Use Stage 11 to review or record a transition.")
+   require(not args.successor_candidate or transition, "--successor-candidate requires a transition action.")
    reviewed_checkout(args.revision)
    build = args.build_dir
    binaries = ("TaskCompassMigrate", "TaskCompassSchema3Probe")

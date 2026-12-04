@@ -110,7 +110,7 @@ class RevisionGuards(unittest.TestCase):
       self.record = {"from": self.original, "to": self.new, "provisioning": self.identity,
                      "schemaInputs": {"001.sql": "migration-checksum"}, "diffSha256": "approved"}
       self.args = SimpleNamespace(from_revision=self.original, revision=self.new,
-                                  approve_transition=False, reviewed_diff_sha256=None)
+                                  approve_transition=False, reviewed_diff_sha256=None, successor_candidate=False)
       VALIDATION.save(self.root / "11.done.json", {"revision": self.original})
 
    def test_review_is_read_only_and_approval_requires_exact_digest(self):
@@ -157,6 +157,37 @@ class RevisionGuards(unittest.TestCase):
       with patch.object(VALIDATION, "git_bytes", return_value=b"src/changed.cpp"):
          with self.assertRaisesRegex(RuntimeError, "Prepare a build"):
             VALIDATION.verify_build(self.root, self.new, [self.original, self.new], ())
+
+   def test_successor_accepts_only_the_pinned_candidate_and_preserves_both_hash_sets(self):
+      fixture = self.root / "build-phase13-db/run-linux-02"
+      instance = VALIDATION.Instance(fixture, 3313)
+      provisioning = "67a83cc30066292334d475ece2c0e2f5bac5a1c9"
+      before = dict.fromkeys(VALIDATION.SCHEMA_INPUTS, "unchanged")
+      after = before.copy()
+      for path, (old, new) in VALIDATION.SUCCESSOR_CANDIDATE.items():
+         before[path], after[path] = old, new
+      with patch.object(VALIDATION, "REPO", self.root), patch.object(VALIDATION, "run"), \
+           patch.object(VALIDATION, "git_bytes", return_value=b"reviewed diff"), \
+           patch.object(VALIDATION, "schema_inputs", side_effect=[before, after]):
+         record = VALIDATION.transition_record(instance, provisioning, self.new, self.identity, provisioning,
+                                               successor=True)
+      self.assertEqual(record["previousSchemaInputs"], before)
+      self.assertEqual(record["schemaInputs"], after)
+      wrong = after | {VALIDATION.SCHEMA_INPUTS[0]: "changed 001"}
+      with patch.object(VALIDATION, "REPO", self.root), patch.object(VALIDATION, "run"), \
+           patch.object(VALIDATION, "schema_inputs", side_effect=[before, wrong]):
+         with self.assertRaisesRegex(RuntimeError, "successor differs"):
+            VALIDATION.transition_record(instance, provisioning, self.new, self.identity, provisioning,
+                                         successor=True)
+
+   def test_successor_cannot_transition_a_bootstrapped_fixture(self):
+      self.args.successor_candidate = True
+      (self.root / "12-evidence").mkdir()
+      VALIDATION.save(self.root / "12.done.json", {"revision": self.original})
+      with patch.object(VALIDATION, "transition_record") as record:
+         with self.assertRaisesRegex(RuntimeError, "provisioning-only"):
+            VALIDATION.approve_transition(self.instance, self.args, [self.original], self.identity)
+         record.assert_not_called()
 
 
 if __name__ == "__main__":

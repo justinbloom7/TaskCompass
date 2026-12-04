@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective native Windows acceptance is pending. All further live validation and Stage G are on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Windows interactive testing passed. Stage 16/17 automated evidence is pending. Stage F live execution and Stage G remain on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -2859,7 +2859,7 @@ GRANT SELECT, CREATE, ALTER, INDEX, INSERT, UPDATE ON taskcompass_phase13_test.*
 GRANT SELECT ON taskcompass_phase13_test.* TO 'taskcompass_phase13_app'@'127.0.0.1';
 ```
 
-Apply the runtime grants below after their tables exist. The first six grants cover the schema-2 baseline. Apply the final four
+Apply the runtime grants below after their tables exist. The first six grants cover the schema-2 baseline. Apply the final three
 schema-3 grants only after 003 is verified. Schema-wide SELECT allows
 journal and catalog verification including SHOW CREATE. Confirm with
 `SHOW GRANTS FOR 'taskcompass_phase13_app'@'127.0.0.1'` and the analogous
@@ -2879,8 +2879,6 @@ GRANT INSERT, UPDATE ON taskcompass_phase13_test.Context TO 'taskcompass_phase13
 GRANT INSERT, UPDATE ON taskcompass_phase13_test.TaskContext TO 'taskcompass_phase13_app'@'127.0.0.1';
 GRANT INSERT, UPDATE (voidedAt, voidedByCommandId, localRevision)
    ON taskcompass_phase13_test.WorkEntry TO 'taskcompass_phase13_app'@'127.0.0.1';
-GRANT INSERT, UPDATE (timeZone, dayStatus, closureCommandId, lastCommandId, updatedAt, localRevision)
-   ON taskcompass_phase13_test.TaskDayDisposition TO 'taskcompass_phase13_app'@'127.0.0.1';
 ```
 
 In addition to the grant inspection, the runtime account must get a
@@ -2988,10 +2986,10 @@ database and authenticated account at connection time.
 | Check | Action and expected result |
 | --- | --- |
 | Contexts and ordering | Create contexts A and B plus unassigned work. Assign two tasks to A, set one to priority 2 and move it before a priority-5 task in B. Preview and persisted state agree, the moved task adopts 5, and unrelated priorities stay fixed. Use the keyboard path for the reverse direction. Archive a context and verify its links survive and group as No context. Drop a linked task in No context and verify the link is cleared. Delete with confirmation, undo and redo, checking identical restored IDs and no lost tasks. |
-| Mixed daily commands | In the moved task record worked progress, add two sessions, close today, resume, replace a session note, and complete/reopen. Undo and redo in reverse/forward command order. Compare the original link/rank, date, void projections and immutable correction events. Recheck the previous date under a controlled midnight/zone boundary, using a test clock in the native probe and no system clock changes. |
-| Restart | Close both applications, capture a sorted full logical projection including task/context/link/work/disposition rows and receipt/outbox payload HEX, restart the fixture server and reopen the app. Re-export and compare bytewise on the same platform. Verify the GUI state and empty new session undo stack. |
+| Corrected daily commands | Assign, change and clear a date. Verify Consumable deallocation and completion/reopening with a retained due date. Switch to Repeatable, verify permanent completion rejection, and advance to local tomorrow. Undo and redo dates across an injected midnight. Compare original link/rank and immutable work corrections. |
+| Restart | Close both applications, capture a sorted full logical projection including task/type/date/context/link/work rows and receipt/outbox payload HEX, restart the fixture server and reopen the app. Re-export and compare bytewise on the same platform. Verify the GUI state and empty new session undo stack. |
 | Concurrent revisions | Prepare a move in session A, update its destination anchor in B, then submit A's old preview. Expect stale rejection without a receipt, outbox or participant change. Repeat with two same-gap requests, a conflicting work correction, and stale undo after another client changes the task. Verify fresh retries are consciously reissued and use fresh revisions. |
-| Faults and ambiguous commit | Under the native probe, inject a failure at each `afterWrite` ordinal for a cross-context move, context delete, work replacement and closure. Verify complete rollback with a separate connection. Exercise both committed and absent pairs for a lost acknowledgment, plus inconsistent audit/outbox refusal using an approved synthetic probe. No automatic replay. Inject migration journal/DDL/backfill failures on throwaway instances via the existing `afterStep` hook and inspect actual catalog and attempt state before any recovery. |
+| Faults and ambiguous commit | Under the native probe, inject a failure at each `afterWrite` ordinal for a cross-context move, context delete, work replacement, manual date change and Done for Today. Verify complete rollback with a separate connection. Exercise both committed and absent pairs for a lost acknowledgment, plus inconsistent audit/outbox refusal using an approved synthetic probe. No automatic replay. Inject migration journal/DDL/backfill failures on throwaway instances via the existing `afterStep` hook and inspect actual catalog and attempt state before any recovery. |
 | Driver and DDL probes | Test prepared QMYSQL parameters for 127/128/129-byte rank boundaries, highest signed priority, NULL projections, non-ASCII text and valid/invalid date boundaries. Check named constraints and verify session modes in each connection. Collect native driver/plugin provenance, SQLSTATE and vendor codes, generated key behavior and composite FK cases. |
 
 For the restart and rollback comparisons, pause writes and use this
@@ -3011,13 +3009,11 @@ mariadb-dump --no-defaults --protocol=TCP -h 127.0.0.1 -P 3313 -u taskcompass_ph
 ```
 
 ```sql
-SELECT id, datasetId, priority, HEX(manualOrderKey), localRevision FROM Task ORDER BY id;
+SELECT id, datasetId, taskType, dueDate, lifecycleStatus, priority, HEX(manualOrderKey), localRevision FROM Task ORDER BY id;
 SELECT id, sortKey, archivedAt, deletedAt, localRevision FROM Context ORDER BY id;
 SELECT id, taskId, contextId, deletedAt, localRevision FROM TaskContext ORDER BY id;
 SELECT id, taskId, workDate, timeZone, kind, HEX(note), correctsEntryId,
        voidedAt, voidedByCommandId, localRevision FROM WorkEntry ORDER BY id;
-SELECT taskId, workDate, timeZone, dayStatus, closureCommandId, lastCommandId, localRevision
-  FROM TaskDayDisposition ORDER BY taskId, workDate;
 SELECT a.operationId FROM CommandRecord a LEFT JOIN LocalChange c
   ON c.datasetId=a.datasetId AND c.operationId=a.operationId
   WHERE a.payloadVersion=3 AND (c.id IS NULL OR c.id<>a.id OR c.payloadVersion<>3
@@ -3869,3 +3865,109 @@ Stage F live database validation, Stage 12, migration 003, and Stage G
 remain on hold. The existing fixture transition guard rejects changed schema
 inputs by design. A separately reviewed transition for the accepted empty
 fixture is still required before using that fixture for live validation.
+
+### 2026-12-03 — Windows interactive correction and Stage F preparation
+
+The owner reported Windows PASS for **EC-01 New task creation**, **EC-02
+Manual editing**, **EC-03 Consumable Done for Today**, **EC-04 Repeatable
+Done for Today**, **EC-05 Permanent completion**, **EC-06 Work history and
+simplified interface**, and **EC-07 Ordering regression**. The Linux
+corrective acceptance remains recorded above.
+
+No Windows Stage 16 or 17 results were present in the supplied output or
+the accessible checkout/build artifacts. Corrective Stage E closure remains
+pending. To reconcile the existing run, provide the Stage 16 success
+summary with source revision and evidence path, plus the Stage 17 summary
+or `acceptance.*/selection.json` and `ctest.log` showing the same build,
+test count, duration and outcome. The default tier should have 12 tests
+executed with zero failures and skips. Include the Windows environment
+snapshot if it is available. A rerun is unnecessary if the saved results
+are available.
+
+#### Corrected fixture transition
+
+Added an explicit Stage 11 `--successor-candidate` route for the accepted
+`run-linux-02` allocation at its original provisioning revision
+`67a83cc30066292334d475ece2c0e2f5bac5a1c9`. It applies only to the
+reviewed schema-3 correction pair and refuses any Stage 12 or later
+evidence, completion marker, baseline, upgraded identity or restore
+instance in the fixture. Both old and new schema input hashes are
+recorded in an append-only transition record under the existing lock.
+After the approved transition, routine future transitions require
+identical schema assets to the current approved revision. Recorded
+provisioning identity and completion remain immutable. Stage 12 still
+checks the actual endpoint, PID, authenticated identities and empty
+schema before DDL.
+
+Verified migration 001 and 002, their accepted schema manifest and the Qt
+resource manifest are byte-identical to provisioning. Verified the corrected
+schema registry against migrations. Old and new 003 and schema-3 manifest
+hashes are pinned in the driver:
+
+| Asset | Original SHA-256 | Corrected SHA-256 |
+| --- | --- | --- |
+| 003 | `86e4a84969a6eb36e77682ef2b8410546dbd511607a11840c817568c294abf32` | `b2a5d4921f1a8c670882bc2f97ab36319dd14118884592f7ef17b8a17d2db507` |
+| Schema3Manifest.json | `a2c60f2787bb0aa4de6eb00caa0414a792f5733746e3e9597867b66e719220f5` | `de883c472a66815033a67056e4e9c31d41cfeba943565a2ffc054525f42e399a` |
+
+Reviewed 12–15. Stage 12 prepares only schema 2 and its synthetic baseline.
+Stage 13 still checks the reviewed baseline and uses the corrected embedded
+003; both candidates use eight DDL statements and finish journal step 10.
+Stage 14 now probes manual date assign/change/clear, Consumable deallocation,
+date retention through completion/reopen, Repeatable completion rejection
+without an audit write, and Repeatable tomorrow with compensating dates
+across midnight. A second connection observes persisted rows and detects
+rollback of date edits and advancement. Context links, owner, priority, rank
+and work corrections are checked alongside task state. Stages 14 restart
+and 15 backup/restore compare ordered full row exports including task type
+and nullable date, so the existing restart/restore mechanism covers the
+corrected fields. The remaining runtime plan no longer expects disposition
+rows or closure/resume. Native behavior is still unverified. No new live
+infrastructure or application code changed.
+
+Targeted checks ran with
+`python3 tests/Phase13LinuxValidationMocks.py` (15/15),
+`python3 tests/DatabaseSchemaTests.py` (6/6),
+`python3 docs/diagrams/GenerateDatabaseSchema.py --check`, and
+`cmake --build /tmp/taskcompass-daily-correction --target TaskCompassSchema3Probe TaskCompassMigrate --parallel 2`.
+The executables built and all three offline embedded SQL previews matched.
+A read-only check of the saved provisioning evidence and committed
+candidate `9de699c` found no incompatibility or Stage 12 artifacts.
+The procedure and test edits are uncommitted. No transition record, live
+database operation, migration, or full regression run was performed.
+
+#### Approval Requested — revised transition and F-DB-02 execution
+
+Once the successor procedure is committed, obtain the exact revision and
+diff digest offline. Keep the reviewed source at that revision for build
+and later execution. These commands prepare evidence only:
+
+```bash
+fixture=/home/justin/repo/TaskCompass/build-phase13-db/run-linux-02
+build=/home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected
+original=67a83cc30066292334d475ece2c0e2f5bac5a1c9
+revision=$(git rev-parse HEAD)
+bash scripts/phase13/11-provisioning.sh --review-transition --successor-candidate \
+  --fixture "$fixture" --from-revision "$original" --revision "$revision" &&
+bash scripts/phase13/11-provisioning.sh --prepare-build --revision "$revision" --build-dir "$build"
+```
+
+After corrective Windows acceptance and explicit approval of the exact
+reviewed revision and diff SHA-256, the first command below appends only
+the successor record. After explicit F-DB-02 approval, the second command
+verifies the existing isolated empty schema at 127.0.0.1:3313, applies 001
+and 002, verifies schema 2, grants reviewed runtime DML, seeds the two
+synthetic tasks with completion/reopen validation, and captures the schema-2
+backup, checksum, dataset UUID and fingerprint. Enter the existing fixture
+credentials once per account in the terminal.
+
+```bash
+bash scripts/phase13/11-provisioning.sh --approve-transition --successor-candidate \
+  --fixture "$fixture" --from-revision "$original" --revision "$revision" \
+  --reviewed-diff-sha256 '<explicitly-approved-diff-sha256>'
+bash scripts/phase13/12-bootstrap.sh --execute \
+  --fixture "$fixture" --revision "$revision" --build-dir "$build"
+```
+
+An identity, checksum, permission or schema mismatch stops the checkpoint.
+Preserve the partial fixture and logs on error. Migration 003, other
+fixtures, further live checkpoints and Stage G remain outside this request.

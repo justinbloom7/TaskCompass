@@ -120,6 +120,9 @@ void exercise(const DatabaseConfig &config, const QString &directory, const std:
    const auto initial = a.read();
    require(initial.contexts.empty() && initial.workEntries.empty()
            && initial.tasks.size() == 2, "Expected the fresh schema-3 baseline of two synthetic tasks.");
+   require(std::ranges::all_of(initial.tasks, [](const Task &entry) {
+      return entry.type == TaskType::CONSUMABLE && !entry.dueDate;
+   }), "Schema-2 tasks did not receive the reviewed type and date defaults.");
    const auto id = initial.tasks.front().id;
    const auto anchor = initial.tasks.back().id;
    rankBindings(database, id);
@@ -176,12 +179,53 @@ void exercise(const DatabaseConfig &config, const QString &directory, const std:
    };
    rollback(5, correction); // Root, audit, void projection, two work rows, outbox.
    correction();
-   TaskCommand edit{TaskOperation::EDIT, id, task(a.read(), id).localRevision, task(a.read(), id).title, {}};
-   edit.typeChange = TaskType::REPEATABLE;
-   edit.dueDateChange.emplace("2024-12-20");
-   a.execute(edit);
-   TaskCommand done{TaskOperation::DONE_TODAY, id, task(a.read(), id).localRevision, {}, {}};
-   done.workDay = day;
+   const auto editTask = [&](TaskType type, std::optional<std::string> date) {
+      const auto current = task(a.read(), id);
+      TaskCommand edit{TaskOperation::EDIT, id, current.localRevision, current.title, current.notes};
+      edit.typeChange = type;
+      edit.dueDateChange.emplace(std::move(date));
+      a.execute(edit);
+   };
+   const auto action = [&](TaskOperation operation) {
+      TaskCommand command{operation, id, task(a.read(), id).localRevision, {}, {}};
+      command.workDay = day;
+      return command;
+   };
+   editTask(TaskType::CONSUMABLE, "2024-12-19");
+   require(task(b.read(), id).dueDate == "2024-12-19", "Manual date assignment did not persist.");
+   rollback(2, [&] { editTask(TaskType::CONSUMABLE, "2024-12-20"); });
+   editTask(TaskType::CONSUMABLE, "2024-12-20");
+   editTask(TaskType::CONSUMABLE, {});
+   require(!task(b.read(), id).dueDate, "Manual date clearing did not persist.");
+   a.undo();
+   require(task(b.read(), id).dueDate == "2024-12-20", "Undo did not restore a manually cleared date.");
+   a.execute(action(TaskOperation::DONE_TODAY));
+   const auto unallocated = task(b.read(), id);
+   require(unallocated.status == TaskStatus::ACTIVE && !unallocated.dueDate,
+           "Consumable Done for Today did not deallocate the task.");
+   a.undo();
+   require(task(b.read(), id).dueDate == "2024-12-20", "Consumable undo did not restore allocation.");
+   a.redo();
+   require(!task(b.read(), id).dueDate, "Consumable redo did not deallocate the task.");
+   editTask(TaskType::CONSUMABLE, "2024-12-20");
+   a.execute(action(TaskOperation::COMPLETE));
+   require(task(b.read(), id).status == TaskStatus::COMPLETED && task(b.read(), id).dueDate == "2024-12-20",
+           "Consumable completion did not retain its date.");
+   a.execute(action(TaskOperation::REOPEN));
+   require(task(b.read(), id).status == TaskStatus::ACTIVE && task(b.read(), id).dueDate == "2024-12-20",
+           "Consumable reopening did not restore active allocation.");
+   editTask(TaskType::REPEATABLE, "2024-12-20");
+   const auto repeatable = b.read();
+   const auto repeatableAudit = auditCount(second.database());
+   bool completionRejected = false;
+   try { a.execute(action(TaskOperation::COMPLETE)); }
+   catch (const std::invalid_argument &error) {
+      if (std::string_view(error.what()) != "Repeatable tasks cannot be completed.") { throw; }
+      completionRejected = true;
+   }
+   require(completionRejected && b.read() == repeatable && auditCount(second.database()) == repeatableAudit,
+           "Repeatable completion changed state or did not reject at the service.");
+   const auto done = action(TaskOperation::DONE_TODAY);
    rollback(2, [&] { a.execute(done); });
    const auto advance = a.execute(done);
    ++clock;
@@ -191,10 +235,16 @@ void exercise(const DatabaseConfig &config, const QString &directory, const std:
    a.redo();
    const auto observed = b.read();
    const auto original = findWorkEntry(observed, session.id);
-   require(task(observed, id).dueDate == "2025-01-01" && original && original->voidedAt && original->note == session.note
+   const auto finalTask = task(observed, id);
+   const auto finalAssignment = primaryContext(observed, id);
+   require(finalTask.dueDate == "2025-01-01" && finalTask.type == TaskType::REPEATABLE
+           && finalTask.status == TaskStatus::ACTIVE && finalTask.owner == unallocated.owner
+           && finalTask.priority == unallocated.priority && finalTask.manualOrderKey == unallocated.manualOrderKey
+           && finalAssignment && finalAssignment->contextId == context.id
+           && original && original->voidedAt && original->note == session.note
            && observer.operationCommitted(advance.operationId, dataset)
            && !observer.operationCommitted(newId(), dataset), "Daily projection or commit-resolution lookup differs.");
-   std::cout << "Native bindings, stale anchor, rollback, corrections, midnight undo/redo and receipt lookup passed.\n";
+   std::cout << "Native bindings, stale anchor, rollback, corrections, task dates, completion and midnight undo/redo passed.\n";
 }
 
 }
