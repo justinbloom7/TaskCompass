@@ -5181,3 +5181,39 @@ recovery procedures in a deployment.
 Preserve all Stage F databases, backups, fixtures and historical evidence.
 No further tests or builds were run during this handoff. Formal Phase 1.3
 acceptance remains pending review of the consolidated Stage G results.
+
+### Stage 28 — Linux offline regression stopped
+
+The owner reported 31 PASS and 1 FAIL out of 32 offline tests in
+244.82 seconds at `4fc1e51463dc7599bc2df5d38479eb1f444d2fcc`. No tests
+were deferred. The failing test was `Phase12ValidationScripts` at line
+92. Preserve the original CTest logs, inventory, XML and selection
+report in `build-phase13-stage-g-linux/evidence/regression/`. Stage 28
+did not write its success marker.
+
+The fake-client test still expected provisioning to reject an
+11-character password. Provisioning correctly accepted it under the
+owner-approved development credential policy. The correction changes
+only that assertion block in `tests/Phase12ValidationScripts.test.sh`.
+It checks that single-character and simple lowercase passwords take
+the full expected mock provisioning path. Other scope, refusal,
+privilege and credential-handling checks remain in place.
+
+The agent ran the targeted test against the corrected test source:
+
+```bash
+ctest --test-dir build-phase13-stage-g-linux/build -R '^Phase12ValidationScripts$' --output-on-failure
+```
+
+Result: 1/1 PASS in 0.55 seconds. This was a fake-client run. The
+numbered evidence directory and failed result were preserved. The full
+suite, GUI, and database checks were not rerun.
+
+**Approval Requested — resume Stage G at a corrected committed revision.**
+Use the same successor commit on both platforms after the owner commits
+the test correction. Preserve the original failed Linux run and use a
+fresh Stage G root. One clean build and full offline suite at the new
+pin will produce coherent evidence under the existing stage guards.
+Continue with the GUI and summary after the full suite passes. The
+targeted PASS diagnoses the original failure and does not replace the
+required full-suite evidence. No database action is part of recovery.
