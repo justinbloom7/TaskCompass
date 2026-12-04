@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03 is accepted and Stage 14 runtime probes passed. Runtime acceptance and restart approval are pending. Stage G remains on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03, F-DB-04 and F-DB-05a are accepted. F-DB-05b restore passed and Linux Stage F reconciliation awaits owner review. Native Windows database validation remains pending. Stage G remains on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -4437,3 +4437,107 @@ A committed Markdown-only update requires the supported offline revision
 transition. The existing build can be reused after verification. This
 request covers only the Linux restore. Windows database validation and
 Stage G remain separate decisions.
+
+### Linux F-DB-05a accepted — approved restore handoff
+
+The owner accepted the schema-3 backup and approved restore/verification
+only on the new isolated port-3314 instance. HEAD advanced through a
+milestone-only commit to `f5612decd90c0f2d228b3cff81d4c7adbf0543ee`.
+The supported transition recorded `revision-transitions/0007.json` with
+diff SHA-256 `3dd81f7f9ee866252504e580f27215d7bd3f901f756a226f2976cd1d55a25bbb`.
+Verified the revision chain, existing tools build and embedded migrations,
+and the backup SHA-256 against the approved dataset and fingerprint.
+Process preflight verified the source fixture listener and found no
+established source TCP sessions. Port 3314 was free and the restore
+directory was absent. Keep other source fixture clients closed.
+
+Run the approved restore from the repository root. Use the existing source
+runtime password and user-selected restore account credentials at the
+secure prompts.
+
+```bash
+bash scripts/phase13/15-restore.sh --execute --restore \
+  --fixture /home/justin/repo/TaskCompass/build-phase13-db/run-linux-02 \
+  --revision f5612decd90c0f2d228b3cff81d4c7adbf0543ee \
+  --build-dir /home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected \
+  --backup-sha256 19e8135616677346993df9a44399f22aafda37a04233bd51f2a3a26ecae286f2
+```
+
+Preflight did not contact MariaDB or create a restore instance. The
+operator should return the final status and preserve all files on
+failure. Reconcile the completion marker and both exports after the run.
+
+### Stage F reconciliation and native Windows database plan
+
+| Linux gate | Evidence status |
+| --- | --- |
+| F-DB-01 and F-DB-02 | Accepted isolated provisioning, schema-2 verification, and synthetic baseline. |
+| F-DB-03 | Accepted corrected 003 apply, catalog and journal verification, default/backfill checks and schema-2 preservation. |
+| F-DB-04 | Accepted native QMYSQL runtime/rollback and byte-for-byte restart comparison. |
+| F-DB-05 | Backup accepted. Restore execution and evidence reconciliation pending. |
+
+The Linux probe exercised interleaved stale commands and checked
+committed/absent receipt lookup. Simultaneous lock contention, loss of
+an actual COMMIT response, and the full raw generated-column and composite
+FK rejection matrix have no direct result in this fixture. The populated
+migration passed. Empty and interrupted 003 rehearsals and restoration
+of a schema-2 rollback backup remain separate unexecuted cases. Keep these
+limitations visible when reconciling Linux Stage F. These cases do not
+follow automatically from restore approval.
+
+For native Windows, prepare and review an adapter for the existing
+numbered F-DB gates. Use native MSYS2 UCRT64 tools and an explicitly
+reviewed MariaDB installation. Map the Linux socket/process guards to
+Windows-native listener ownership, exact executable/configuration/PID
+checks, separate data directories and per-user ACLs. Use fresh loopback
+ports 3313 and 3314 only after native availability checks. Validate the
+Windows guard, paths and secret handling with targeted offline mocks
+before seeking live approval. The current Linux driver and the Linux
+paths in the compiled probe are not the Windows execution procedure.
+
+After separate approvals, provision a fresh native primary fixture,
+bootstrap 001/002 and generate its own synthetic baseline. Pin the
+corrected 003 and native baseline hash, perform the migration and
+verify catalog/journal/defaults, and exercise the same native QMYSQL
+runtime and fault checks. Repeat ordered byte comparisons before/after
+restart and primary/restore within Windows using the same native
+dump tool and mode, preserving raw bytes and hash evidence. Compare
+Linux and Windows outcomes semantically for schema shape and values.
+Do not import the Linux fixture to substitute for a Windows migration.
+No Windows execution or Stage G is authorized by the Linux restore.
+
+### Linux F-DB-05b restore and comparison passed
+
+The owner reported Stage 15 restore PASS at
+`f5612decd90c0f2d228b3cff81d4c7adbf0543ee`. Verified the matching
+`build-phase13-db/run-linux-02/15-restore.done.json` and the successful
+schema-3 verification in `15-restore-evidence/checkpoint.log` for dataset
+`5608146a-b8d2-400a-bcbe-3ecb4d451da1`. Completion requires the restored
+fingerprint to match
+`a9157dcc7bab088959710127058f5c1fb74cf8faa2382e7e672f388205ef759a`.
+
+The ordered logical exports `15-restore-evidence/primary-rows.sql` and
+`restored-rows.sql` both contain 127,330 bytes. Local `cmp` passed. Both
+SHA-256 values match each other and the accepted restart captures:
+`8b683a8c8b29be322855688a8b7b03974993bce66f70b36405c7125b8b0b8f25`.
+The full row comparison covers task types, nullable dates, priorities,
+ranks, context links, work history, and command/outbox data. The original
+schema-2 and schema-3 backup checksums still match the approved values.
+This reconciliation read saved evidence without a database connection
+or test rerun.
+
+### Approval Requested — Linux Stage F reconciliation and Windows preparation
+
+Review and accept F-DB-05b and the Linux Stage F evidence. F-DB-01 through
+F-DB-05 have passing Linux results, with F-DB-05b awaiting formal
+acceptance. The reconciliation above lists still-unexercised cases,
+including real loss of a COMMIT acknowledgment, simultaneous lock
+contention, the full raw constraint rejection matrix, empty/interrupted
+003 rehearsals, and schema-2 rollback restoration. A successful Linux
+restore does not establish those outcomes or native Windows database
+compatibility. Preserve both instances and all evidence.
+
+Separately approve preparation of the native Windows adapter and offline
+guard tests described in the Windows plan above. Native Windows live
+execution, any additional Linux cases, and Stage G remain separate
+approval gates.
