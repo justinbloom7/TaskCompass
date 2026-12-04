@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A–E, including corrective Stage E, are accepted. Stage F offline and primary database validation are formally accepted on Linux and native Windows. Extended database scenarios are deferred with documented limitations. Stage G execution is approved and operator results are pending.** See the [Stage G runbook](#stage-g-final-execution-runbook).
+**Current status — Stages A–E, including corrective Stage E, are accepted. Stage F offline and primary database validation are formally accepted on Linux and native Windows. Extended database scenarios are deferred with documented limitations. Stage G evidence is reconciled on both platforms and formal Phase 1.3 acceptance is pending.** See the [Stage G runbook](#stage-g-final-execution-runbook).
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -5335,3 +5335,116 @@ same Stage 31 command above. If it passes, proceed with Stages 32 and
 33. The earlier failed regression remains intact. Preparation checks
 were the two Stage G mocks and `git diff --check`. Native Windows
 resume remains pending.
+
+#### Stage 31 resume — unsealed targeted attempt
+
+The owner reported that the first eligible resume wrote the inventory
+and started the eight-test targeted run. Its partial log shows
+`Phase12RestoreScripts` PASS in 31.53 seconds, then the start of
+`Phase12Schema2BackupScripts`. No CTest process was visible in the
+subsequent owner check. No JUnit XML or `complete.json` was written.
+The cause of the interruption is unknown. The next invocation stopped
+at the existing transition directory before running tests. The partial
+text PASS is diagnostic evidence and does not contribute to the
+combined result.
+
+From native UCRT64, first inspect for leftover Stage 31 processes.
+If the following command prints any matching process, stop and review
+its identity before relocating evidence:
+
+```bash
+powershell.exe -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^(ctest|python|bash)(\.exe)?$" -and $_.CommandLine -match "build-phase13-stage-g-windows|stage-g\.py.*31|Phase12.*Scripts\.test\.sh" } | Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List'
+```
+
+If the process inspection completed successfully with no matches,
+preserve the unsealed attempt at a new path and rerun the existing
+Stage 31 command:
+
+```bash
+evidence=build-phase13-stage-g-windows/evidence/regression-transition
+archive="$evidence-interrupted-$(date +%Y%m%d-%H%M%S)"
+[[ -d "$evidence" && ! -e "$evidence/complete.json" && ! -e "$archive" ]] &&
+  mv -T -- "$evidence" "$archive" &&
+  bash scripts/phase13/31-stage-g-windows-regression.sh --resume
+```
+
+This preserves the Stage 30 build, original Stage 31 full failure and
+the partial targeted attempt. Only the eight failed suites run again.
+Use Stages 32 and 33 after a sealed Stage 31 PASS. Documentation only
+changed in this handoff. No tests, builds or database operations ran.
+
+#### Stage 31 resume — owner-reported PASS
+
+The owner preserved the unsealed attempt by relocating its evidence
+after checking that no matching process remained. The existing
+`31-stage-g-windows-regression.sh --resume` then reported PASS using
+the existing Stage 30 build. All eight targeted offline suites passed
+in 1556.70 seconds. The sealed Stage 31 result is **34/34 combined**,
+made up of 26 passes retained from the original run and eight targeted
+passes. The original full run remains recorded as 26 PASS and 8 FAIL.
+No results from the interrupted attempt were used for the combined count.
+
+The owner supplied the successful console output and targeted CTest
+log. The canonical transition evidence is under
+`build-phase13-stage-g-windows/evidence/regression-transition/`.
+Preserve the original `evidence/regression/` and the archived
+`regression-transition-interrupted-*` directory. The final Stage 33
+summary will supply the resumed revision and integrity hashes for
+reconciliation. Windows G-01 through G-04 and the Stage 33 summary
+remain pending. Continue using the existing Stages 32 and 33 from the
+same clean Windows checkout. This update records evidence only.
+
+### 2026-12-04 — Stage G final evidence reconciliation
+
+Both clean native builds completed and all four integrated GUI
+checkpoints passed on both platforms. The owner supplied the Windows
+Stage 33 JSON and manual GUI outcomes on both platforms. The Linux
+Stage 33 summary is locally available. All 11 Linux artifact hashes
+listed in that summary were independently verified. The Windows
+record was reviewed from the owner-supplied summary. Its artifact
+files were not independently read on Linux.
+
+| Platform | Original build and regression pin | Final GUI and summary pin | Offline results |
+| --- | --- | --- | --- |
+| Linux | `e9937049cfbbb1795aca1db2c14ebca1eddee574` | `98b3692fc5f17311f23b51a2f988451b3bde4c67` | **32/32 combined**. Original full run 31 PASS and 1 FAIL in 244.822 seconds per the runner. Targeted password-policy test PASS in 0.463 seconds. |
+| Native Windows MSYS2 UCRT64 | `8b10916b1a2dbd658252c9879b456f11106e42c2` | `1260713492e095657557f175af540a16be3b13fb` | **34/34 combined**. Original full run 26 PASS and 8 FAIL in 96.474 seconds per the runner. Targeted rerun 8/8 PASS in 1556.70 seconds CTest wall time. |
+
+The owner listed Windows Stage 31 as a full regression PASS. The sealed
+summary classifies it as **combined**, consistent with the console and
+rerun evidence. Both original full runs remain failed. The combined
+results cover every reviewed offline test. The Windows summary reports
+identical original and targeted inventory hashes. The interrupted
+targeted attempt contributes no results.
+
+| Manual checkpoint | Linux Stage 29 | Windows Stage 32 |
+| --- | --- | --- |
+| G-01 — Context, priority and ordering | PASS | PASS |
+| G-02 — Dates and daily actions | PASS | PASS |
+| G-03 — Work history and completion | PASS | PASS |
+| G-04 — Mixed undo/redo | PASS | PASS |
+
+The evidence roots are `build-phase13-stage-g-linux/evidence/` and
+`build-phase13-stage-g-windows/evidence/` on their respective hosts.
+Each includes the original build and regression evidence, the targeted
+transition, GUI exit record, and `summary/summary.json`. Retain the
+archived interrupted Windows attempt. Preserve all Stage F fixtures,
+backups and historical evidence.
+
+The application, compiled inputs, schema and migration SQL match the
+accepted Stage F baseline. The diff between the Linux and Windows
+summary pins contains only Stage G launcher changes, mock tests and this
+milestone. Stage F migration, native runtime, restart and restore
+evidence therefore remains applicable. The seven deferred scenarios
+and their residual risks remain explicit in the Stage G runbook.
+Complete the isolated interrupted migration 003 and schema-2 rollback
+restoration rehearsals before relying on those recovery procedures in
+a deployment.
+
+This reconciliation changed only this milestone. Git diff and saved
+evidence integrity checks were run. No builds, application tests,
+database operations or GUI sessions were rerun.
+
+**Approval Requested — formal Phase 1.3 acceptance.** Review the combined
+offline results, owner-confirmed GUI checkpoints, different
+validation-only revision pins and previously approved deferrals.
+Phase 1.4 remains outside this acceptance.
