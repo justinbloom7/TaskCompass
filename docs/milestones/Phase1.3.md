@@ -5314,3 +5314,24 @@ inherited conversion exclusions, exact rerun selection, preservation of
 the original XML and propagation through Stages 32–33. Native Windows
 confirmation remains pending. No application build, live database
 operation or full regression ran during this correction.
+
+#### Stage 31 resume — Windows build pin corrected
+
+The first resume attempt at `c2c0d65e5cc1f4765ef1c00fe6ffa0d147eef74e`
+stopped at the build guard before running tests. The owner supplied the
+Stage 30 completion stamp, Stage 31 selection header and all three
+binary SHA-256 values. Both records pin
+`8b10916b1a2dbd658252c9879b456f11106e42c2` and all three binary hashes
+match the stamp. This supersedes the earlier assumption that Windows
+used the Linux summary revision. The Git diff from the observed Windows
+pin to the attempted resume contains only the milestone, Stage G
+driver and shell dispatcher, and Stage G mock tests. The guard now
+expects the observed Windows pin and retains the executable hash,
+source-diff, inventory and original result checks.
+
+Reuse the existing Stage 30 build. After committing and transferring
+this pin correction, resume from the clean Windows checkout using the
+same Stage 31 command above. If it passes, proceed with Stages 32 and
+33. The earlier failed regression remains intact. Preparation checks
+were the two Stage G mocks and `git diff --check`. Native Windows
+resume remains pending.

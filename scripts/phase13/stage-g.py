@@ -17,7 +17,7 @@ STAGES = {"linux": (27, 28, 29, 33), "windows": (30, 31, 32, 33)}
 OPERATIONS = ("build", "regression", "gui", "summary")
 LINUX_BUILD_REVISION = "e9937049cfbbb1795aca1db2c14ebca1eddee574"
 PASSWORD_TEST_REVISION = "8b10916b1a2dbd658252c9879b456f11106e42c2"
-WINDOWS_BUILD_REVISION = "98b3692fc5f17311f23b51a2f988451b3bde4c67"
+WINDOWS_BUILD_REVISION = "8b10916b1a2dbd658252c9879b456f11106e42c2"
 WINDOWS_PATH_TESTS = {
    "Phase12RestoreScripts", "Phase12Schema2BackupScripts", "Phase12GuiAcceptanceScripts",
    "Phase12ReviewedCompletionScripts", "Phase12UpgradeInspectionScripts",
