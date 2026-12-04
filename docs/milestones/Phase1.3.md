@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03, F-DB-04 and F-DB-05a are accepted. All seven primary Linux Stage F database checkpoints are accepted. The complete native Windows validation package awaits review and execution approval. Stage G remains on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03, F-DB-04 and F-DB-05a are accepted. All seven primary Linux Stage F database checkpoints are accepted. Native Windows Stage F stages 18–26 are approved as one ordered operator run. Results are pending. Stage G remains on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -4661,3 +4661,21 @@ checks, backup and restore, and offline evidence summary. A failed
 stage requires inspection of retained logs and state before any recovery.
 Existing development databases and services are outside the execution
 scope. Stage G remains separate.
+
+### Native Windows Stage F package execution approved
+
+The owner approved stages 18–26 as one ordered sequence on the new
+isolated Windows fixtures on ports 3313 and 3314. The approval includes
+provisioning, migrations, runtime probes, restart, backup, restore and
+the evidence summary. It requires no additional approvals between
+successful stages. The owner will run each script in native MSYS2 UCRT64,
+stop and report any failure, or submit the combined evidence after
+Stage 26. Keep the guards, development credential policy and failure
+preservation rules above.
+
+The verified committed package revision on `jb_20261122_ms1p3` is
+`2e732ec905249e32c73bf5583e70276516cc4309`. All nine numbered launchers
+and their supporting Windows scripts are present at that revision.
+Use that clean revision for the entire Windows run. This approval
+entry is a local Markdown update. No tests or live database operations
+were run for this handoff. Stage G remains pending.
