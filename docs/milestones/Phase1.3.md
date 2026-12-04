@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A–E, including corrective Stage E, are accepted. Stage F offline and primary database validation are formally accepted on Linux and native Windows. Extended database scenarios are deferred with documented limitations. Stage G evidence is reconciled on both platforms and formal Phase 1.3 acceptance is pending.** See the [Stage G runbook](#stage-g-final-execution-runbook).
+**Current status — Phase 1.3, Stages A–G, was formally accepted by the owner on 2026-12-04 on Linux and native Windows MSYS2 UCRT64.** See the [formal acceptance record](#2026-12-04--formal-phase-13-acceptance).
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -5448,3 +5448,26 @@ database operations or GUI sessions were rerun.
 offline results, owner-confirmed GUI checkpoints, different
 validation-only revision pins and previously approved deferrals.
 Phase 1.4 remains outside this acceptance.
+
+### 2026-12-04 — Formal Phase 1.3 acceptance
+
+The owner formally accepted Milestone 1.3 in its entirety, including
+Stages A through G on Linux and native Windows MSYS2 UCRT64. Acceptance
+covers the reconciled combined offline results of 32/32 on Linux and
+34/34 on Windows, all eight manual GUI checkpoint passes, the
+validation-only revision differences and the seven previously approved
+database deferrals. This closes the formal acceptance request above.
+The original failed runs, interrupted attempt and recovery evidence
+retain their recorded outcomes.
+
+The [deferred scenarios and residual risks](#remaining-database-scenarios-and-proposed-disposition)
+remain part of the acceptance boundary. Complete the applicable isolated
+interrupted migration 003 and schema-2 rollback restoration rehearsals
+before relying on those recovery procedures in a deployment. Preserve
+all fixtures, databases, backups and historical evidence.
+
+The final documentation update records acceptance and reconciles current
+status in the roadmap, README, requirements, architecture, data model,
+schema reference and development guide. No additional builds, regression
+tests, database operations or Phase 1.4 work were performed. The owner
+retains the final commit, merge and milestone tag.

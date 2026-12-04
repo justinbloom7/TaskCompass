@@ -5,8 +5,9 @@
 Authority: [001_PersistentTaskFoundation.sql](../../migrations/mariadb/001_PersistentTaskFoundation.sql)
 [002_OrganizationalManagement.sql](../../migrations/mariadb/002_OrganizationalManagement.sql)
 and [003_ContextsAndDailyWork.sql](../../migrations/mariadb/003_ContextsAndDailyWork.sql).
-This is the cumulative source schema. Migration 003 awaits separate MariaDB
-compatibility and execution approval. Earlier live evidence remains in its milestones.
+This is the cumulative source schema. The corrected migration 003 passed primary
+isolated MariaDB validation on Linux and native Windows. See the
+[Phase 1.3 milestone](../milestones/Phase1.3.md) for acceptance and deferred cases.
 
 [Open the standalone SVG](DatabaseSchema.svg) in Firefox; zoom for individual fields.
 Solid lines labeled FK represent actual SQL constraints; dashed LOGICAL links are

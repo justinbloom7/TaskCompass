@@ -270,14 +270,13 @@ sets/removes its context assignment. All touched values commit as one undoable
 command; unrelated priorities and relative order are preserved, including during
 any necessary local rank normalization. Cancellation writes nothing.
 
-Variable-length fractional token representation remains recommended; comparison
-is canonical case-sensitive unsigned-byte lexicographic across C++ and databases.
-The exact encoding/generator, length threshold, normalization window and indexes
-are implementation gates before Phase 1.3, not new user-interaction decisions.
-Receipts include prior tuples and affected normalization keys for safe inverse/redo;
-sync uses stable IDs/revisions/anchor checks rather than client clocks. Details:
-[Interactions.md](Interactions.md) and [DataModel.md](DataModel.md). No production
-ordering code is authorized by this validation task.
+Phase 1.3 implements variable-length fractional tokens with canonical
+case-sensitive unsigned-byte lexicographic comparison across C++ and the
+database. Its [accepted milestone](milestones/Phase1.3.md) records encoding,
+length bounds, local normalization and indexes. Command receipts include prior
+tuples and affected normalization keys for safe undo/redo. Future sync design
+uses stable IDs, revisions and anchor checks rather than client clocks.
+See [Interactions.md](Interactions.md) and [DataModel.md](DataModel.md).
 
 ## Platform build and compatibility gates
 

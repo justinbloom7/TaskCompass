@@ -3,10 +3,9 @@
 For the cumulative migration 001–003 source schema, see the
 [database ER diagram and constraint reference](diagrams/DatabaseSchema.md) or
 [open its standalone SVG](diagrams/DatabaseSchema.svg). Those artifacts derive
-from migration SQL. Migration 003 is available in source for Stage B review.
-Its native MariaDB compatibility and execution await separate approval.
-[Phase 1.3](milestones/Phase1.3.md) records the implemented context/assignment
-scope, the historical Stage E behavior and the pending daily-task correction.
+from migration SQL. The corrected migration 003 passed primary isolated
+validation on Linux and native Windows. See the accepted
+[Phase 1.3 milestone](milestones/Phase1.3.md) for evidence and deferred cases.
 
 **The broad model below includes future features.** Phase 1.1 migration 001 was
 accepted with Linux/Windows validation; see [its historical report](milestones/Phase1.1.md).
@@ -15,7 +14,7 @@ upgrades (owner-reported), including original legacy preservation, final runtime
 privileges and independent health verification. Phase 1.2 was formally
 accepted on both platforms. See the milestone for its evidence boundaries.
 See [002](../migrations/mariadb/002_OrganizationalManagement.sql) and the
-[Phase 1.2 record](milestones/Phase1.2.md) for current approval/validation status.
+[Phase 1.2 record](milestones/Phase1.2.md) for historical approval and validation details.
 Table names use PascalCase and columns camelCase.
 
 ## Phase 1.3 daily-task correction

@@ -14,7 +14,7 @@ influence the design; they need not ship in the first usable release.
 | Platforms | Offline desktop first on CentOS Stream 9; Windows executable builds on Windows/VM are acceptable; native iPhone app later, possible Android. |
 | Storage/deployment | MariaDB on Linux, like eEnvelopes; local database operation with a path to self-hosted or managed online storage. Mobile must still work offline. |
 | Internet service and sync | Native phone connects over the internet to a TaskCompass service hosted on Linux or Windows. Phone-local and service-side databases synchronize changes in both directions, including offline edits after reconnection. |
-| Pillars | Editable/reorganizable, relatively permanent responsibilities; arbitrarily nested subpillars; directly contain projects and objectives. Task context is derived through its objective or direct project, not a task-to-pillar ownership link. |
+| Pillars | Editable/reorganizable, relatively permanent responsibilities; arbitrarily nested subpillars; directly contain projects and objectives. A task's organizational placement follows its objective or direct project. Its optional primary context is independent. |
 | Objectives | Flat outcomes/milestones, lasting weeks to years; exactly one pillar/subpillar or project parent; may contain tasks and span multiple sprints. Lifecycle and parent are independent of sprint selection. |
 | Projects | Bodies of related work, possibly long-running; exactly one pillar/subpillar or parent-project owner; may contain subprojects, objectives and direct tasks without objectives. |
 | Tasks | Phase 1.3 supports Consumable and daily Repeatable tasks. A task has zero or one objective, otherwise zero or one direct project, or is independent. Keep organizational ownership separate from primary task context. No parent is required for capture. Advanced recurrence and instance planning remain future work. |
@@ -41,7 +41,7 @@ influence the design; they need not ship in the first usable release.
 | Separation | Lifecycle, allocation, horizon, period priority, actual work, and completion are distinct. Unallocated is not inherently a lifecycle state. |
 | Capture | Fast inbox entry; future mobile voice capture independent of speech provider. |
 | Long term | Someday/long-term work stays available without cluttering daily planning. |
-| Current iteration | Phase 1.1 accepted 2026-11-14. Phase 1.2 source-only organizational management authorized; current implementation/validation status is in milestones/Phase1.2.md. No live provisioning, migrations or test resets authorized. Preserve accepted evidence, databases and prototype; no later features or Git commit. |
+| Current iteration | Phase 1.3 formally accepted on Linux and native Windows on 2026-12-04. See the [milestone](milestones/Phase1.3.md) for evidence and deferred cases. Phase 1.4 has not begun. |
 
 ## Proposed behavior needing review
 
@@ -75,9 +75,9 @@ influence the design; they need not ship in the first usable release.
    Flat objectives and single-parent membership are settled, not open alternatives.
 3. Approve the proposed CommandService/desktop history failure policy before
    Phase 1.1; introduce it with the first persistent edits, not retroactively.
-4. Context/priority/hidden-order behavior is approved. Specify/test the canonical
-   fractional-token format and bounded normalization before Phase 1.3. Calendar-zone
-   behavior and remaining interaction recommendations still need review.
+4. Phase 1.3 accepted context, priority, hidden order, fractional-token normalization
+   and the configured calendar zone for Done for Today. Calendar and interaction
+   decisions for future planning remain in their respective milestones.
 5. Resolve MariaDB physical naming/collation and migration portability before
    persistence implementation. Desktop/service MariaDB, mobile SQLite, and Windows
    builds on Windows remain the storage/platform direction. Mobile UI scope, toolkit
