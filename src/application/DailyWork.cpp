@@ -2,7 +2,6 @@
 #include "CommandService.h"
 
 #include <algorithm>
-#include <charconv>
 #include <chrono>
 #include <limits>
 #include <set>
@@ -13,12 +12,6 @@ namespace {
 
 void require(bool valid, const char *message) {
    if (!valid) { throw std::runtime_error(message); }
-}
-
-int digits(std::string_view part) {
-   int number = 0;
-   const auto parsed = std::from_chars(part.data(), part.data() + part.size(), number);
-   return parsed.ec == std::errc{} && parsed.ptr == part.data() + part.size() ? number : -1;
 }
 
 void validateDay(const WorkDay &day) {
@@ -61,16 +54,6 @@ void changeVoid(WorkspaceReceipt &receipt, const WorkEntry &entry, bool makeVoid
 
 }
 
-bool validWorkDate(std::string_view date) {
-   using namespace std::chrono;
-   if (date.size() != 10 || date[4] != '-' || date[7] != '-') { return false; }
-   for (std::size_t i = 0; i < date.size(); ++i) {
-      if (i != 4 && i != 7 && (date[i] < '0' || date[i] > '9')) { return false; }
-   }
-   const auto yyyy = digits(date.substr(0, 4));
-   return yyyy >= 1000 && year_month_day(year(yyyy), month(digits(date.substr(5, 2))), day(digits(date.substr(8, 2)))).ok();
-}
-
 bool validWorkZone(std::string_view zone) {
    return !zone.empty() && zone.size() <= 255 && std::ranges::all_of(zone, [](char c) {
       return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
@@ -92,13 +75,6 @@ WorkDay utcWorkDay(Timestamp timestamp) {
 const WorkEntry *findWorkEntry(const WorkspaceSnapshot &snapshot, const std::string &id) {
    const auto found = std::ranges::find(snapshot.workEntries, id, &WorkEntry::id);
    return found == snapshot.workEntries.end() ? nullptr : &*found;
-}
-
-const DayDisposition *findDayDisposition(const WorkspaceSnapshot &snapshot, const std::string &task, const std::string &date) {
-   const auto found = std::ranges::find_if(snapshot.dispositions, [&](const auto &item) {
-      return item.taskId == task && item.date == date;
-   });
-   return found == snapshot.dispositions.end() ? nullptr : &*found;
 }
 
 bool workedOn(const WorkspaceSnapshot &snapshot, const std::string &task, const std::string &date) {
@@ -147,19 +123,7 @@ void applyDailyChanges(WorkspaceSnapshot &snapshot, const DailyChanges &changes,
          require(quickDays.insert(entry.date).second, "A live quick marker already exists for the work date.");
       }
    }
-   if (changes.afterDay) {
-      const auto &day = *changes.afterDay;
-      const auto found = std::ranges::find_if(snapshot.dispositions, [&](const auto &item) {
-         return item.taskId == task.id && item.date == day.date;
-      });
-      const auto prior = found == snapshot.dispositions.end() ? std::nullopt : std::optional(*found);
-      require(day.taskId == task.id && day.datasetId == task.datasetId && prior == changes.beforeDay
-              && day.date == changes.day.date && validWorkZone(day.zone) && day.lastCommandId == commandId
-              && day.updatedAt > 0 && day.localRevision == (prior ? nextRevision(prior->localRevision) : 1)
-              && (!day.closureCommandId || isUuid(*day.closureCommandId)), "Invalid or stale day disposition.");
-      if (prior) { *found = day; }
-      else { snapshot.dispositions.push_back(day); }
-   }
+
 }
 
 WorkspaceReceipt CommandService::execute(const DailyCommand &command) {
@@ -170,26 +134,9 @@ WorkspaceReceipt CommandService::execute(const DailyCommand &command) {
       const auto &task = std::get<Task>(before);
       require(!task.deletedAt, "Task is removed.");
       validateChange(snapshot, before, false);
-      const auto *prior = findDayDisposition(snapshot, task.id, command.day.date);
-      const bool closed = prior && prior->closureCommandId;
-      const auto quick = std::ranges::find_if(snapshot.workEntries, [&](const auto &entry) {
-         return entry.taskId == task.id && entry.date == command.day.date
-             && entry.kind == WorkKind::QUICK && !entry.voidedAt;
-      });
-      const bool editHistory = command.operation == DailyOperation::CORRECT || command.operation == DailyOperation::UNMARK;
-      require(editHistory || task.status == TaskStatus::ACTIVE, "Reopen the task before recording new work.");
-      const auto empty = [&]() { WorkspaceReceipt result; result.noChange = true; return result; };
-      if (command.operation == DailyOperation::MARK && quick != snapshot.workEntries.end()) { return empty(); }
-      if (command.operation == DailyOperation::DONE_TODAY && closed) { return empty(); }
-      if (command.operation == DailyOperation::RESUME_TODAY && !closed) { return empty(); }
-      if (command.operation == DailyOperation::UNMARK && quick == snapshot.workEntries.end()) { return empty(); }
-      if (command.operation == DailyOperation::MARK || command.operation == DailyOperation::ADD_SESSION) {
-         require(!closed, "Resume Today before recording new work.");
-      }
-      const auto operation = editHistory ? CommandOperation::CORRECT_WORK
-         : command.operation == DailyOperation::DONE_TODAY ? CommandOperation::DAY_CLOSE
-         : command.operation == DailyOperation::RESUME_TODAY ? CommandOperation::DAY_RESUME : CommandOperation::WORK;
-      auto result = receipt(operation, before, task, 0, snapshot);
+      const bool correction = command.operation == DailyOperation::CORRECT;
+      require(correction || task.status == TaskStatus::ACTIVE, "Reopen the task before recording new work.");
+      auto result = receipt(correction ? CommandOperation::CORRECT_WORK : CommandOperation::WORK, before, task, 0, snapshot);
       result.issuedAt = command.day.issuedAt;
       auto &updatedTask = std::get<Task>(result.after);
       updatedTask.updatedAt = std::max(updatedTask.updatedAt, result.issuedAt);
@@ -199,9 +146,7 @@ WorkspaceReceipt CommandService::execute(const DailyCommand &command) {
          result.daily->work.push_back({{}, newEntry(result, day, generateId(), kind, std::move(note))});
       };
       switch (command.operation) {
-         case DailyOperation::MARK: add(WorkKind::QUICK, command.day); break;
          case DailyOperation::ADD_SESSION: add(WorkKind::SESSION, command.day, command.note); break;
-         case DailyOperation::UNMARK: changeVoid(result, *quick, true, generateId()); break;
          case DailyOperation::CORRECT: {
             const auto *target = command.entryId ? findWorkEntry(snapshot, *command.entryId) : nullptr;
             require(target && target->taskId == task.id && progress(target->kind) && !target->voidedAt,
@@ -210,16 +155,6 @@ WorkspaceReceipt CommandService::execute(const DailyCommand &command) {
             result.daily->day = original;
             changeVoid(result, *target, true, generateId());
             if (command.replace) { add(WorkKind::SESSION, original, command.note); }
-            break;
-         }
-         case DailyOperation::DONE_TODAY:
-         case DailyOperation::RESUME_TODAY: {
-            const bool close = command.operation == DailyOperation::DONE_TODAY;
-            if (close && !workedOn(snapshot, task.id, command.day.date)) { add(WorkKind::CLOSURE, command.day); }
-            if (prior) { result.daily->beforeDay = *prior; }
-            result.daily->afterDay = DayDisposition{task.datasetId, task.id, command.day.date, command.day.zone,
-               close ? std::optional(result.id) : std::nullopt, result.id, std::get<Task>(result.after).updatedAt,
-               prior ? nextRevision(prior->localRevision) : 1};
             break;
          }
          default: throw std::invalid_argument("Unknown daily work command.");
@@ -277,17 +212,6 @@ WorkspaceReceipt CommandService::compensateDaily(const WorkspaceReceipt &origina
       require(entry && entry->taskId == task.id && entry->voidedAt.has_value() == (forward ? initiallyVoided : finallyVoided),
               "Work history changed. Reload before retrying compensation.");
       changeVoid(result, *entry, forward ? finallyVoided : initiallyVoided, generateId());
-   }
-   if (original.daily->afterDay) {
-      const auto *day = findDayDisposition(snapshot, task.id, result.daily->day.date);
-      const auto &expected = forward ? original.daily->beforeDay : original.daily->afterDay;
-      const auto &target = forward ? original.daily->afterDay : original.daily->beforeDay;
-      require(day && day->closureCommandId == (expected ? expected->closureCommandId : std::nullopt),
-              "Day disposition changed. Reload before retrying compensation.");
-      result.daily->beforeDay = *day;
-      result.daily->afterDay = DayDisposition{task.datasetId, task.id, day->date,
-         target ? target->zone : result.daily->day.zone, target ? target->closureCommandId : std::nullopt,
-         result.id, std::get<Task>(result.after).updatedAt, nextRevision(day->localRevision)};
    }
    auto checked = snapshot;
    applyDailyChanges(checked, *result.daily, std::get<Task>(result.after), result.id);

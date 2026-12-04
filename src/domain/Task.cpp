@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <stdexcept>
 
 namespace taskcompass {
@@ -90,7 +91,41 @@ void validateTaskNote(const std::optional<std::string> &note) {
    }
 }
 
+static int digits(std::string_view part) {
+   int number = 0;
+   const auto parsed = std::from_chars(part.data(), part.data() + part.size(), number);
+   return parsed.ec == std::errc{} && parsed.ptr == part.data() + part.size() ? number : -1;
+}
+
+bool validWorkDate(std::string_view date) {
+   using namespace std::chrono;
+   if (date.size() != 10 || date[4] != '-' || date[7] != '-') { return false; }
+   for (std::size_t i = 0; i < date.size(); ++i) {
+      if (i != 4 && i != 7 && (date[i] < '0' || date[i] > '9')) { return false; }
+   }
+   const auto yyyy = digits(date.substr(0, 4));
+   return yyyy >= 1000 && year_month_day(year(yyyy), month(digits(date.substr(5, 2))), day(digits(date.substr(8, 2)))).ok();
+}
+
+std::string nextDailyDate(std::string_view date) {
+   using namespace std::chrono;
+   if (!validWorkDate(date) || date == "9999-12-31") {
+      throw std::invalid_argument("No supported next calendar date.");
+   }
+   const auto current = year(digits(date.substr(0, 4))) / digits(date.substr(5, 2)) / digits(date.substr(8, 2));
+   const year_month_day next{sys_days(current) + days(1)};
+   const auto two = [](unsigned n) { return (n < 10 ? "0" : "") + std::to_string(n); };
+   return std::to_string(int(next.year())) + "-" + two(unsigned(next.month())) + "-" + two(unsigned(next.day()));
+}
+
 void validateTask(const Task &task) {
+   if ((task.type != TaskType::CONSUMABLE && task.type != TaskType::REPEATABLE)
+       || (task.type == TaskType::REPEATABLE && task.status != TaskStatus::ACTIVE)) {
+      throw std::invalid_argument("Repeatable tasks must remain active.");
+   }
+   if (task.dueDate && !validWorkDate(*task.dueDate)) {
+      throw std::invalid_argument("Invalid task due date.");
+   }
    validateTaskOwner(task.owner);
    if (task.priority <= 0 || !validRank(task.manualOrderKey)) { throw std::invalid_argument("Invalid task priority or rank."); }
    if (!isUuid(task.id) || !isUuid(task.datasetId)) {

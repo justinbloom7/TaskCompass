@@ -16,7 +16,7 @@
             ],
             [
                "commandKindV3",
-               " commandType IN ('create','edit','move','archive','restore','complete','reopen','undo','redo') OR (payloadVersion = 3 AND ( (commandType = 'delete' AND contextId IS NOT NULL) OR (commandType = 'reorder' AND (taskId IS NOT NULL OR contextId IS NOT NULL)) OR (taskId IS NOT NULL AND commandType IN ('assign','work','correct','day-close','day-resume'))))"
+               " commandType IN ('create','edit','move','archive','restore','complete','reopen','undo','redo') OR (payloadVersion = 3 AND ( (commandType = 'delete' AND contextId IS NOT NULL) OR (commandType = 'reorder' AND (taskId IS NOT NULL OR contextId IS NOT NULL)) OR (taskId IS NOT NULL AND commandType IN ('assign','work','correct','done-today'))))"
             ]
          ],
          "columns": [
@@ -1357,6 +1357,14 @@
             [
                "taskManualRank",
                "HEX(manualOrderKey) REGEXP '^(30|31)*31$'"
+            ],
+            [
+               "taskTypeState",
+               "taskType = 'consumable' OR (taskType = 'repeatable' AND lifecycleStatus = 'active' AND completedAt IS NULL)"
+            ],
+            [
+               "taskDueDate",
+               "dueDate IS NULL OR (YEAR(dueDate) BETWEEN 1000 AND 9999 AND MONTH(dueDate) BETWEEN 1 AND 12 AND DAYOFMONTH(dueDate) BETWEEN 1 AND 31)"
             ]
          ],
          "columns": [
@@ -1467,6 +1475,20 @@
                "name": "manualOrderKey",
                "nullable": false,
                "type": "VARBINARY(128)"
+            },
+            {
+               "keys": [],
+               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'consumable'",
+               "name": "taskType",
+               "nullable": false,
+               "type": "VARCHAR(16)"
+            },
+            {
+               "keys": [],
+               "modifiers": "NULL DEFAULT NULL",
+               "name": "dueDate",
+               "nullable": true,
+               "type": "DATE"
             }
          ],
          "foreignKeys": [
@@ -1698,169 +1720,6 @@
                ]
             ]
          ]
-      },
-      "TaskDayDisposition": {
-         "checks": [
-            [
-               "dayDateZone",
-               "YEAR(workDate) BETWEEN 1000 AND 9999 AND MONTH(workDate) BETWEEN 1 AND 12 AND DAYOFMONTH(workDate) BETWEEN 1 AND 31 AND OCTET_LENGTH(timeZone) > 0"
-            ],
-            [
-               "dayState",
-               " (dayStatus = 'open' AND closureCommandId IS NULL) OR (dayStatus = 'closed' AND closureCommandId IS NOT NULL)"
-            ],
-            [
-               "dayRevision",
-               "updatedAt > 0 AND localRevision > 0"
-            ]
-         ],
-         "columns": [
-            {
-               "keys": [
-                  "PK",
-                  "FK"
-               ],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
-               "name": "datasetId",
-               "nullable": false,
-               "type": "CHAR(36)"
-            },
-            {
-               "keys": [
-                  "PK",
-                  "FK"
-               ],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
-               "name": "taskId",
-               "nullable": false,
-               "type": "CHAR(36)"
-            },
-            {
-               "keys": [
-                  "PK"
-               ],
-               "modifiers": "NOT NULL",
-               "name": "workDate",
-               "nullable": false,
-               "type": "DATE"
-            },
-            {
-               "keys": [],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
-               "name": "timeZone",
-               "nullable": false,
-               "type": "VARCHAR(255)"
-            },
-            {
-               "keys": [],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
-               "name": "dayStatus",
-               "nullable": false,
-               "type": "VARCHAR(8)"
-            },
-            {
-               "keys": [
-                  "FK"
-               ],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NULL",
-               "name": "closureCommandId",
-               "nullable": true,
-               "type": "CHAR(36)"
-            },
-            {
-               "keys": [
-                  "FK"
-               ],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
-               "name": "lastCommandId",
-               "nullable": false,
-               "type": "CHAR(36)"
-            },
-            {
-               "keys": [],
-               "modifiers": "NOT NULL",
-               "name": "updatedAt",
-               "nullable": false,
-               "type": "BIGINT"
-            },
-            {
-               "keys": [],
-               "modifiers": "NOT NULL",
-               "name": "localRevision",
-               "nullable": false,
-               "type": "BIGINT"
-            }
-         ],
-         "foreignKeys": [
-            [
-               "dayTask",
-               [
-                  "datasetId",
-                  "taskId"
-               ],
-               "Task",
-               [
-                  "datasetId",
-                  "id"
-               ]
-            ],
-            [
-               "dayClosure",
-               [
-                  "datasetId",
-                  "closureCommandId"
-               ],
-               "CommandRecord",
-               [
-                  "datasetId",
-                  "id"
-               ]
-            ],
-            [
-               "dayCommand",
-               [
-                  "datasetId",
-                  "lastCommandId"
-               ],
-               "CommandRecord",
-               [
-                  "datasetId",
-                  "id"
-               ]
-            ]
-         ],
-         "indexes": [
-            [
-               "dayByStatus",
-               [
-                  "datasetId",
-                  "workDate",
-                  "dayStatus",
-                  "taskId"
-               ]
-            ],
-            [
-               "dayByClosure",
-               [
-                  "datasetId",
-                  "closureCommandId"
-               ]
-            ],
-            [
-               "dayByCommand",
-               [
-                  "datasetId",
-                  "lastCommandId"
-               ]
-            ]
-         ],
-         "options": "InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
-         "primaryKey": [
-            "datasetId",
-            "taskId",
-            "workDate"
-         ],
-         "uniqueKeys": []
       },
       "WorkEntry": {
          "checks": [

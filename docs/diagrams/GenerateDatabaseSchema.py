@@ -21,7 +21,7 @@ MIGRATIONS = [REPOSITORY / 'migrations/mariadb/001_PersistentTaskFoundation.sql'
               REPOSITORY / 'migrations/mariadb/002_OrganizationalManagement.sql',
               REPOSITORY / 'migrations/mariadb/003_ContextsAndDailyWork.sql']
 CONFIG = DIRECTORY / 'MermaidConfig.json'
-TABLE_ORDER = ['Dataset', 'Pillar', 'Project', 'Objective', 'Task', 'Context', 'TaskContext', 'WorkEntry', 'TaskDayDisposition', 'CommandRecord', 'LocalChange', 'SchemaMigration', 'MigrationAttempt']
+TABLE_ORDER = ['Dataset', 'Pillar', 'Project', 'Objective', 'Task', 'Context', 'TaskContext', 'WorkEntry', 'CommandRecord', 'LocalChange', 'SchemaMigration', 'MigrationAttempt']
 LOGICAL_LINKS = ['compensatesCommandId', 'reappliesCommandId']
 
 

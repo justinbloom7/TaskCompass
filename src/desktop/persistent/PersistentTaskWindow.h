@@ -50,11 +50,9 @@ private:
    QString navigationSelection() const;
    std::optional<taskcompass::OrganizationEntity> selectedOrganization() const;
    std::optional<taskcompass::WorkDay> currentWorkDay() const;
-   void refreshWorkDate();
    void chooseCalendarZone();
    bool confirmCapturedDay(const taskcompass::WorkDay &day);
-   void setWorked(const QString &id, bool worked);
-   void setTodayDisposition();
+   void setDoneToday(const QString &id);
    void addWorkSession();
    void showWorkHistory(const taskcompass::Task &task);
    void setCompleted(const QString &id, bool completed);
@@ -62,10 +60,7 @@ private:
    QSettings settings;
    taskcompass::CommandService::Clock workClock;
    QByteArray calendarZone;
-   std::string displayedWorkDate;
-   QCheckBox *closedTodayOnly;
    QAction *dispositionAction;
-   QAction *workSessionAction;
    QAction *workHistoryAction;
    QAction *calendarZoneAction;
    PersistentTaskController *controller;

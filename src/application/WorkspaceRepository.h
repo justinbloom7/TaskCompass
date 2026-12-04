@@ -10,8 +10,8 @@
 namespace taskcompass {
 
 using EntitySnapshot = std::variant<Task, Pillar, Project, Objective, Context, TaskContext>;
-enum class CommandOperation { CREATE, EDIT, COMPLETE, REOPEN, MOVE, ARCHIVE, RESTORE, UNDO, REDO, DELETE_CONTEXT, ASSIGN, REORDER, WORK, CORRECT_WORK, DAY_CLOSE, DAY_RESUME };
-enum ChangedField : unsigned { TITLE = 1, NOTES = 2, OWNER = 4, ARCHIVE = 8, REMOVAL = 16, LIFECYCLE = 32, RANK = 64, PRIORITY = 128 };
+enum class CommandOperation { CREATE, EDIT, COMPLETE, REOPEN, MOVE, ARCHIVE, RESTORE, UNDO, REDO, DELETE_CONTEXT, ASSIGN, REORDER, WORK, CORRECT_WORK, DONE_TODAY };
+enum ChangedField : unsigned { TITLE = 1, NOTES = 2, OWNER = 4, ARCHIVE = 8, REMOVAL = 16, LIFECYCLE = 32, RANK = 64, PRIORITY = 128, TASK_TYPE = 256, DUE_DATE = 512 };
 struct WorkspacePatch {
    std::optional<EntitySnapshot> before;
    EntitySnapshot after;
@@ -54,6 +54,7 @@ struct WorkspaceReceipt {
    std::optional<AssignmentIntent> assignment = {};
    std::optional<TaskMovePreview> move = {};
    std::optional<DailyChanges> daily = {};
+   std::optional<WorkDay> scheduledOn = {};
    bool noChange = false;
 };
 struct WorkspaceSnapshot {
@@ -63,7 +64,6 @@ struct WorkspaceSnapshot {
    std::vector<TaskContext> taskContexts = {};
    int schemaVersion = 2;
    std::vector<WorkEntry> workEntries = {};
-   std::vector<DayDisposition> dispositions = {};
    std::vector<LegacyCompletion> legacyCompletions = {};
    bool operator==(const WorkspaceSnapshot &) const = default;
 };

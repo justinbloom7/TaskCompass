@@ -23,7 +23,6 @@ public:
                                                               bool after) const;
    std::optional<taskcompass::TaskMovePreview> previewGroupDrop(const QMimeData *data, const std::string &contextId) const;
    void commitTaskMove(const taskcompass::TaskMovePreview &preview);
-   void setClosedOnly(bool enabled);
    void setIncludeCompleted(bool enabled);
    void setOrganizationScope(const std::optional<taskcompass::OrganizationKey> &scope, bool independentOnly);
    void setIncludeArchived(bool enabled);
@@ -37,7 +36,6 @@ private:
    MovePreview movePreview;
    MoveCommit moveCommit;
    bool orderingEnabled = false;
-   bool closedOnly = false;
    bool includeCompleted = false;
    bool includeArchived = false;
    bool independentOnly = false;

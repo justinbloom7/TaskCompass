@@ -53,12 +53,12 @@ std::string operationDescription(CommandOperation operation) {
       case CommandOperation::REORDER: return "Reorder";
       case CommandOperation::WORK: return "Record work for";
       case CommandOperation::CORRECT_WORK: return "Correct work for";
-      case CommandOperation::DAY_CLOSE: return "Done for today:";
-      case CommandOperation::DAY_RESUME: return "Resume today:";
+      case CommandOperation::DONE_TODAY: return "Done for today:";
       default: return "";
    }
 }
 std::string label(const WorkspaceReceipt &receipt) {
+   if (receipt.scheduledOn) { return "Done for Today"; }
    if (receipt.move) { return "Move task"; }
    if (receipt.changedFields & PRIORITY) { return "Set task priority"; }
    static constexpr const char *NAMES[] = {"task", "pillar", "project", "objective", "context", "assignment"};
@@ -184,6 +184,10 @@ WorkspaceReceipt CommandService::execute(const TaskCommand &command) {
       if (command.ownerChange && command.allowArchivedDestination && !command.expectedWorkspace) {
          throw std::invalid_argument("Archived destination confirmation requires a current preview.");
       }
+      if ((command.typeChange || command.dueDateChange || command.operation == TaskOperation::DONE_TODAY)
+          && snapshot.schemaVersion != 3) {
+         throw std::invalid_argument("Task type and due dates require schema 3.");
+      }
       std::optional<EntitySnapshot> before;
       Task after;
       unsigned fields = 0;
@@ -202,7 +206,21 @@ WorkspaceReceipt CommandService::execute(const TaskCommand &command) {
                fields = TITLE | NOTES;
                if (command.ownerChange) { after.owner = *command.ownerChange; fields |= OWNER; }
                break;
+            case TaskOperation::DONE_TODAY: {
+               if (after.status != TaskStatus::ACTIVE || !command.workDay
+                   || !validWorkDate(command.workDay->date) || !validWorkZone(command.workDay->zone)
+                   || command.workDay->issuedAt <= 0) {
+                  throw std::invalid_argument("Done for Today requires an active task and a captured calendar date.");
+               }
+               const auto next = after.type == TaskType::REPEATABLE
+                  ? std::optional(nextDailyDate(command.workDay->date)) : std::nullopt;
+               if (after.dueDate == next) { WorkspaceReceipt result; result.noChange = true; return result; }
+               after.dueDate = next;
+               fields = DUE_DATE;
+               break;
+            }
             case TaskOperation::COMPLETE:
+               if (after.type == TaskType::REPEATABLE) { throw std::invalid_argument("Repeatable tasks cannot be completed."); }
                if (after.status != TaskStatus::ACTIVE) { throw std::invalid_argument("Only active tasks can be completed."); }
                if (after.updatedAt == std::numeric_limits<Timestamp>::max()) { throw std::runtime_error("Timestamp exhausted."); }
                after.status = TaskStatus::COMPLETED; after.completedAt = std::max(clock(), after.updatedAt + 1); fields = LIFECYCLE;
@@ -214,7 +232,14 @@ WorkspaceReceipt CommandService::execute(const TaskCommand &command) {
             default: throw std::invalid_argument("Use session history for undo/redo.");
          }
       }
-      auto result = receipt(static_cast<CommandOperation>(command.operation), before, after, fields, snapshot);
+      if (command.operation == TaskOperation::CREATE || command.operation == TaskOperation::EDIT) {
+         if (command.typeChange) { after.type = *command.typeChange; fields |= TASK_TYPE; }
+         if (command.dueDateChange) { after.dueDate = *command.dueDateChange; fields |= DUE_DATE; }
+      }
+      const bool doneToday = command.operation == TaskOperation::DONE_TODAY;
+      auto result = receipt(doneToday ? CommandOperation::DONE_TODAY : static_cast<CommandOperation>(command.operation),
+                            before, after, fields, snapshot);
+      if (doneToday) { result.scheduledOn = command.workDay; }
       if (command.operation == TaskOperation::CREATE && snapshot.schemaVersion == 3) {
          prepareTaskCaptureRank(result, snapshot);
       }
@@ -306,6 +331,8 @@ WorkspaceReceipt CommandService::compensate(bool forward) {
                if (original.changedFields & TITLE) { value.title = desired.title; }
                if (original.changedFields & NOTES) { value.notes = desired.notes; }
                if (original.changedFields & OWNER) { value.owner = desired.owner; }
+               if (original.changedFields & TASK_TYPE) { value.type = desired.type; }
+               if (original.changedFields & DUE_DATE) { value.dueDate = desired.dueDate; }
                if (original.changedFields & LIFECYCLE) { value.status = desired.status; value.completedAt = desired.completedAt; }
             } else if constexpr (std::is_constructible_v<OrganizationEntity, Value>) {
                if (original.changedFields & TITLE) {
@@ -322,6 +349,7 @@ WorkspaceReceipt CommandService::compensate(bool forward) {
             }
          }, after);
          auto inverse = receipt(forward ? CommandOperation::REDO : CommandOperation::UNDO, current, after, original.changedFields, snapshot);
+         inverse.scheduledOn = original.scheduledOn;
          validateChange(snapshot, inverse.after, true);
          if (forward) { inverse.reappliesCommandId = original.id; }
          else { inverse.compensatesCommandId = entry.lastCommandId; }

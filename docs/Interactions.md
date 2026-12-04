@@ -51,8 +51,10 @@ until explicit reassignment. Archive/restore/move are undoable atomic commands.
 
 The Phase 1.3 correction specifies two primary task-row checkboxes. Types are
 **Consumable** (default for new and legacy tasks) and **Repeatable** (daily only).
-The proposed editor uses a type selector. Direct date editing and the daily
-planning flow are outside the proposed correction.
+New Task and Edit Task include a type selector and an optional calendar date
+field. Clear Set due date to return an active task to Unallocated. The editor
+commits type and date together as an undoable task edit. The daily planning
+wizard remains deferred.
 
 | Control | Expected behavior |
 | --- | --- |

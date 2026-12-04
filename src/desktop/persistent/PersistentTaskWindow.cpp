@@ -32,6 +32,7 @@
 #include <QTableView>
 #include <QTextEdit>
 #include <QTimer>
+#include <QDateEdit>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
@@ -103,10 +104,6 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    layout->addWidget(search);
    layout->addWidget(showCompleted);
    layout->addWidget(showArchived);
-   closedTodayOnly = new QCheckBox("Only tasks done for today", panel);
-   closedTodayOnly->setObjectName("closedTodayOnly");
-   closedTodayOnly->hide();
-   layout->addWidget(closedTodayOnly);
    auto *orderTable = new PersistentTaskOrderTable(panel);
    table = orderTable;
    table->setObjectName("persistentTaskTable");
@@ -130,11 +127,18 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    table->sortByColumn(0, Qt::AscendingOrder);
    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
    table->horizontalHeader()->setStretchLastSection(true);
+   auto *header = table->horizontalHeader();
+   header->moveSection(header->visualIndex(PersistentTaskModel::DONE_TODAY_COLUMN), 1);
+   header->moveSection(header->visualIndex(PersistentTaskModel::DUE_DATE_COLUMN), 3);
+   header->moveSection(header->visualIndex(PersistentTaskModel::ALLOCATION_COLUMN), 4);
+   header->moveSection(header->visualIndex(PersistentTaskModel::TYPE_COLUMN), 5);
    table->setColumnWidth(0, 300);
    table->setColumnHidden(PersistentTaskModel::CONTEXT_COLUMN, true);
    table->setColumnHidden(PersistentTaskModel::PRIORITY_COLUMN, true);
-   table->setColumnHidden(PersistentTaskModel::WORKED_COLUMN, true);
-   table->setColumnHidden(PersistentTaskModel::DAY_COLUMN, true);
+   table->setColumnHidden(PersistentTaskModel::DONE_TODAY_COLUMN, true);
+   table->setColumnHidden(PersistentTaskModel::DUE_DATE_COLUMN, true);
+   table->setColumnHidden(PersistentTaskModel::ALLOCATION_COLUMN, true);
+   table->setColumnHidden(PersistentTaskModel::TYPE_COLUMN, true);
    auto *taskPane = new QHBoxLayout;
    taskGroups = new QListWidget(panel);
    taskGroups->setObjectName("taskOrderGroups");
@@ -183,10 +187,8 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
       }
    });
    completeAction->setObjectName("completeTaskAction");
-   dispositionAction = taskMenu->addAction("Done for Today", this, &PersistentTaskWindow::setTodayDisposition);
+   dispositionAction = taskMenu->addAction("Done for Today", this, [this] { if (const auto task = selectedTask()) { setDoneToday(QString::fromStdString(task->id)); } });
    dispositionAction->setObjectName("todayDispositionAction");
-   workSessionAction = taskMenu->addAction("Add Work Session...", this, &PersistentTaskWindow::addWorkSession);
-   workSessionAction->setObjectName("addWorkSessionAction");
    workHistoryAction = taskMenu->addAction("Work History...", this, [this] {
       if (const auto task = selectedTask()) { showWorkHistory(*task); }
    });
@@ -257,7 +259,6 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    enableTaskOrderingAction = view->addAction("Clear Filters and Enable Task Reordering", this, [this]() {
       search->clear();
       showCompleted->setChecked(false);
-      closedTodayOnly->setChecked(false);
       showArchived->setChecked(false);
       navigation->setCurrentIndex(organizationModel->index(0, 0));
       table->sortByColumn(PersistentTaskModel::CONTEXT_COLUMN, Qt::AscendingOrder);
@@ -316,26 +317,15 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
       activeProxy->setIncludeCompleted(enabled);
       updateTaskOrdering();
    });
-   connect(closedTodayOnly, &QCheckBox::toggled, this, [this, activeProxy](bool enabled) {
-      activeProxy->setClosedOnly(enabled);
-      updateTaskOrdering();
-   });
-   auto *dayTimer = new QTimer(this);
-   dayTimer->setObjectName("workDayTimer");
-   connect(dayTimer, &QTimer::timeout, this, &PersistentTaskWindow::refreshWorkDate);
-   dayTimer->start(5000);
-   connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-      if (state == Qt::ApplicationActive) { refreshWorkDate(); }
-   });
    connect(showArchived, &QCheckBox::toggled, this, [this](bool) { rebuildNavigation(); updateScope(); refresh(); });
    connect(navigationMode, &QComboBox::currentIndexChanged, this, [this](int) { rebuildNavigation(); updateScope(); refresh(); });
    connect(navigation->selectionModel(), &QItemSelectionModel::currentChanged, this, [this]() { updateScope(); refresh(); });
    connect(table, &QTableView::doubleClicked, this, [this](const QModelIndex &index) {
-      if (index.column() != PersistentTaskModel::STATUS_COLUMN && index.column() != PersistentTaskModel::WORKED_COLUMN) {
+      if (index.column() != PersistentTaskModel::STATUS_COLUMN && index.column() != PersistentTaskModel::DONE_TODAY_COLUMN) {
          editTask(false);
       }
    });
-   connect(model, &PersistentTaskModel::workRequested, this, &PersistentTaskWindow::setWorked);
+   connect(model, &PersistentTaskModel::doneTodayRequested, this, &PersistentTaskWindow::setDoneToday);
    connect(model, &PersistentTaskModel::completionRequested, this, &PersistentTaskWindow::setCompleted);
    connect(table->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this]() { refresh(); });
    connect(controller, &PersistentTaskController::changed, this, &PersistentTaskWindow::refresh);
@@ -346,7 +336,6 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    splitter->restoreState(settings.value("splitterState").toByteArray());
    navigationAction->setChecked(settings.value("showNavigation", true).toBool());
    navigation->setVisible(navigationAction->isChecked());
-   refreshWorkDate();
    refresh();
    QTimer::singleShot(0, controller, &PersistentTaskController::reload);
 }
@@ -370,8 +359,10 @@ void PersistentTaskWindow::refresh() {
       rebuildTaskGroups();
       table->setColumnHidden(PersistentTaskModel::CONTEXT_COLUMN, renderedWorkspace.schemaVersion != 3);
       table->setColumnHidden(PersistentTaskModel::PRIORITY_COLUMN, renderedWorkspace.schemaVersion != 3);
-      table->setColumnHidden(PersistentTaskModel::WORKED_COLUMN, renderedWorkspace.schemaVersion != 3);
-      table->setColumnHidden(PersistentTaskModel::DAY_COLUMN, renderedWorkspace.schemaVersion != 3);
+      table->setColumnHidden(PersistentTaskModel::DONE_TODAY_COLUMN, renderedWorkspace.schemaVersion != 3);
+      table->setColumnHidden(PersistentTaskModel::DUE_DATE_COLUMN, renderedWorkspace.schemaVersion != 3);
+      table->setColumnHidden(PersistentTaskModel::ALLOCATION_COLUMN, renderedWorkspace.schemaVersion != 3);
+      table->setColumnHidden(PersistentTaskModel::TYPE_COLUMN, renderedWorkspace.schemaVersion != 3);
       if (enableGrouping) { table->sortByColumn(PersistentTaskModel::CONTEXT_COLUMN, Qt::AscendingOrder); }
       rebuildNavigation(); updateScope();
       for (int row = 0; row < model->rowCount(); ++row) {
@@ -389,26 +380,19 @@ void PersistentTaskWindow::refresh() {
    organizationModel->setReparentingEnabled(enabled && navigationMode->currentIndex() == 0);
    const bool contextsEnabled = enabled && renderedWorkspace.schemaVersion == 3;
    contextMenuAction->setEnabled(contextsEnabled);
-   closedTodayOnly->setVisible(renderedWorkspace.schemaVersion == 3);
    calendarZoneAction->setEnabled(contextsEnabled);
-   const bool dayAvailable = !displayedWorkDate.empty();
-   if (contextsEnabled && dayAvailable && !settings.contains("calendarZone")) {
+   if (contextsEnabled && currentWorkDay() && !settings.contains("calendarZone")) {
       settings.setValue("calendarZone", calendarZone);
       settings.sync();
    }
-   const auto *disposition = task && dayAvailable
-      ? taskcompass::findDayDisposition(renderedWorkspace, task->id, displayedWorkDate) : nullptr;
-   const bool active = task && task->status == taskcompass::TaskStatus::ACTIVE;
-   dispositionAction->setEnabled(contextsEnabled && dayAvailable && active);
-   dispositionAction->setText(disposition && disposition->closureCommandId ? "Resume Today" : "Done for Today");
-   workSessionAction->setEnabled(contextsEnabled && dayAvailable && active);
+   dispositionAction->setEnabled(contextsEnabled && task && task->status == taskcompass::TaskStatus::ACTIVE);
    workHistoryAction->setEnabled(contextsEnabled && task.has_value());
    groupByContextAction->setEnabled(contextsEnabled);
    assignContextAction->setEnabled(contextsEnabled && task.has_value());
    priorityAction->setEnabled(contextsEnabled && task.has_value());
    newAction->setEnabled(enabled);
    editAction->setEnabled(enabled && task.has_value());
-   completeAction->setEnabled(enabled && task.has_value());
+   completeAction->setEnabled(enabled && task && task->type == taskcompass::TaskType::CONSUMABLE);
    completeAction->setText(task && task->status == taskcompass::TaskStatus::COMPLETED ? "Reopen Task" : "Complete Task");
    undoAction->setText("&Undo " + controller->undoDescription());
    redoAction->setText("&Redo " + controller->redoDescription());
@@ -484,6 +468,32 @@ void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::Task
    form->addRow("&Title:", title);
    form->addRow("&Notes:", notes);
    form->addRow("Owner:", ownerText); form->addRow(chooseOwner);
+   auto *type = new QComboBox(&dialog);
+   type->setObjectName("taskType");
+   type->addItems({"Consumable", "Repeatable (daily)"});
+   auto *hasDueDate = new QCheckBox("Set due date", &dialog);
+   hasDueDate->setObjectName("hasDueDate");
+   auto *dueDate = new QDateEdit(&dialog);
+   dueDate->setObjectName("dueDate");
+   dueDate->setCalendarPopup(true);
+   dueDate->setDisplayFormat("yyyy-MM-dd");
+   dueDate->setDateRange(QDate(1000, 1, 1), QDate(9999, 12, 31));
+   if (snapshot.schemaVersion == 3) {
+      type->setCurrentIndex(original && original->type == taskcompass::TaskType::REPEATABLE ? 1 : 0);
+      type->setEnabled(!original || original->status == taskcompass::TaskStatus::ACTIVE);
+      const auto today = currentWorkDay();
+      const auto initial = original && original->dueDate ? original->dueDate : today ? std::optional(today->date) : std::nullopt;
+      if (initial) { dueDate->setDate(QDate::fromString(QString::fromStdString(*initial), Qt::ISODate)); }
+      hasDueDate->setChecked(original && original->dueDate.has_value());
+      dueDate->setEnabled(hasDueDate->isChecked());
+      connect(hasDueDate, &QCheckBox::toggled, dueDate, &QDateEdit::setEnabled);
+      form->addRow("Task type", type);
+      form->addRow(hasDueDate, dueDate);
+   } else {
+      type->hide();
+      hasDueDate->hide();
+      dueDate->hide();
+   }
    layout->addLayout(form);
    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
    buttons->button(QDialogButtonBox::Ok)->setEnabled(!title->text().trimmed().isEmpty());
@@ -505,6 +515,11 @@ void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::Task
    taskcompass::TaskCommand command{create ? taskcompass::TaskOperation::CREATE : taskcompass::TaskOperation::EDIT,
                                     original ? original->id : "", original ? original->localRevision : 0,
                                     title->text().toStdString(), value};
+   if (snapshot.schemaVersion == 3) {
+      command.typeChange = type->currentIndex() == 1 ? taskcompass::TaskType::REPEATABLE : taskcompass::TaskType::CONSUMABLE;
+      command.dueDateChange.emplace(hasDueDate->isChecked()
+         ? std::optional(dueDate->date().toString(Qt::ISODate).toStdString()) : std::nullopt);
+   }
    if (create || owner != original->owner) {
       command.ownerChange = owner;
       if (owner.kind != taskcompass::TaskOwnerKind::INDEPENDENT || (!create && original->owner != owner)) {
@@ -833,7 +848,7 @@ void PersistentTaskWindow::assignContext() {
 bool PersistentTaskWindow::taskOrderingAvailable() const {
    return controller->isReady() && !controller->isBusy() && renderedWorkspace.schemaVersion == 3
        && proxy->sortColumn() == PersistentTaskModel::CONTEXT_COLUMN && proxy->sortOrder() == Qt::AscendingOrder
-       && search->text().isEmpty() && !showCompleted->isChecked() && !showArchived->isChecked() && !closedTodayOnly->isChecked()
+       && search->text().isEmpty() && !showCompleted->isChecked() && !showArchived->isChecked()
        && navigationSelection() == "all";
 }
 
@@ -960,17 +975,6 @@ std::optional<taskcompass::WorkDay> PersistentTaskWindow::currentWorkDay() const
    return taskcompass::WorkDay{date, calendarZone.toStdString(), now};
 }
 
-void PersistentTaskWindow::refreshWorkDate() {
-   const auto day = currentWorkDay();
-   const auto date = day ? day->date : std::string{};
-   closedTodayOnly->setToolTip(day ? QString("%1 · %2").arg(QString::fromStdString(day->date), QString::fromStdString(day->zone))
-                                    : QString("Choose a calendar time zone in View."));
-   if (displayedWorkDate == date) { return; }
-   displayedWorkDate = date;
-   model->setWorkDate(displayedWorkDate);
-   if (controller->isReady()) { refresh(); }
-}
-
 void PersistentTaskWindow::chooseCalendarZone() {
    QStringList choices;
    for (const auto &id : QTimeZone::availableTimeZoneIds()) {
@@ -985,7 +989,6 @@ void PersistentTaskWindow::chooseCalendarZone() {
    calendarZone = choice.toLatin1();
    settings.setValue("calendarZone", calendarZone);
    settings.sync();
-   refreshWorkDate();
 }
 
 bool PersistentTaskWindow::confirmCapturedDay(const taskcompass::WorkDay &day) {
@@ -997,43 +1000,13 @@ bool PersistentTaskWindow::confirmCapturedDay(const taskcompass::WorkDay &day) {
       QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes;
 }
 
-void PersistentTaskWindow::setWorked(const QString &id, bool worked) {
-   using namespace taskcompass;
+void PersistentTaskWindow::setDoneToday(const QString &id) {
    const auto day = currentWorkDay();
-   if (!day || day->date != displayedWorkDate) {
-      refreshWorkDate();
-      statusBar()->showMessage("Work date changed. Review the row and try again.");
-      return;
-   }
-   const auto found = std::ranges::find(renderedWorkspace.tasks, id.toStdString(), &Task::id);
-   if (found == renderedWorkspace.tasks.end()) { return; }
-   const auto *disposition = findDayDisposition(renderedWorkspace, found->id, day->date);
-   if (worked && disposition && disposition->closureCommandId) {
-      QMessageBox::information(this, "Done for Today", "Use Task → Resume Today before recording new work.");
-      return;
-   }
-   if (!worked) {
-      const auto quick = std::ranges::find_if(renderedWorkspace.workEntries, [&](const auto &entry) {
-         return entry.taskId == found->id && entry.date == day->date && entry.kind == WorkKind::QUICK && !entry.voidedAt;
-      });
-      if (quick == renderedWorkspace.workEntries.end()) { showWorkHistory(*found); return; }
-   }
-   controller->execute({worked ? DailyOperation::MARK : DailyOperation::UNMARK, found->id, found->localRevision, *day});
-}
-
-void PersistentTaskWindow::setTodayDisposition() {
-   using namespace taskcompass;
-   const auto task = selectedTask();
-   const auto day = currentWorkDay();
-   if (!task || !day) { return; }
-   if (day->date != displayedWorkDate) {
-      refreshWorkDate();
-      statusBar()->showMessage("Work date changed. Review the row and try again.");
-      return;
-   }
-   const auto *prior = findDayDisposition(renderedWorkspace, task->id, day->date);
-   controller->execute({prior && prior->closureCommandId ? DailyOperation::RESUME_TODAY : DailyOperation::DONE_TODAY,
-                        task->id, task->localRevision, *day});
+   const auto found = std::ranges::find(renderedWorkspace.tasks, id.toStdString(), &taskcompass::Task::id);
+   if (!day || found == renderedWorkspace.tasks.end()) { return; }
+   taskcompass::TaskCommand command{taskcompass::TaskOperation::DONE_TODAY, found->id, found->localRevision, {}, {}};
+   command.workDay = day;
+   controller->execute(command);
 }
 
 void PersistentTaskWindow::addWorkSession() {
@@ -1041,11 +1014,6 @@ void PersistentTaskWindow::addWorkSession() {
    const auto task = selectedTask();
    const auto day = currentWorkDay();
    if (!task || !day) { return; }
-   const auto *prior = findDayDisposition(renderedWorkspace, task->id, day->date);
-   if (prior && prior->closureCommandId) {
-      QMessageBox::information(this, "Done for Today", "Use Task → Resume Today before recording another session.");
-      return;
-   }
    bool accepted = false;
    const auto entry = QInputDialog::getMultiLineText(this, "Add Work Session",
       QString("Work on %1 · note (optional)").arg(QString::fromStdString(day->date)), {}, &accepted);
@@ -1087,6 +1055,10 @@ void PersistentTaskWindow::showWorkHistory(const taskcompass::Task &task) {
       entries.addItem(QString("%1 · Legacy %2").arg(utc, event.completed ? "completion" : "reopen"));
    }
    QDialogButtonBox buttons(QDialogButtonBox::Close, &dialog);
+   auto *addSession = buttons.addButton("Add Work Session...", QDialogButtonBox::ActionRole);
+   addSession->setEnabled(task.status == TaskStatus::ACTIVE);
+   bool addRequested = false;
+   connect(addSession, &QPushButton::clicked, &dialog, [&] { addRequested = true; dialog.accept(); });
    auto *voidEntry = buttons.addButton("Void Entry", QDialogButtonBox::ActionRole);
    auto *replace = buttons.addButton("Replace with Session...", QDialogButtonBox::ActionRole);
    layout.addWidget(&buttons);
@@ -1122,5 +1094,8 @@ void PersistentTaskWindow::showWorkHistory(const taskcompass::Task &task) {
    connect(voidEntry, &QPushButton::clicked, &dialog, [&] { correct(false); });
    connect(replace, &QPushButton::clicked, &dialog, [&] { correct(true); });
    select();
-   if (dialog.exec() == QDialog::Accepted && correction) { controller->execute(*correction); }
+   if (dialog.exec() == QDialog::Accepted) {
+      if (correction) { controller->execute(*correction); }
+      if (addRequested) { addWorkSession(); }
+   }
 }

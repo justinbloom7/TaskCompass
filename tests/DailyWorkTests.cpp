@@ -46,10 +46,6 @@ struct Fixture {
    }
    const Task &task() const { return repo.snapshot.tasks.front(); }
    bool worked() const { return workedOn(repo.snapshot, task().id, day.date); }
-   bool closed() const {
-      const auto *record = findDayDisposition(repo.snapshot, task().id, day.date);
-      return record && record->closureCommandId;
-   }
    WorkspaceReceipt execute(DailyOperation operation, std::optional<std::string> note = {},
                             std::optional<std::string> entry = {}, bool replace = false) {
       return service.execute(DailyCommand{operation, task().id, task().localRevision, day, note, entry, replace});
@@ -65,20 +61,10 @@ void workAndCorrections() {
    Fixture f;
    check(validWorkDate("2024-02-29") && !validWorkDate("2023-02-29") && !validWorkDate("2024-+2-01"));
    check(!validWorkDate("0999-01-01") && !validWorkDate("2024-04-31") && utcWorkDay(f.clock).date == "2025-01-01");
-   const auto mark = f.execute(DailyOperation::MARK);
-   const auto quick = mark.daily->work.front().after.id;
-   check(f.worked() && f.task().status == TaskStatus::ACTIVE);
-   check(f.execute(DailyOperation::MARK).noChange && f.repo.receipts.size() == 1);
    const auto session = f.execute(DailyOperation::ADD_SESSION, "α first").daily->work.front().after.id;
    f.execute(DailyOperation::ADD_SESSION, "second");
-   f.execute(DailyOperation::UNMARK);
-   check(f.worked() && findWorkEntry(f.repo.snapshot, quick)->voidedAt);
-   check(f.execute(DailyOperation::UNMARK).noChange);
-   f.execute(DailyOperation::DONE_TODAY);
-   check(f.closed() && f.worked());
-   rejects([&] { f.execute(DailyOperation::ADD_SESSION); });
    const auto change = f.execute(DailyOperation::CORRECT, "updated", session, true);
-   check(f.closed() && change.daily->work.size() == 3);
+   check(change.daily->work.size() == 3);
    check(findWorkEntry(f.repo.snapshot, session)->note == "α first");
    const auto replacement = change.daily->work.back().after;
    check(replacement.date == f.day.date && replacement.zone == f.day.zone && replacement.note == "updated");
@@ -89,7 +75,7 @@ void workAndCorrections() {
 
    const auto oldDate = f.day.date;
    f.day = {"2025-01-01", "Asia/Tokyo", f.clock + 1000};
-   check(!f.worked() && !f.closed());
+   check(!f.worked());
    f.service.undo();
    check(!findWorkEntry(f.repo.snapshot, session)->voidedAt && findWorkEntry(f.repo.snapshot, replacement.id)->voidedAt);
    const auto undone = f.repo.receipts.back();
@@ -99,65 +85,73 @@ void workAndCorrections() {
    const auto redo = f.repo.receipts.back();
    const auto json = QJsonDocument::fromJson(encodeReceiptSnapshot(redo, false, 3).toUtf8()).object();
    check(json["daily"].toObject()["date"].toString() == QString::fromStdString(oldDate));
-   check(f.repo.snapshot.workEntries.size() == 10);
+   check(f.repo.snapshot.workEntries.size() == 8);
 }
 
-void dispositionAndLifecycle() {
+void taskDatesAndLifecycle() {
    Fixture f;
+   const auto edit = [&](TaskType type, std::optional<std::string> date) {
+      TaskCommand command{TaskOperation::EDIT, f.task().id, f.task().localRevision, f.task().title, {}};
+      command.typeChange = type;
+      command.dueDateChange.emplace(date);
+      return f.service.execute(command);
+   };
+   check(f.task().type == TaskType::CONSUMABLE && !f.task().dueDate);
+   edit(TaskType::CONSUMABLE, "2024-12-20");
    const auto before = f.repo.snapshot;
    f.repo.failAfter = 0;
-   rejects([&] { f.execute(DailyOperation::DONE_TODAY); });
-   check(f.repo.snapshot == before && f.repo.receipts.empty());
+   rejects([&] { f.lifecycle(TaskOperation::DONE_TODAY); });
+   check(f.repo.snapshot == before);
    f.repo.failAfter = -1;
-   const auto done = f.execute(DailyOperation::DONE_TODAY);
-   check(f.closed() && f.worked() && done.daily->work.front().after.kind == WorkKind::CLOSURE);
-   check(decodeDayDisposition(encodeDayDisposition(*done.daily->afterDay)) == *done.daily->afterDay);
-   check(f.execute(DailyOperation::DONE_TODAY).noChange);
+   f.lifecycle(TaskOperation::DONE_TODAY);
+   check(!f.task().dueDate && f.task().status == TaskStatus::ACTIVE && f.repo.snapshot.workEntries.empty());
+   check(f.repo.receipts.back().scheduledOn == f.day);
+   const auto count = f.repo.receipts.size();
+   f.lifecycle(TaskOperation::DONE_TODAY);
+   check(f.repo.receipts.size() == count);
    f.service.undo();
-   check(!f.closed() && !f.worked());
-   f.service.redo();
-   check(f.closed() && f.worked());
-   f.execute(DailyOperation::RESUME_TODAY);
-   check(!f.closed() && f.worked() && f.execute(DailyOperation::RESUME_TODAY).noChange);
-   f.service.undo();
-   check(f.closed() && f.worked());
-
+   check(f.task().dueDate == "2024-12-20");
    f.lifecycle(TaskOperation::COMPLETE);
-   check(f.task().status == TaskStatus::COMPLETED && f.closed());
-   const auto event = f.repo.receipts.back().daily->work.front().after;
-   check(event.kind == WorkKind::COMPLETION);
+   check(f.task().dueDate == "2024-12-20" && f.task().status == TaskStatus::COMPLETED && !f.worked());
+   rejects([&] { edit(TaskType::REPEATABLE, {}); });
    f.lifecycle(TaskOperation::REOPEN);
-   check(f.task().status == TaskStatus::ACTIVE && f.closed() && !findWorkEntry(f.repo.snapshot, event.id)->voidedAt);
+   check(f.task().dueDate == "2024-12-20" && f.task().status == TaskStatus::ACTIVE);
+   edit(TaskType::REPEATABLE, "2024-12-20");
+   rejects([&] { f.lifecycle(TaskOperation::COMPLETE); });
+   f.lifecycle(TaskOperation::DONE_TODAY);
+   check(f.task().dueDate == "2025-01-01");
+   f.day = {"2025-01-02", "Asia/Tokyo", f.clock + 1000};
    f.service.undo();
-   check(f.task().status == TaskStatus::COMPLETED);
-   f.service.undo();
-   check(f.task().status == TaskStatus::ACTIVE && findWorkEntry(f.repo.snapshot, event.id)->voidedAt && f.closed());
+   check(f.task().dueDate == "2024-12-20");
    f.service.redo();
-   check(f.task().status == TaskStatus::COMPLETED && !findWorkEntry(f.repo.snapshot, event.id)->voidedAt);
-
-   Fixture completionOnly;
-   completionOnly.lifecycle(TaskOperation::COMPLETE);
-   check(!completionOnly.worked());
-   CommandService reopened(completionOnly.repo, id(1), [&] { return completionOnly.clock; }, [&] { return id(++completionOnly.nextId); });
-   check(reopened.read().workEntries.size() == 1 && !reopened.canUndo());
+   check(f.task().dueDate == "2025-01-01");
+   check(nextDailyDate("2024-02-28") == "2024-02-29" && nextDailyDate("2024-02-29") == "2024-03-01");
+   rejects([&] { nextDailyDate("9999-12-31"); });
+   rejects([&] { edit(TaskType::REPEATABLE, "2025-02-29"); });
+   edit(TaskType::CONSUMABLE, {});
+   check(!f.task().dueDate);
+   f.service.undo();
+   check(f.task().type == TaskType::REPEATABLE && f.task().dueDate == "2025-01-01");
+   check(std::get<Task>(decodeEntity(encodeEntity(f.task()), 3)) == f.task());
+   CommandService reopened(f.repo, id(1), [&] { return f.clock; }, [&] { return id(++f.nextId); });
+   check(reopened.read().tasks.front().dueDate == f.task().dueDate && !reopened.canUndo());
 
    Fixture legacy;
    legacy.repo.snapshot.schemaVersion = 2;
+   rejects([&] { legacy.lifecycle(TaskOperation::DONE_TODAY); });
    legacy.lifecycle(TaskOperation::COMPLETE);
    check(legacy.repo.snapshot.workEntries.empty() && !legacy.repo.receipts.back().daily);
 }
 
 void historicalCorrection() {
    Fixture f;
-   const auto closed = f.execute(DailyOperation::DONE_TODAY);
-   const auto marker = closed.daily->work.front().after;
+   const auto marker = f.execute(DailyOperation::ADD_SESSION).daily->work.front().after;
    f.day = {"2025-01-01", "Asia/Tokyo", f.clock + 1000};
    f.clock -= 100;
    const auto correction = f.execute(DailyOperation::CORRECT, {}, marker.id);
    const auto *saved = findWorkEntry(f.repo.snapshot, marker.id);
    check(saved && saved->voidedAt && *saved->voidedAt >= saved->recordedAt);
    check(correction.daily->day.date == marker.date && correction.daily->day.zone == marker.zone);
-   check(findDayDisposition(f.repo.snapshot, f.task().id, marker.date)->closureCommandId.has_value());
    check(!workedOn(f.repo.snapshot, f.task().id, marker.date));
    f.service.undo();
    check(workedOn(f.repo.snapshot, f.task().id, marker.date));
@@ -168,12 +162,12 @@ void historicalCorrection() {
 void conflicts() {
    Fixture f;
    const auto stale = f.task().localRevision;
-   f.execute(DailyOperation::MARK);
+   f.execute(DailyOperation::ADD_SESSION);
    const auto before = f.repo.snapshot;
-   rejects([&] { f.service.execute(DailyCommand{DailyOperation::DONE_TODAY, f.task().id, stale, f.day}); });
+   rejects([&] { f.service.execute(DailyCommand{DailyOperation::ADD_SESSION, f.task().id, stale, f.day}); });
    check(f.repo.snapshot == before);
    CommandService concurrent(f.repo, id(1), [&] { return f.clock; }, [&] { return id(++f.nextId); });
-   concurrent.execute(DailyCommand{DailyOperation::DONE_TODAY, f.task().id, f.task().localRevision, f.day});
+   concurrent.execute(DailyCommand{DailyOperation::ADD_SESSION, f.task().id, f.task().localRevision, f.day});
    const auto changed = f.repo.snapshot;
    rejects([&] { f.service.undo(); });
    check(f.repo.snapshot == changed && f.service.canUndo());
@@ -184,7 +178,7 @@ void conflicts() {
 int main() {
    try {
       workAndCorrections();
-      dispositionAndLifecycle();
+      taskDatesAndLifecycle();
       historicalCorrection();
       conflicts();
       return 0;

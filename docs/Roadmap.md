@@ -269,7 +269,8 @@ supports undo/redo. Preserve work history.
 
 Validate context and priority ordering, drag/keyboard parity, atomic moves,
 calendar boundaries, date restoration, completion eligibility and restart
-persistence. General date scheduling and planning remain in Phase 1.4.
+persistence. Basic due-date entry, editing and clearing are included in Phase 1.3.
+The planning wizard and broader date features remain in Phase 1.4.
 Advanced recurrence, independent occurrence history and schedule rules remain
 in Phase 2. Multiple primary-context assignments and per-day ordering stay
 out of scope.

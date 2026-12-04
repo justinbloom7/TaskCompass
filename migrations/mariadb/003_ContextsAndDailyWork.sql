@@ -74,7 +74,7 @@ ALTER TABLE CommandRecord
          (commandType = 'delete' AND contextId IS NOT NULL)
          OR (commandType = 'reorder' AND (taskId IS NOT NULL OR contextId IS NOT NULL))
          OR (taskId IS NOT NULL AND commandType IN
-            ('assign','work','correct','day-close','day-resume')))));
+            ('assign','work','correct','done-today')))));
 
 ALTER TABLE LocalChange
    ADD COLUMN contextId CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL,
@@ -130,28 +130,11 @@ CREATE TABLE WorkEntry (
    CONSTRAINT workRevision CHECK (localRevision > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE TaskDayDisposition (
-   datasetId CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-   taskId CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-   workDate DATE NOT NULL,
-   timeZone VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-   dayStatus VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-   closureCommandId CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
-   lastCommandId CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-   updatedAt BIGINT NOT NULL,
-   localRevision BIGINT NOT NULL,
-   PRIMARY KEY (datasetId, taskId, workDate),
-   INDEX dayByStatus (datasetId, workDate, dayStatus, taskId),
-   INDEX dayByClosure (datasetId, closureCommandId),
-   INDEX dayByCommand (datasetId, lastCommandId),
-   CONSTRAINT dayTask FOREIGN KEY (datasetId, taskId) REFERENCES Task(datasetId, id),
-   CONSTRAINT dayClosure FOREIGN KEY (datasetId, closureCommandId) REFERENCES CommandRecord(datasetId, id),
-   CONSTRAINT dayCommand FOREIGN KEY (datasetId, lastCommandId) REFERENCES CommandRecord(datasetId, id),
-   CONSTRAINT dayDateZone CHECK (YEAR(workDate) BETWEEN 1000 AND 9999
-      AND MONTH(workDate) BETWEEN 1 AND 12 AND DAYOFMONTH(workDate) BETWEEN 1 AND 31
-      AND OCTET_LENGTH(timeZone) > 0),
-   CONSTRAINT dayState CHECK (
-      (dayStatus = 'open' AND closureCommandId IS NULL)
-      OR (dayStatus = 'closed' AND closureCommandId IS NOT NULL)),
-   CONSTRAINT dayRevision CHECK (updatedAt > 0 AND localRevision > 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+ALTER TABLE Task
+   ADD COLUMN taskType VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'consumable',
+   ADD COLUMN dueDate DATE NULL DEFAULT NULL,
+   ADD CONSTRAINT taskTypeState CHECK (taskType = 'consumable'
+      OR (taskType = 'repeatable' AND lifecycleStatus = 'active' AND completedAt IS NULL)),
+   ADD CONSTRAINT taskDueDate CHECK (dueDate IS NULL OR
+      (YEAR(dueDate) BETWEEN 1000 AND 9999 AND MONTH(dueDate) BETWEEN 1 AND 12
+       AND DAYOFMONTH(dueDate) BETWEEN 1 AND 31));

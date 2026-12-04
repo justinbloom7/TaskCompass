@@ -19,9 +19,9 @@ class DatabaseSchemaTests(unittest.TestCase):
       self.tables = SCHEMA.parseMigrations(self.sources)
 
    def testCumulativeKeysAndNullability(self):
-      self.assertEqual(len(self.tables), 13)
-      self.assertEqual(sum(len(t['columns']) for t in self.tables.values()), 130)
-      self.assertEqual(sum(len(t['foreignKeys']) for t in self.tables.values()), 32)
+      self.assertEqual(len(self.tables), 12)
+      self.assertEqual(sum(len(t['columns']) for t in self.tables.values()), 123)
+      self.assertEqual(sum(len(t['foreignKeys']) for t in self.tables.values()), 29)
       for name in ['CommandRecord', 'LocalChange']:
          columns = {c['name']: c for c in self.tables[name]['columns']}
          for field in ['taskId', 'pillarId', 'projectId', 'objectiveId', 'contextId']:
@@ -46,7 +46,12 @@ class DatabaseSchemaTests(unittest.TestCase):
    def testSchema3SpecificKeys(self):
       registry = json.loads((SCHEMA.MIGRATIONS[2].parent / 'Schema3Manifest.json').read_text(encoding="utf-8"))
       self.assertEqual(registry, json.loads(json.dumps({'3': self.tables})))
-      self.assertEqual(self.tables['TaskDayDisposition']['primaryKey'], ['datasetId', 'taskId', 'workDate'])
+      self.assertNotIn('TaskDayDisposition', self.tables)
+      columns = {item['name']: item for item in self.tables['Task']['columns']}
+      self.assertFalse(columns['taskType']['nullable'])
+      self.assertIn("DEFAULT 'consumable'", columns['taskType']['modifiers'])
+      self.assertTrue(columns['dueDate']['nullable'])
+      self.assertEqual(columns['dueDate']['type'], 'DATE')
       self.assertIn(('taskContextOneLive', ['datasetId', 'liveTaskId']), self.tables['TaskContext']['uniqueKeys'])
       self.assertIn(('workCorrection', ['datasetId', 'taskId', 'correctsEntryId'], 'WorkEntry', ['datasetId', 'taskId', 'id']),
                     self.tables['WorkEntry']['foreignKeys'])

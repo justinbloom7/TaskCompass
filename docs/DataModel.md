@@ -18,7 +18,7 @@ See [002](../migrations/mariadb/002_OrganizationalManagement.sql) and the
 [Phase 1.2 record](milestones/Phase1.2.md) for current approval/validation status.
 Table names use PascalCase and columns camelCase.
 
-## Proposed Phase 1.3 daily-task correction
+## Phase 1.3 daily-task correction
 
 Store `taskType` on Task with values `consumable` and `repeatable`. Default
 legacy rows and new tasks to `consumable`. Use nullable SQL DATE `dueDate`
@@ -28,10 +28,10 @@ retain their separate allocation model. Daily is the only repeat rule and
 is implied by Repeatable. No recurring-instance rows or allocation flags are
 needed. A Repeatable task must remain active and has no completion timestamp.
 
-Retain WorkEntry and immutable history. TaskDayDisposition describes the
-superseded Stage E behavior. Its physical treatment depends on whether the
-original 003 was applied. The source diagrams continue to describe actual
-migration SQL until the corrective implementation updates it.
+WorkEntry and immutable history remain. The owner confirmed the original 003
+was never applied or attempted. The revised schema-3 candidate omits the old
+disposition table. Type/date edits and Done for Today use revisioned task
+receipts. The schema diagram describes the revised migration source.
 
 ## Accepted Phase 1.2 physical subset
 

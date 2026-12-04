@@ -15,8 +15,7 @@ namespace taskcompass {
 namespace {
 const QStringList WORK_COLUMNS{"id", "datasetId", "taskId", "commandId", "workDate", "timeZone", "recordedAt", "kind",
                               "note", "correctsEntryId", "voidedAt", "voidedByCommandId", "localRevision"};
-const QStringList DAY_COLUMNS{"datasetId", "taskId", "workDate", "timeZone", "dayStatus", "closureCommandId",
-                             "lastCommandId", "updatedAt", "localRevision"};
+
 
 void require(bool condition, const char *message) { if (!condition) { throw std::runtime_error(message); } }
 QString table(EntityKind kind) {
@@ -35,7 +34,7 @@ QStringList columns(EntityKind kind, int version) {
    switch (kind) {
       case EntityKind::TASK:
          result.append({"title", "notes", "lifecycleStatus", "completedAt", "objectiveId", "directProjectId"});
-         if (version == 3) { result.append({"priority", "manualOrderKey"}); }
+         if (version == 3) { result.append({"priority", "manualOrderKey", "taskType", "dueDate"}); }
          break;
       case EntityKind::PILLAR: result.append({"name", "description", "archivedAt", "parentPillarId"}); break;
       case EntityKind::PROJECT: result.append({"title", "description", "archivedAt", "pillarId", "parentProjectId"}); break;
@@ -67,7 +66,11 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
       const auto kind = static_cast<EntityKind>(index);
       const auto names = columns(kind, version);
       QSqlQuery query(database);
-      query.prepare("SELECT " + names.join(',') + " FROM " + table(kind) + " WHERE datasetId=? ORDER BY id");
+      auto projection = names;
+      if (kind == EntityKind::TASK && version == 3) {
+         projection[names.indexOf("dueDate")] = "DATE_FORMAT(dueDate,'%Y-%m-%d')";
+      }
+      query.prepare("SELECT " + projection.join(',') + " FROM " + table(kind) + " WHERE datasetId=? ORDER BY id");
       query.addBindValue(QString::fromStdString(datasetId));
       require(query.exec(), "Cannot read workspace; check version/runtime SELECT grants and reload.");
       while (query.next()) {
@@ -106,7 +109,6 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
          require(!query.lastError().isValid(), "Daily history read was interrupted.");
       };
       loadDaily("WorkEntry", WORK_COLUMNS, "id", [&](const auto &record) { snapshot.workEntries.push_back(decodeWorkEntry(record)); });
-      loadDaily("TaskDayDisposition", DAY_COLUMNS, "taskId,workDate", [&](const auto &record) { snapshot.dispositions.push_back(decodeDayDisposition(record)); });
       QSqlQuery legacy(database);
       legacy.prepare("SELECT taskId,recordedAt,commandType FROM CommandRecord WHERE datasetId=?"
                      " AND payloadVersion IN (1,2) AND commandType IN ('complete','reopen') ORDER BY recordedAt,id");
@@ -298,19 +300,6 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
       for (const auto &patch : receipt.daily->work) { if (patch.before && !patch.after.voidedAt) { updateWork(patch); } }
       for (const auto &patch : receipt.daily->work) {
          if (!patch.before) { insert("WorkEntry", WORK_COLUMNS, encodeWorkEntry(patch.after)); }
-      }
-      if (receipt.daily->afterDay) {
-         const auto object = encodeDayDisposition(*receipt.daily->afterDay);
-         if (!receipt.daily->beforeDay) { insert("TaskDayDisposition", DAY_COLUMNS, object); }
-         else {
-            query.prepare("UPDATE TaskDayDisposition SET timeZone=?,dayStatus=?,closureCommandId=?,lastCommandId=?,updatedAt=?,localRevision=?"
-                          " WHERE datasetId=? AND taskId=? AND workDate=? AND localRevision=?");
-            for (const auto *field : {"timeZone", "dayStatus", "closureCommandId", "lastCommandId", "updatedAt", "localRevision",
-                                     "datasetId", "taskId", "workDate"}) { query.addBindValue(value(object, field)); }
-            query.addBindValue(QVariant::fromValue<qlonglong>(receipt.daily->beforeDay->localRevision));
-            require(query.exec() && query.numRowsAffected() == 1, "Day disposition revision changed.");
-            if (afterWrite) { afterWrite(step++); }
-         }
       }
    }
    query.prepare("INSERT INTO LocalChange (id,operationId,datasetId,taskId,pillarId,projectId,objectiveId" + contextColumn

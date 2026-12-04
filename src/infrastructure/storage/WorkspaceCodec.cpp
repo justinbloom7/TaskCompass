@@ -32,8 +32,7 @@ QString commandTypeName(CommandOperation operation) {
       case CommandOperation::REORDER: return "reorder";
       case CommandOperation::WORK: return "work";
       case CommandOperation::CORRECT_WORK: return "correct";
-      case CommandOperation::DAY_CLOSE: return "day-close";
-      case CommandOperation::DAY_RESUME: return "day-resume";
+      case CommandOperation::DONE_TODAY: return "done-today";
    }
    throw std::invalid_argument("Unknown command type.");
 }
@@ -76,6 +75,8 @@ QJsonObject encodeEntity(const EntitySnapshot &entity) {
          result["title"] = QString::fromStdString(value.title); result["notes"] = optionalString(value.notes);
          result["lifecycleStatus"] = value.status == TaskStatus::ACTIVE ? "active" : "completed";
          result["completedAt"] = optionalTime(value.completedAt);
+         result["taskType"] = value.type == TaskType::REPEATABLE ? "repeatable" : "consumable";
+         result["dueDate"] = optionalString(value.dueDate);
          result["priority"] = QString::number(value.priority);
          result["manualOrderKey"] = QString::fromStdString(value.manualOrderKey);
          result["objectiveId"] = value.owner.kind == TaskOwnerKind::OBJECTIVE ? QJsonValue(QString::fromStdString(value.owner.id)) : QJsonValue(QJsonValue::Null);
@@ -127,6 +128,10 @@ EntitySnapshot decodeEntity(const QJsonObject &object, int payloadVersion) {
             if (project) { value.owner = {TaskOwnerKind::PROJECT, *project}; }
          }
          if (payloadVersion == 3) {
+            const auto type = optionalText(object, "taskType").value_or("consumable");
+            if (type != "consumable" && type != "repeatable") { throw std::runtime_error("Invalid task type."); }
+            value.type = type == "repeatable" ? TaskType::REPEATABLE : TaskType::CONSUMABLE;
+            value.dueDate = optionalText(object, "dueDate");
             value.priority = number(object, "priority");
             value.manualOrderKey = text(object, "manualOrderKey");
          }
@@ -188,29 +193,11 @@ WorkEntry decodeWorkEntry(const QJsonObject &object) {
    return entry;
 }
 
-QJsonObject encodeDayDisposition(const DayDisposition &day) {
-   return {{"datasetId", QString::fromStdString(day.datasetId)}, {"taskId", QString::fromStdString(day.taskId)},
-           {"workDate", QString::fromStdString(day.date)}, {"timeZone", QString::fromStdString(day.zone)},
-           {"dayStatus", day.closureCommandId ? "closed" : "open"}, {"closureCommandId", optionalString(day.closureCommandId)},
-           {"lastCommandId", QString::fromStdString(day.lastCommandId)}, {"updatedAt", QString::number(day.updatedAt)},
-           {"localRevision", QString::number(day.localRevision)}};
-}
-
-DayDisposition decodeDayDisposition(const QJsonObject &object) {
-   DayDisposition day{text(object, "datasetId"), text(object, "taskId"), text(object, "workDate"), text(object, "timeZone"),
-      optionalText(object, "closureCommandId"), text(object, "lastCommandId"), number(object, "updatedAt"), number(object, "localRevision")};
-   if (!validWorkDate(day.date) || !validWorkZone(day.zone) || day.updatedAt <= 0 || day.localRevision <= 0
-       || !isUuid(day.datasetId) || !isUuid(day.taskId) || !isUuid(day.lastCommandId)
-       || (day.closureCommandId && !isUuid(*day.closureCommandId))
-       || text(object, "dayStatus") != (day.closureCommandId ? "closed" : "open")) {
-      throw std::invalid_argument("Invalid day disposition record.");
-   }
-   return day;
-}
-
 QString encodeReceiptSnapshot(const WorkspaceReceipt &receipt, bool before, int version) {
    auto object = encodeEntity(before ? *receipt.before : receipt.after);
    if (version == 2) {
+      object.remove("taskType");
+      object.remove("dueDate");
       object.remove("priority");
       object.remove("manualOrderKey");
    }
@@ -282,6 +269,11 @@ QString encodeReceiptSnapshot(const WorkspaceReceipt &receipt, bool before, int 
              {"bandPredecessor", witness(move.bandPredecessor)}, {"bandSuccessor", witness(move.bandSuccessor)},
              {"clearedContextId", optionalString(move.clearedContextId)}};
       }
+      if (receipt.scheduledOn) {
+         const auto &day = *receipt.scheduledOn;
+         object["scheduledOn"] = QJsonObject{{"date", QString::fromStdString(day.date)},
+            {"zone", QString::fromStdString(day.zone)}, {"capturedAt", QString::number(day.issuedAt)}};
+      }
       if (receipt.daily) {
          const auto &daily = *receipt.daily;
          QJsonArray work;
@@ -292,9 +284,7 @@ QString encodeReceiptSnapshot(const WorkspaceReceipt &receipt, bool before, int 
             work.append(item);
          }
          QJsonObject changes{{"date", QString::fromStdString(daily.day.date)}, {"zone", QString::fromStdString(daily.day.zone)},
-            {"capturedAt", QString::number(daily.day.issuedAt)}, {"work", work},
-            {"beforeDay", daily.beforeDay ? QJsonValue(encodeDayDisposition(*daily.beforeDay)) : QJsonValue(QJsonValue::Null)}};
-         if (!before) { changes["afterDay"] = daily.afterDay ? QJsonValue(encodeDayDisposition(*daily.afterDay)) : QJsonValue(QJsonValue::Null); }
+            {"capturedAt", QString::number(daily.day.issuedAt)}, {"work", work}};
          object["daily"] = changes;
       }
       if (before) { object.remove("rootAfter"); }

@@ -196,7 +196,6 @@ def grant_runtime(version):
       grants = {
          "Context": "INSERT, UPDATE", "TaskContext": "INSERT, UPDATE",
          "WorkEntry": "INSERT, UPDATE (voidedAt,voidedByCommandId,localRevision)",
-         "TaskDayDisposition": "INSERT, UPDATE (timeZone,dayStatus,closureCommandId,lastCommandId,updatedAt,localRevision)",
       }
    return "\n".join(f"GRANT {privileges} ON {SCHEMA}.{table} TO '{RUNTIME}'@'127.0.0.1';"
                     for table, privileges in grants.items())

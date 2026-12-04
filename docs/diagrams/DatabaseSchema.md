@@ -80,6 +80,8 @@ erDiagram
       CHAR(36) directProjectId FK "NULL; default NULL"
       BIGINT priority "NOT NULL; default 5"
       VARBINARY(128) manualOrderKey "NOT NULL"
+      VARCHAR(16) taskType "NOT NULL; default 'consumable'"
+      DATE dueDate "NULL; default NULL"
    }
    Context {
       CHAR(36) id PK,UK "NOT NULL"
@@ -118,17 +120,6 @@ erDiagram
       CHAR(36) voidedByCommandId FK "NULL"
       BIGINT localRevision "NOT NULL"
       CHAR(36) liveQuickTaskId UK "NULL; stored generated key"
-   }
-   TaskDayDisposition {
-      CHAR(36) datasetId PK,FK "NOT NULL"
-      CHAR(36) taskId PK,FK "NOT NULL"
-      DATE workDate PK "NOT NULL"
-      VARCHAR(255) timeZone "NOT NULL"
-      VARCHAR(8) dayStatus "NOT NULL"
-      CHAR(36) closureCommandId FK "NULL"
-      CHAR(36) lastCommandId FK "NOT NULL"
-      BIGINT updatedAt "NOT NULL"
-      BIGINT localRevision "NOT NULL"
    }
    CommandRecord {
       CHAR(36) id PK,UK "NOT NULL"
@@ -196,9 +187,6 @@ erDiagram
    CommandRecord ||--o{ WorkEntry : "FK workCommand"
    WorkEntry o|--o{ WorkEntry : "FK workCorrection"
    CommandRecord o|--o{ WorkEntry : "FK workVoidCommand"
-   Task ||--o{ TaskDayDisposition : "FK dayTask"
-   CommandRecord o|--o{ TaskDayDisposition : "FK dayClosure"
-   CommandRecord ||--o{ TaskDayDisposition : "FK dayCommand"
    Task o|--o{ CommandRecord : "FK commandTaskV2"
    Pillar o|--o{ CommandRecord : "FK commandPillarV2"
    Project o|--o{ CommandRecord : "FK commandProjectV2"
@@ -226,7 +214,6 @@ erDiagram
 | Context | `id` | `contextIdentity(datasetId, id)` |
 | TaskContext | `id` | `taskContextOneLive(datasetId, liveTaskId)` |
 | WorkEntry | `id` | `workTaskIdentity(datasetId, taskId, id)`; `workOneQuick(datasetId, workDate, liveQuickTaskId)` |
-| TaskDayDisposition | `datasetId, taskId, workDate` | None |
 | CommandRecord | `id` | `operationId(operationId)`; `commandDatasetIdentity(datasetId, id)` |
 | LocalChange | `id` | `operationId(operationId)` |
 | SchemaMigration | `version` | None |
@@ -256,9 +243,6 @@ Inline operationId UNIQUE constraints are shown using their column name; no expl
 | `workCommand` | `WorkEntry(datasetId, commandId)` | `CommandRecord(datasetId, id)` | Exactly one |
 | `workCorrection` | `WorkEntry(datasetId, taskId, correctsEntryId)` | `WorkEntry(datasetId, taskId, id)` | Zero or one (nullable FK member) |
 | `workVoidCommand` | `WorkEntry(datasetId, voidedByCommandId)` | `CommandRecord(datasetId, id)` | Zero or one (nullable FK member) |
-| `dayTask` | `TaskDayDisposition(datasetId, taskId)` | `Task(datasetId, id)` | Exactly one |
-| `dayClosure` | `TaskDayDisposition(datasetId, closureCommandId)` | `CommandRecord(datasetId, id)` | Zero or one (nullable FK member) |
-| `dayCommand` | `TaskDayDisposition(datasetId, lastCommandId)` | `CommandRecord(datasetId, id)` | Exactly one |
 | `commandTaskV2` | `CommandRecord(datasetId, taskId)` | `Task(datasetId, id)` | Zero or one (nullable FK member) |
 | `commandPillarV2` | `CommandRecord(datasetId, pillarId)` | `Pillar(datasetId, id)` | Zero or one (nullable FK member) |
 | `commandProjectV2` | `CommandRecord(datasetId, projectId)` | `Project(datasetId, id)` | Zero or one (nullable FK member) |
@@ -331,6 +315,8 @@ Expressions below come from cumulative SQL (whitespace normalized), with removed
 | Task | `taskOwnerChoice` | `(objectiveId IS NOT NULL) + (directProjectId IS NOT NULL) <= 1` |
 | Task | `taskPriority` | `priority > 0` |
 | Task | `taskManualRank` | `HEX(manualOrderKey) REGEXP '^(30\|31)*31$'` |
+| Task | `taskTypeState` | `taskType = 'consumable' OR (taskType = 'repeatable' AND lifecycleStatus = 'active' AND completedAt IS NULL)` |
+| Task | `taskDueDate` | `dueDate IS NULL OR (YEAR(dueDate) BETWEEN 1000 AND 9999 AND MONTH(dueDate) BETWEEN 1 AND 12 AND DAYOFMONTH(dueDate) BETWEEN 1 AND 31)` |
 | Context | `contextIdFormat` | `id REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'` |
 | Context | `contextName` | `OCTET_LENGTH(name) BETWEEN 1 AND 1024 AND CHAR_LENGTH(TRIM(name)) > 0` |
 | Context | `contextRank` | `HEX(sortKey) REGEXP '^(30\|31)*31$'` |
@@ -345,13 +331,10 @@ Expressions below come from cumulative SQL (whitespace normalized), with removed
 | WorkEntry | `workNote` | `note IS NULL OR OCTET_LENGTH(note) <= 65535` |
 | WorkEntry | `workTimes` | `recordedAt > 0 AND ((voidedAt IS NULL) = (voidedByCommandId IS NULL)) AND (voidedAt IS NULL OR (kind <> 'correction' AND voidedAt >= recordedAt))` |
 | WorkEntry | `workRevision` | `localRevision > 0` |
-| TaskDayDisposition | `dayDateZone` | `YEAR(workDate) BETWEEN 1000 AND 9999 AND MONTH(workDate) BETWEEN 1 AND 12 AND DAYOFMONTH(workDate) BETWEEN 1 AND 31 AND OCTET_LENGTH(timeZone) > 0` |
-| TaskDayDisposition | `dayState` | ` (dayStatus = 'open' AND closureCommandId IS NULL) OR (dayStatus = 'closed' AND closureCommandId IS NOT NULL)` |
-| TaskDayDisposition | `dayRevision` | `updatedAt > 0 AND localRevision > 0` |
 | CommandRecord | `commandLifecycleTargetV2` | `commandType NOT IN ('complete', 'reopen') OR taskId IS NOT NULL` |
 | CommandRecord | `commandTargetV3` | ` (taskId IS NOT NULL) + (pillarId IS NOT NULL) + (projectId IS NOT NULL) + (objectiveId IS NOT NULL) + (contextId IS NOT NULL) = 1 AND (payloadVersion = 3 OR contextId IS NULL)` |
 | CommandRecord | `commandPayloadV3` | ` ((payloadVersion = 1 AND taskId IS NOT NULL) OR payloadVersion IN (2,3)) AND resultingRevision > 0 AND JSON_VALID(afterSnapshot) AND (beforeSnapshot IS NULL OR JSON_VALID(beforeSnapshot))` |
-| CommandRecord | `commandKindV3` | ` commandType IN ('create','edit','move','archive','restore','complete','reopen','undo','redo') OR (payloadVersion = 3 AND ( (commandType = 'delete' AND contextId IS NOT NULL) OR (commandType = 'reorder' AND (taskId IS NOT NULL OR contextId IS NOT NULL)) OR (taskId IS NOT NULL AND commandType IN ('assign','work','correct','day-close','day-resume'))))` |
+| CommandRecord | `commandKindV3` | ` commandType IN ('create','edit','move','archive','restore','complete','reopen','undo','redo') OR (payloadVersion = 3 AND ( (commandType = 'delete' AND contextId IS NOT NULL) OR (commandType = 'reorder' AND (taskId IS NOT NULL OR contextId IS NOT NULL)) OR (taskId IS NOT NULL AND commandType IN ('assign','work','correct','done-today'))))` |
 | LocalChange | `changeState` | `acknowledgmentState = 'pending'` |
 | LocalChange | `changeTargetV3` | ` (taskId IS NOT NULL) + (pillarId IS NOT NULL) + (projectId IS NOT NULL) + (objectiveId IS NOT NULL) + (contextId IS NOT NULL) = 1 AND (payloadVersion = 3 OR contextId IS NULL)` |
 | LocalChange | `changePayloadV3` | ` ((payloadVersion = 1 AND taskId IS NOT NULL) OR payloadVersion IN (2,3)) AND localRevision > 0 AND JSON_VALID(immutablePayload)` |
@@ -387,9 +370,6 @@ Expressions below come from cumulative SQL (whitespace normalized), with removed
 | WorkEntry | `workByCommand` | `datasetId, commandId` |
 | WorkEntry | `workByCorrection` | `datasetId, taskId, correctsEntryId` |
 | WorkEntry | `workByVoidCommand` | `datasetId, voidedByCommandId` |
-| TaskDayDisposition | `dayByStatus` | `datasetId, workDate, dayStatus, taskId` |
-| TaskDayDisposition | `dayByClosure` | `datasetId, closureCommandId` |
-| TaskDayDisposition | `dayByCommand` | `datasetId, lastCommandId` |
 | CommandRecord | `commandTaskHistory` | `datasetId, taskId, resultingRevision` |
 | CommandRecord | `commandPillarHistory` | `datasetId, pillarId, resultingRevision` |
 | CommandRecord | `commandProjectHistory` | `datasetId, projectId, resultingRevision` |
@@ -434,4 +414,4 @@ Migration SHA-256 values:
 
 - `001_PersistentTaskFoundation.sql`: `bb901d7580398893b5c04ee263f813b9d05873eb4bae08e0daf377faf73b0ea0`
 - `002_OrganizationalManagement.sql`: `7de311935843e4fc04cbca74d025d9f38986a4154d70bdd29b35a2820f87b736`
-- `003_ContextsAndDailyWork.sql`: `86e4a84969a6eb36e77682ef2b8410546dbd511607a11840c817568c294abf32`
+- `003_ContextsAndDailyWork.sql`: `b2a5d4921f1a8c670882bc2f97ab36319dd14118884592f7ef17b8a17d2db507`

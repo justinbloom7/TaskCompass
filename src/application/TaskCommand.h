@@ -12,7 +12,7 @@ struct TaskPriorityCommand {
    std::int64_t priority;
 };
 
-enum class TaskOperation { CREATE, EDIT, COMPLETE, REOPEN, UNDO, REDO };
+enum class TaskOperation { CREATE, EDIT, COMPLETE, REOPEN, UNDO, REDO, DONE_TODAY };
 
 struct TaskCommand {
    TaskOperation operation = TaskOperation::CREATE;
@@ -24,6 +24,8 @@ struct TaskCommand {
    bool allowArchivedDestination = false;
    std::optional<std::vector<RevisionCheck>> expectedWorkspace = {};
    std::optional<WorkDay> workDay = {};
+   std::optional<TaskType> typeChange = {};
+   std::optional<std::optional<std::string>> dueDateChange = {};
 };
 
 }

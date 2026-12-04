@@ -118,7 +118,7 @@ void exercise(const DatabaseConfig &config, const QString &directory, const std:
    CommandService a(repository, dataset, [&] { return clock; }, newId);
    CommandService b(observer, dataset, [&] { return clock; }, newId);
    const auto initial = a.read();
-   require(initial.contexts.empty() && initial.workEntries.empty() && initial.dispositions.empty()
+   require(initial.contexts.empty() && initial.workEntries.empty()
            && initial.tasks.size() == 2, "Expected the fresh schema-3 baseline of two synthetic tasks.");
    const auto id = initial.tasks.front().id;
    const auto anchor = initial.tasks.back().id;
@@ -165,9 +165,6 @@ void exercise(const DatabaseConfig &config, const QString &directory, const std:
    require(task(moved, id).priority == 2 && assignment && assignment->contextId == context.id,
            "Native cross-context move did not persist.");
    const auto day = utcWorkDay(clock);
-   const auto daily = [&](DailyOperation op) {
-      return a.execute(DailyCommand{op, id, task(a.read(), id).localRevision, day});
-   };
    const auto session = a.execute(DailyCommand{DailyOperation::ADD_SESSION, id, task(a.read(), id).localRevision,
                                  day, "UTF-8 \xc3\xa9"}).daily->work.front().after;
    const auto beforeDates = a.read();
@@ -179,22 +176,25 @@ void exercise(const DatabaseConfig &config, const QString &directory, const std:
    };
    rollback(5, correction); // Root, audit, void projection, two work rows, outbox.
    correction();
-   rollback(3, [&] { daily(DailyOperation::DONE_TODAY); }); // Existing work suppresses the closure marker.
-   const auto closure = daily(DailyOperation::DONE_TODAY);
+   TaskCommand edit{TaskOperation::EDIT, id, task(a.read(), id).localRevision, task(a.read(), id).title, {}};
+   edit.typeChange = TaskType::REPEATABLE;
+   edit.dueDateChange.emplace("2024-12-20");
+   a.execute(edit);
+   TaskCommand done{TaskOperation::DONE_TODAY, id, task(a.read(), id).localRevision, {}, {}};
+   done.workDay = day;
+   rollback(2, [&] { a.execute(done); });
+   const auto advance = a.execute(done);
    ++clock;
    a.undo();
-   const auto reopened = b.read();
-   const auto openDay = findDayDisposition(reopened, id, day.date);
-   require(utcWorkDay(clock).date != day.date && openDay && !openDay->closureCommandId,
-           "Undo after UTC midnight targeted the wrong date.");
+   require(utcWorkDay(clock).date != day.date && task(b.read(), id).dueDate == "2024-12-20",
+           "Undo after UTC midnight did not restore the original due date.");
    a.redo();
    const auto observed = b.read();
-   const auto closedDay = findDayDisposition(observed, id, day.date);
    const auto original = findWorkEntry(observed, session.id);
-   require(closedDay && closedDay->closureCommandId && original && original->voidedAt && original->note == session.note
-           && observer.operationCommitted(closure.operationId, dataset)
+   require(task(observed, id).dueDate == "2025-01-01" && original && original->voidedAt && original->note == session.note
+           && observer.operationCommitted(advance.operationId, dataset)
            && !observer.operationCommitted(newId(), dataset), "Daily projection or commit-resolution lookup differs.");
-   std::cout << "Native bindings, stale anchor, participant rollback, corrections, midnight undo/redo and receipt lookup passed.\n";
+   std::cout << "Native bindings, stale anchor, rollback, corrections, midnight undo/redo and receipt lookup passed.\n";
 }
 
 }

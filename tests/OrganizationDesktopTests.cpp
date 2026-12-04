@@ -12,6 +12,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDateEdit>
 #include <QDialogButtonBox>
 #include <QLineEdit>
 #include <QLabel>
@@ -188,6 +189,8 @@ private slots:
       settings.setValue("calendarZone", QByteArray("America/Denver"));
       auto store = std::make_shared<MemoryWorkspaceRepository>();
       store->snapshot = taskOrderSample();
+      store->snapshot.tasks.front().type = TaskType::REPEATABLE;
+      store->snapshot.tasks.front().dueDate = "2026-02-01";
       const auto id = store->snapshot.tasks.front().id;
       auto now = QDateTime::fromString("2026-03-08T06:59:59Z", Qt::ISODate).toMSecsSinceEpoch();
       PersistentTaskWindow window(factory(store), nullptr, [&] { return now; });
@@ -205,69 +208,80 @@ private slots:
          }
          return QModelIndex{};
       };
-      table->selectRow(0);
-      auto *disposition = window.findChild<QAction *>("todayDispositionAction");
-      auto *closed = window.findChild<QCheckBox *>("closedTodayOnly");
-      QTRY_VERIFY(disposition->isEnabled());
-      auto worked = taskIndex(PersistentTaskModel::WORKED_COLUMN);
-      QCOMPARE(worked.data(Qt::CheckStateRole).toInt(), int(Qt::Unchecked));
-      QVERIFY(model->setData(worked, Qt::Checked, Qt::CheckStateRole));
-      QTRY_VERIFY(!controller->isBusy());
-      QCOMPARE(taskIndex(PersistentTaskModel::WORKED_COLUMN).data(Qt::CheckStateRole).toInt(), int(Qt::Checked));
-      QCOMPARE(controller->workspace().workEntries.front().date, std::string("2026-03-07"));
-      disposition->trigger();
-      QTRY_VERIFY(!controller->isBusy());
-      QCOMPARE(disposition->text(), QString("Resume Today"));
-      QCOMPARE(taskIndex(PersistentTaskModel::DAY_COLUMN).data().toString(), QString("Done for today"));
-      closed->setChecked(true);
-      QCOMPARE(model->rowCount(), 1);
-      QVERIFY(!table->dragEnabled());
-
-      // Offset calculation must use the selected zone even when UTC and local dates differ.
+      const auto done = [&] { return taskIndex(PersistentTaskModel::DONE_TODAY_COLUMN); };
+      QVERIFY(done().flags().testFlag(Qt::ItemIsUserCheckable));
+      QVERIFY(!taskIndex(PersistentTaskModel::STATUS_COLUMN).flags().testFlag(Qt::ItemIsEnabled));
+      QVERIFY(!model->setData(taskIndex(PersistentTaskModel::STATUS_COLUMN), Qt::Checked, Qt::CheckStateRole));
+      QVERIFY(model->setData(done(), Qt::Checked, Qt::CheckStateRole));
+      QTRY_COMPARE(taskIndex(PersistentTaskModel::DUE_DATE_COLUMN).data().toString(), QString("2026-03-08"));
+      QCOMPARE(done().data(Qt::CheckStateRole).toInt(), int(Qt::Unchecked));
+      QCOMPARE(taskIndex(PersistentTaskModel::ALLOCATION_COLUMN).data().toString(), QString("Allocated"));
+      QVERIFY(!window.findChild<QCheckBox *>("closedTodayOnly"));
       now += 1000;
-      auto *timer = window.findChild<QTimer *>("workDayTimer");
-      QVERIFY(timer);
-      QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
-      QCOMPARE(model->rowCount(), 0);
-      closed->setChecked(false);
-      QCOMPARE(taskIndex(PersistentTaskModel::WORKED_COLUMN).data(Qt::CheckStateRole).toInt(), int(Qt::Unchecked));
       controller->undo();
-      QTRY_VERIFY(!controller->isBusy());
-      const auto *oldDay = findDayDisposition(controller->workspace(), id, "2026-03-07");
-      QVERIFY(oldDay && !oldDay->closureCommandId);
-      QVERIFY(!findDayDisposition(controller->workspace(), id, "2026-03-08"));
+      QTRY_COMPARE(taskIndex(PersistentTaskModel::DUE_DATE_COLUMN).data().toString(), QString("2026-02-01"));
+      controller->redo();
+      QTRY_COMPARE(taskIndex(PersistentTaskModel::DUE_DATE_COLUMN).data().toString(), QString("2026-03-08"));
+      QVERIFY(controller->workspace().workEntries.empty());
+   }
 
-      table->selectRow(0);
-      auto *session = window.findChild<QAction *>("addWorkSessionAction");
-      QVERIFY(session->isEnabled());
-      const auto beforeCancel = store->receipts.size();
-      bool askedAboutOriginal = false;
-      const auto crossMidnight = [&](bool keep) {
-         QTimer::singleShot(0, [&]() {
-            auto *input = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
-            if (!input) { return; }
-            now += 86400000;
-            input->setTextValue("midnight session");
-            QTimer::singleShot(0, [&]() {
-               auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-               if (!prompt) { return; }
-               askedAboutOriginal = prompt->text().contains("original date 2026-03-08");
-               prompt->button(keep ? QMessageBox::Yes : QMessageBox::Cancel)->click();
-            });
-            input->accept();
+   void dailyTaskEditorSetsAndClearsDueDate() {
+      auto store = std::make_shared<MemoryWorkspaceRepository>();
+      store->snapshot = taskOrderSample();
+      PersistentTaskWindow window(factory(store));
+      window.show();
+      auto *controller = window.findChild<PersistentTaskController *>();
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy());
+      const auto edit = [&](const char *actionName, const std::function<void(QDialog *)> &apply) {
+         auto *action = window.findChild<QAction *>(actionName);
+         QVERIFY(action && action->isEnabled());
+         QTimer::singleShot(0, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            apply(dialog);
+            dialog->accept();
          });
-         session->trigger();
+         action->trigger();
       };
-      crossMidnight(false);
-      QVERIFY(askedAboutOriginal);
-      QCOMPARE(store->receipts.size(), beforeCancel);
-      now -= 86400000;
-      askedAboutOriginal = false;
-      crossMidnight(true);
-      QTRY_VERIFY(!controller->isBusy());
-      QVERIFY(askedAboutOriginal);
-      QCOMPARE(store->receipts.size(), beforeCancel + 1);
-      QCOMPARE(controller->workspace().workEntries.back().date, std::string("2026-03-08"));
+      edit("newTaskAction", [](QDialog *dialog) {
+         dialog->findChild<QLineEdit *>("titleEdit")->setText("Dated capture");
+         auto *type = dialog->findChild<QComboBox *>("taskType");
+         auto *enable = dialog->findChild<QCheckBox *>("hasDueDate");
+         auto *date = dialog->findChild<QDateEdit *>("dueDate");
+         QCOMPARE(type->currentIndex(), 0);
+         QVERIFY(!enable->isChecked() && !date->isEnabled());
+         type->setCurrentIndex(1);
+         enable->setChecked(true);
+         date->setDate(QDate(2026, 4, 15));
+      });
+      const auto captured = [&] {
+         const auto tasks = controller->tasks();
+         const auto found = std::ranges::find(tasks, std::string("Dated capture"), &Task::title);
+         return found == tasks.end() ? Task{} : *found;
+      };
+      QTRY_VERIFY(captured().dueDate == "2026-04-15");
+      const auto id = captured().id;
+      QCOMPARE(captured().type, TaskType::REPEATABLE);
+      auto *table = window.findChild<QTableView *>("persistentTaskTable");
+      for (int row = 0; row < table->model()->rowCount(); ++row) {
+         const auto index = table->model()->index(row, PersistentTaskModel::TITLE_COLUMN);
+         if (index.data(Qt::UserRole).toString().toStdString() == id) { table->selectRow(row); break; }
+      }
+      edit("editTaskAction", [](QDialog *dialog) {
+         auto *due = dialog->findChild<QDateEdit *>("dueDate");
+         QCOMPARE(due->date(), QDate(2026, 4, 15));
+         due->setDate(QDate(2026, 4, 20));
+      });
+      QTRY_VERIFY(captured().dueDate == "2026-04-20");
+      edit("editTaskAction", [](QDialog *dialog) {
+         dialog->findChild<QCheckBox *>("hasDueDate")->setChecked(false);
+         dialog->findChild<QComboBox *>("taskType")->setCurrentIndex(0);
+      });
+      QTRY_VERIFY(!captured().dueDate && captured().type == TaskType::CONSUMABLE);
+      controller->undo();
+      QTRY_VERIFY(captured().dueDate == "2026-04-20" && captured().type == TaskType::REPEATABLE);
+      controller->redo();
+      QTRY_VERIFY(!captured().dueDate && captured().type == TaskType::CONSUMABLE && captured().id == id);
    }
 
    void taskMoveKeyboardAndEligibility() {
@@ -760,13 +774,18 @@ int main(int argc, char **argv) {
    QTemporaryDir settings; if (!settings.isValid()) { return 1; }
    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
    const auto arguments = application.arguments();
-   const bool daily = arguments == QStringList{arguments.front(), "--manual-daily-work"};
+   const bool daily = arguments == QStringList{arguments.front(), "--manual-daily-work"}
+                   || arguments == QStringList{arguments.front(), "--manual-daily-tasks"};
    if (daily || arguments == QStringList{arguments.front(), "--manual-task-order"}) {
       auto store = std::make_shared<MemoryWorkspaceRepository>();
       store->snapshot = taskOrderSample(!daily);
       if (daily) {
          QSettings fixtureSettings(QSettings::IniFormat, QSettings::UserScope, "TaskCompass", "Desktop");
          fixtureSettings.setValue("calendarZone", QByteArray("UTC"));
+         store->snapshot.tasks[0].dueDate = "2026-01-15";
+         store->snapshot.tasks[1].type = TaskType::REPEATABLE;
+         store->snapshot.tasks[1].dueDate = "2026-01-14";
+         store->snapshot.tasks[2].dueDate = "2026-01-20";
          store->snapshot.legacyCompletions.push_back({store->snapshot.tasks.front().id, 1735689600000LL, true});
       }
       auto fixtureTime = QDateTime::fromString("2026-01-15T23:59:00Z", Qt::ISODate).toMSecsSinceEpoch();
@@ -775,9 +794,7 @@ int main(int argc, char **argv) {
          auto *advance = new QShortcut(QKeySequence("F12"), &window);
          QObject::connect(advance, &QShortcut::activated, &window, [&] {
             fixtureTime += 86400000;
-            if (auto *timer = window.findChild<QTimer *>("workDayTimer")) {
-               QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection);
-            }
+            window.statusBar()->showMessage("Fixture clock advanced one day");
          });
       }
       window.setWindowTitle(daily ? "TaskCompass — Stage E offline fixture" : "TaskCompass — Stage D offline fixture");

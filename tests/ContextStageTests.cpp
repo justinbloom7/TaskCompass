@@ -482,23 +482,25 @@ void mixedCommandHistoryTests() {
    f.assign(anchor.id, destination.id);
    f.commands.execute(TaskPriorityCommand{anchor.id, f.repo.snapshot.tasks.back().localRevision, 2});
    const auto task = [&] { return std::get<Task>(*findEntity(f.repo.snapshot, entityKey(moving))); };
+   TaskCommand date{TaskOperation::EDIT, moving.id, task().localRevision, moving.title, {}};
+   date.dueDateChange.emplace("2025-01-02");
+   f.commands.execute(date);
    const auto initial = task();
    const auto initialLink = primaryContext(f.repo.snapshot, moving.id)->id;
    const auto move = previewTaskMove(f.repo.snapshot, {moving.id, destination.id, TaskMovePosition::BEFORE, anchor.id});
    f.commands.execute(move);
    const auto moved = task();
    const auto day = utcWorkDay(f.now);
-   f.commands.execute(DailyCommand{DailyOperation::DONE_TODAY, moving.id, task().localRevision, day});
-   const auto *closed = findDayDisposition(f.repo.snapshot, moving.id, day.date);
-   check(closed && closed->closureCommandId && workedOn(f.repo.snapshot, moving.id, day.date));
+   f.commands.execute(TaskCommand{TaskOperation::DONE_TODAY, moving.id, task().localRevision, {}, {}, {}, false, {}, day});
+   check(!task().dueDate && f.repo.snapshot.workEntries.empty());
    f.commands.execute(TaskCommand{TaskOperation::COMPLETE, moving.id, task().localRevision, {}, {},
                                   {}, false, {}, day});
    check(task().status == TaskStatus::COMPLETED);
 
    f.commands.undo();
-   check(task().status == TaskStatus::ACTIVE && workedOn(f.repo.snapshot, moving.id, day.date));
+   check(task().status == TaskStatus::ACTIVE && !task().dueDate);
    f.commands.undo();
-   check(!findDayDisposition(f.repo.snapshot, moving.id, day.date)->closureCommandId);
+   check(task().dueDate == initial.dueDate);
    check(!workedOn(f.repo.snapshot, moving.id, day.date));
    f.commands.undo();
    check(task().priority == initial.priority && task().manualOrderKey == initial.manualOrderKey);
@@ -508,8 +510,7 @@ void mixedCommandHistoryTests() {
    check(primaryContext(f.repo.snapshot, moving.id)->contextId == destination.id);
    f.commands.redo();
    f.commands.redo();
-   check(task().status == TaskStatus::COMPLETED && workedOn(f.repo.snapshot, moving.id, day.date));
-   check(findDayDisposition(f.repo.snapshot, moving.id, day.date)->closureCommandId.has_value());
+   check(task().status == TaskStatus::COMPLETED && !task().dueDate);
 }
 
 void taskMoveNormalizationTests() {
@@ -630,7 +631,7 @@ void modelAndCodecTests(const QStringList &arguments) {
    auto wrong = fixtureRuntime;
    wrong.databaseName = "taskcompass_dev";
    rejects([&] { wrong.validate(); });
-   check(MigrationRunner::migrationStatements(3).size() == 8 && MigrationRunner::tableNamesForVersion(3).size() == 13);
+   check(MigrationRunner::migrationStatements(3).size() == 8 && MigrationRunner::tableNamesForVersion(3).size() == 12);
    check(arguments.size() == 3);
    QFile resource(arguments[1]);
    check(resource.open(QIODevice::ReadOnly) && resource.readAll() == MigrationRunner::migrationSql(3));

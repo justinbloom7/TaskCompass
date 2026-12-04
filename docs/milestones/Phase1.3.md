@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. The daily-task correction is under design review. All further live validation is on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. The daily-task correction passed targeted Linux offline validation. Native Windows and interactive review are pending. All further live validation is on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -3712,3 +3712,132 @@ fixture applied or attempted original migration 003. Approve the corrective
 source plan and the corresponding migration path before implementation.
 Further live validation stays on hold, including the previously requested
 revision transition, F-DB-02 and migration 003.
+
+### Corrective implementation and offline validation
+
+The owner approved the correction and confirmed original migration 003 was
+never attempted or applied. The owner also approved direct optional date
+editing in New Task and Edit Task. This supersedes the earlier proposal to
+defer date entry. The daily planning wizard and advanced recurrence remain
+deferred.
+
+The domain, command service, receipts, codecs, MariaDB workspace projection
+and Qt UI now carry task type and nullable date. The editor uses a calendar
+popup with an explicit **Set due date** checkbox. The task grid shows
+**Done for Today**, **Completed**, **Due date**, **Allocation** and
+**Task type**. Repeatable completion is disabled both in the grid and the
+Task menu and rejected in the service. Completed Consumable tasks keep
+their dates. Manual type/date edits and Done for Today are undoable. Date
+advance uses captured local date plus one calendar day and redo restores
+the recorded result. The Work History dialog retains session entry,
+correction and completion history. The primary Worked Today and closure
+controls, closed-only filter and disposition transaction paths are retired.
+
+The revised 003 places the task type/date ALTER at the final DDL position,
+previously occupied by the disposition CREATE. This retains eight DDL
+statements and the existing ten completed journal steps. The revised
+schema includes Task type/lifecycle and date checks, the `done-today`
+audit kind, and no TaskDayDisposition. The verifier checks old data
+preservation and the new legacy defaults. No migration or grant was run.
+Original 003 is preserved at revision
+`417890b32c98b2a2d863d3771c7831a67c41a93f` with SHA-256
+`86e4a84969a6eb36e77682ef2b8410546dbd511607a11840c817568c294abf32`.
+Revised 003 SHA-256 is
+`b2a5d4921f1a8c670882bc2f97ab36319dd14118884592f7ef17b8a17d2db507`.
+Migrations 001/002 and their schema registry are unchanged.
+
+Regenerated the schema-3 manifest and the Mermaid Markdown and SVG using
+`python3 docs/diagrams/GenerateDatabaseSchema.py --manifest-only` and
+`python3 docs/diagrams/GenerateDatabaseSchema.py`. Chromium required an
+escalated local render because its sandbox startup failed inside the
+workspace sandbox. `python3 docs/diagrams/GenerateDatabaseSchema.py --check`
+verified 12 tables, 123 columns, 29 SQL FKs and two logical references.
+Native GUI review of the rendered layout remains pending.
+
+Source changes are in Task, CommandService, the daily-work/receipt types,
+persistent Qt window/model/filter, workspace persistence and codec,
+migration runner, validation grants/probe, schema artifacts and focused
+tests. Windows launchers 16/17 add separate build and evidence selection.
+The offline test inventory is unchanged. The credential policy and prior
+evidence remain intact.
+
+```bash
+cmake -S . -B /tmp/taskcompass-daily-correction -G Ninja -DBUILD_TESTING=ON
+cmake --build /tmp/taskcompass-daily-correction --parallel 4
+cmake --build /tmp/taskcompass-daily-correction --target TaskCompassSchema3Probe --parallel 4
+for key in "${!TASKCOMPASS_@}"; do unset "$key"; done
+unset MYSQL_PWD
+bash scripts/environment-report.sh --build-dir /tmp/taskcompass-daily-correction \
+  --output-dir /tmp/taskcompass-daily-correction/evidence --context phase13-daily-correction-linux
+python3 scripts/phase13/run-stage-e-offline.py --platform linux --tier acceptance \
+  --build-dir /tmp/taskcompass-daily-correction \
+  --evidence-dir /tmp/taskcompass-daily-correction/evidence/acceptance-final
+```
+
+CentOS Stream 9 with Qt 6.10.3 passed the 12-test database-free acceptance
+tier in 3.90 seconds, with 20 deferred. The first attempt passed 10/12.
+It caught an outdated table-count assertion, an omitted disabled flag for
+Repeatable completion, and missing navigation signal connections. The
+final run exercises those corrections, the manual date editor via Qt tests,
+UTC versus Denver midnight, mixed receipts, work corrections and Stage B–D
+regressions. The standalone native probe built and was not executed.
+Evidence is under `/tmp/taskcompass-daily-correction/evidence/`, including
+`acceptance-final/selection.json`,
+`acceptance-final/ctest-inventory.json` and
+`environment-2026-12-04T001246.757701_0000-f8d21e6b.json`.
+The source revision is the original HEAD plus the corrective working-tree
+changes. No full suite or live fixture operation ran.
+
+### Corrective native and interactive acceptance
+
+On the reviewed clean source in a native Windows MSYS2 UCRT64 terminal:
+
+```bash
+bash scripts/phase13/16-daily-build.sh
+bash scripts/phase13/17-daily-test.sh
+```
+
+Expect the reviewed offline inventory with 12 executed and 22 deferred
+by default. Keep `build-ucrt64-daily-correction/run.*/evidence/`.
+The scripts sanitize inherited database configuration and check the entire
+inventory before running the selected tier. Report the build revision
+and test/evidence summary before manual review. No native Windows result
+has been received yet.
+
+Launch the memory-only interactive fixture from the repository root.
+On Linux use the corrected build directory:
+
+```bash
+/tmp/taskcompass-daily-correction/OrganizationDesktopTests --manual-daily-tasks
+```
+
+On Windows use the most recent successful stage 16 build:
+
+```bash
+run=$(cat build-ucrt64-daily-correction/latest)
+"build-ucrt64-daily-correction/$run/OrganizationDesktopTests.exe" --manual-daily-tasks
+```
+
+The starting clock is January 15, 2026 at 23:59 UTC. Home A is Consumable
+with due date January 15, Home B is Repeatable with due date January 14,
+and Home C is Consumable with due date January 20. Restarting this fixture
+resets sample data. Report each checkpoint as PASS or FAIL on each platform.
+
+| Checkpoint | Actions and expected result |
+| --- | --- |
+| EC-01 | Open New Task. Verify Consumable and Set due date off. Enter a title, select Repeatable, enable Set due date, choose January 19 and save. Verify Repeatable, January 19 and Allocated appear in its row. |
+| EC-02 | Edit the new task. Change the date to January 21 and save. Edit again, clear Set due date and change to Consumable. Verify Unallocated and no date. Undo and redo the last edit to verify both type and exact date restore and clear together. |
+| EC-03 | On Home A, check Done for Today. Verify the date clears, Allocation becomes Unallocated, and the row is still active with Done for Today unchecked. Undo restores January 15. Redo clears it. |
+| EC-04 | On Home B, activate Done for Today with the keyboard (focus the checkbox cell and press Space). Verify January 16, even though the previous date was January 14. Verify Completed is disabled in the grid and Task menu. Press F12 to advance the fixture clock by one day, then undo and redo. Verify January 14 then January 16. |
+| EC-05 | Complete Home C. Enable Show completed tasks and verify January 20 is still shown. Reopen via its Completed checkbox or Task menu. It is active and Allocated with January 20. Turn Show completed tasks off. |
+| EC-06 | Open Task → Work History for Home A. Verify legacy history is visible. Add a work session, open history again, and replace its note. Verify history records the original and correction. Verify Worked Today, Resume Today and the closed-only filter are absent. |
+| EC-07 | Cross-context drag a dated task, then undo, and perform a keyboard reorder. Verify the same task retains its type and date through both. Check another untouched task's date remains unchanged. |
+
+### Approval Requested — corrective native and interactive review
+
+Review the corrective source and Linux evidence, then validate the native
+Windows acceptance tier and manual checkpoints on both platforms. Live Stage
+12, revision transition to schema-changing source, migration 003 and Stage G
+remain on hold. The existing fixture transition guard rejects changed schema
+inputs by design. A separately reviewed transition for the accepted empty
+fixture is still required before using that fixture for live validation.

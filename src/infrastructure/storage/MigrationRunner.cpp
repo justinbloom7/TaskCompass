@@ -90,7 +90,7 @@ QStringList MigrationRunner::tableNamesForVersion(int version) {
    require(version >= 1 && version <= 3, "Unsupported schema version.");
    auto result = TABLES;
    if (version >= 2) { result.append({"MigrationAttempt", "Pillar", "Project", "Objective"}); }
-   if (version == 3) { result.append({"Context", "TaskContext", "WorkEntry", "TaskDayDisposition"}); }
+   if (version == 3) { result.append({"Context", "TaskContext", "WorkEntry"}); }
    return result;
 }
 
@@ -549,6 +549,9 @@ void MigrationRunner::applyContexts(const std::string &expectedDataset, const QS
          ++step;
       }
       requireShape(3);
+      require(query.exec("SELECT COUNT(*) FROM Task WHERE taskType <> 'consumable' OR dueDate IS NOT NULL")
+              && query.next() && query.value(0).toLongLong() == 0, "Task type or due-date migration defaults differ.");
+      query.finish();
       require(schema2DataDigest() == originalData, "Schema 2 projections changed. Preserve and investigate.");
       const auto afterFingerprint = fingerprint(3);
       require(database.transaction(), "Cannot start 003 metadata transaction.");
