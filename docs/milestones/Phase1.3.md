@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03, F-DB-04 and F-DB-05a are accepted. All seven primary Linux Stage F database checkpoints are accepted. The owner reported PASS for native Windows Stage F stages 18–26 after recovery. The Stage 26 summary is reconciled. Formal Stage F acceptance is pending. Stage G remains on hold.**
+**Current status — Stages A–E, including corrective Stage E, are accepted. Stage F offline and primary database validation are formally accepted on Linux and native Windows. Extended database scenarios remain open. Stage G execution awaits approval.** See the [Stage G runbook](#stage-g-final-execution-runbook).
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -4956,3 +4956,202 @@ tests, access either database, or independently read the Windows dumps.
 **Approval Requested — formal Stage F acceptance.** The primary Windows
 and Linux validation records are reconciled. Review the results and the
 extended scenario gaps recorded above. Stage G remains a separate decision.
+
+### 2026-12-03 — Formal Stage F acceptance
+
+The owner formally accepted Stage F primary validation on Linux and native
+Windows, including the reconciled Stage 26 summary and the successful Stage 19
+ACL and Stage 23 restart recoveries. This closes the earlier Stage F approval
+requests. Both Windows interruptions remain part of the record. Preserve the
+original and corrected fixtures, tools builds and provenance, dumps, logs,
+checksums and recovery markers on both platforms. The accepted Linux and Windows
+schema-3 fingerprints agree. Stage G uses the accepted native QMYSQL, restart
+and restore results from Stage F for durable persistence coverage.
+
+## Stage G final execution runbook
+
+### Scope and preparation
+
+Use the same approved, clean committed revision on both platforms. The owner
+will commit and distribute the package after review. Run once from the
+repository root on CentOS Stream 9 and in native Windows MSYS2 UCRT64,
+respectively. Use the project’s installed Qt, Ninja, CMake and Python
+toolchain, including native UCRT64 Python on Windows. Run the GUI from an
+interactive desktop. Close the fixture after completing the checklist.
+
+The new scripts use separate fresh `build-phase13-stage-g-linux` and
+`build-phase13-stage-g-windows` roots. Stage 27 or 30 records the revision,
+environment, build logs and executable hashes. Subsequent scripts verify the
+pinned revision and binaries and carry paths forward automatically. The test
+script checks the complete CTest inventory before execution and rejects live
+database entries, missing tests and unreviewed entries. It then runs the
+existing full offline tier once. Focused and acceptance tiers remain available
+through the existing development workflow. The GUI launcher uses the existing
+memory-only Stage E fixture, with synthetic data and temporary settings. This
+package requires no MariaDB credentials or live connections.
+
+The files added are the seven launchers below, `scripts/phase13/stage-g.sh`,
+`scripts/phase13/stage-g.py` and the standalone
+`tests/Phase13StageGMocks.py`. Application code, schema and migration SQL
+are outside the changes. The committed diff from the Windows Stage 26
+revision `82ec4c1fd079d84b13c64e8b69e14a7159fece1b` to preparation
+baseline `487f9dff7853b2abf50290080ca0639a33e2cd05` contains only this
+milestone document. Preparation checks used
+`python3 tests/Phase13StageGMocks.py` (PASS on both simulated platform
+paths) and `python3 tests/DatabaseSchemaTests.py` (6 passed, 12 tables,
+123 columns, 29 SQL FKs and 2 logical references verified). The mocks cover
+prerequisite refusal, revision drift, evidence preservation and the successful
+build-to-summary sequence. They do not establish native execution results.
+Bash syntax checks and `git diff --check` passed.
+The [requirements](../Requirements.md), [interactions](../Interactions.md),
+[architecture](../Architecture.md), [data model](../DataModel.md) and
+[schema diagram](../diagrams/DatabaseSchema.md) define the current review
+baseline. The final full inventory includes diagram and migration preview
+checks.
+
+### Run in order
+
+Linux, from a native terminal:
+
+```bash
+bash scripts/phase13/27-stage-g-linux-build.sh
+bash scripts/phase13/28-stage-g-linux-regression.sh
+bash scripts/phase13/29-stage-g-linux-gui.sh
+bash scripts/phase13/33-stage-g-summary.sh
+```
+
+Windows, from a native MSYS2 UCRT64 terminal:
+
+```bash
+bash scripts/phase13/30-stage-g-windows-build.sh
+bash scripts/phase13/31-stage-g-windows-regression.sh
+bash scripts/phase13/32-stage-g-windows-gui.sh
+bash scripts/phase13/33-stage-g-summary.sh
+```
+
+Run each command individually. Expect build PASS, full offline regression
+PASS with **32/32 Linux** or **34/34 Windows**, followed by successful
+GUI fixture exit and summary generation. During the GUI stage, perform all
+four checkpoints below and record their outcomes before closing the window.
+A successful GUI exit and Stage 33 PASS only establish that the session
+and artifacts were recorded. If any command fails or any manual checkpoint
+fails, stop and report the stage, exact output and evidence path. A missing
+PASS after returning to the shell is an interruption. Leave the run
+directory intact. The scripts refuse to overwrite stage evidence. Review
+the failure before choosing a recovery or deciding which validation to
+repeat.
+
+### Integrated GUI checkpoints
+
+Run G-01 through G-04 in order in one session per platform. The fixture
+opens as **TaskCompass — Stage E offline fixture**. It starts on January 15,
+2026 at 23:59 UTC. Dates below are in 2026. Keep the default grouping and
+filters unless the checkpoint says to change them. If needed, use
+**View → Clear Filters and Enable Task Reordering**. Use the **Task** menu
+on the selected row for context, priority, move and history actions.
+
+1. **G-01 — Context, priority and order.** Verify **Home A** starts in
+   **Home**, priority **5**, due **January 15**, and that **No context**
+   sorts last. Select Home A and use **Task → Set Context...** to assign
+   **Office**, then **Task → Set Priority...** to set **4**. Verify it sits
+   between **Office urgent** (1) and **Office later** (7) with its due date
+   retained. Type `Home A` in **Filter tasks**. Verify it narrows the task
+   list and **Task → Move Task** is disabled. Clear the filter. Drag Home A
+   over the upper half of Office urgent. Expect one preview naming Office,
+   priority 1 and Office urgent, and a line above the row. Drop and verify
+   Home A lands immediately before Office urgent at priority 1. Select
+   Home A, open **Task → Move Task** (Ctrl+Alt+M), choose **Home** and
+   **Before Home B**, and confirm. Expect Home A before Home B at priority
+   5 with January 15 still displayed. Check Office urgent and Office later
+   retain their priorities.
+2. **G-02 — Dates and daily actions.** **Home A** starts this checkpoint
+   active and Consumable. Edit its date to **January 18**, save, then edit
+   again and turn off **Set due date**. Verify **Unallocated** and an
+   empty date. Edit again and set **January 19**. Verify **Allocated**.
+   Click **Done for Today** for Home A. Verify its date clears, the
+   checkbox returns to unchecked and the task remains active. Undo once
+   to restore January 19 and redo to clear it again. **Home B** is
+   Repeatable with **January 14**. Verify its **Completed** checkbox is
+   disabled. Click **Done for Today** on Home B and expect **January 16**.
+   Press **F12** once and confirm the clock-advance message. Undo and
+   redo Home B's action. Verify **January 14** then **January 16**, with
+   context, priority and order preserved. **Home C** still shows
+   **January 20**.
+3. **G-03 — Work correction and completion.** Select **Home A** and open
+   **Task → Work History...**. Verify its legacy completion is listed.
+   Use **Add Work Session...** and enter the note `Draft`. Reopen Work
+   History, select the row containing `Draft`, click
+   **Replace with Session...**, replace the note with `Reviewed` and
+   confirm. Reopen Work History to verify the replacement is effective
+   and the original remains visible as history. Close the dialog and
+   complete **Home C**. Verify it disappears under default filters.
+   Enable **Show completed tasks**, verify Home C still displays
+   **January 20**, and reopen it by clearing its Completed checkbox.
+   Verify it returns to active and **Allocated** with January 20.
+   Turn **Show completed tasks** off.
+4. **G-04 — Mixed undo/redo.** With G-03 complete, use **Edit → Undo**
+   three times. Verify in order that Home C is completed again (use
+   **Show completed tasks** to inspect), Home C returns to active with
+   January 20, then Home A's effective work note returns to `Draft`.
+   Redo three times. Verify in order that the work note returns to
+   `Reviewed`, Home C completes with its date retained, then Home C
+   reopens with January 20. Verify the final ordering from G-01 and dates
+   from G-02 persist through these mixed operations. Restore default
+   filters and close the window.
+
+For each platform return the four checkpoint outcomes as **PASS**, **FAIL**
+or **NOT RUN**, with details for any mismatch. Return
+`build-phase13-stage-g-linux/evidence/summary/summary.json` and
+`build-phase13-stage-g-windows/evidence/summary/summary.json` with the
+consolidated report. Each summary contains the source revision, exact test
+inventory and timings, fixture exit and evidence hashes. Keep the timestamped
+environment reports and build logs in `evidence/build/`. Keep CTest logs,
+inventory and JUnit XML in `evidence/regression/`. If either run fails before
+the summary, report the failed checkpoint and its evidence directory.
+Stage F's native restart and ordered exports supply the persistence evidence.
+A new launch of the memory-only GUI fixture creates fresh synthetic state.
+
+### Remaining database scenarios and proposed disposition
+
+Each item below remains unexecuted or unresolved. Recommend deferring all
+seven from the primary Phase 1.3 acceptance package. The accepted production
+paths already have native migration, runtime, rollback, stale-revision,
+restart and schema-3 restore evidence. The deferred cases narrow those
+claims as follows.
+
+| Scenario | Residual risk and minimum future validation |
+| --- | --- |
+| Actual COMMIT acknowledgment loss | A client may lose the response after the server commits. Existing fault/revision evidence does not establish behavior at that network boundary. Use a disposable fixture and a targeted connection fault at COMMIT, then reconcile the command, outbox and task rows before retrying. |
+| Simultaneous lock contention | Sequential stale-revision checks leave lock waits, timeouts and deadlocks under simultaneous writers unverified. Coordinate two native sessions on one isolated conflicting row and verify bounded failure and atomicity. |
+| Exhaustive raw constraint rejection matrix | Verified schema metadata and selected runtime failures leave combinations of invalid raw writes uncovered. Use rollback-scoped invalid inserts/updates per constraint on both versions. |
+| Empty migration 003 rehearsal | The seeded upgrade passed. An empty schema-2 dataset could expose a distinct migration edge. Run 001–003 on a fresh empty disposable instance before relying on this path. |
+| Interrupted migration 003 rehearsals | Recovery from a partial DDL journal remains unverified. Interrupt representative steps, including DDL before progress recording, and verify refusal and the documented recovery on disposable copies. |
+| Schema-2 rollback backup restoration | Baseline backups were captured and hashed. Schema-3 restore does not prove schema-2 recovery. Restore the accepted synthetic schema-2 backup to a separate disposable instance, verify schema and ordered data, then check native schema-2 startup. Require this rehearsal before relying on that rollback procedure in a deployment. |
+| Original Windows Stage 23 interruption | Root cause remains unconfirmed. The preserved original dump and guarded recovery establish byte equality. Investigate runner exit and process lifetime on a fresh fixture if recurrence or support requirements justify reproducing the failure. |
+
+### Final Phase 1.3 acceptance criteria
+
+- Clean native builds and one complete offline regression run per platform
+  pass at the same approved revision, with zero failed, skipped or deferred
+  tests and no live tests in either inventory.
+- G-01 through G-04 pass on both platforms, with reports supplied by the
+  operator. Any defect resolution includes a documented impact review and
+  proportionate revalidation.
+- Reconcile the Stage G revision against the reviewed Stage F source and
+  corrected migration candidate. The Stage F schema-2 and schema-3
+  compatibility, migration, durable persistence, backup and restore findings
+  remain applicable. If application or schema differences invalidate those
+  findings, review the smallest relevant revalidation separately.
+- Record schema and design consistency results, all evidence paths,
+  outstanding limitations and the owner's explicit disposition of the
+  deferred scenarios. Obtain formal final Phase 1.3 acceptance separately
+  after reviewing the completed evidence.
+
+**Approval Requested — execute Stage G as one package.** Approve the final
+committed package for the exact Linux and Windows commands above and the
+memory-only interactive checklist. This covers fresh build/evidence roots and
+one full offline suite per platform. It requires no intermediate approvals
+between successful checkpoints. Stop on failure and preserve the failed
+state for review. All existing databases and historical evidence remain
+preserved. No Stage G build, regression suite or GUI acceptance session
+was run in preparation. Phase 1.4 remains outside this package.
