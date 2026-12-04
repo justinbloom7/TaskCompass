@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03, F-DB-04 and F-DB-05a are accepted. All seven primary Linux Stage F database checkpoints are accepted. Native Windows Stage F stages 18–26 are approved as one ordered operator run. Results are pending. Stage G remains on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. Linux F-DB-02 is accepted and corrected migration 003 passed. Linux F-DB-03, F-DB-04 and F-DB-05a are accepted. All seven primary Linux Stage F database checkpoints are accepted. The owner reported PASS for native Windows Stage F stages 18–26 after recovery. The Stage 26 summary is reconciled. Formal Stage F acceptance is pending. Stage G remains on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -4887,3 +4887,72 @@ verifies the original tools build and the compatible source transition.
 No rebuild or new fixture is required. The approval covers recovery of
 the existing stopped fixture and the comparison only. No recovery
 operation ran during this handoff.
+
+### Native Windows Stage F — owner-reported end-to-end PASS
+
+The owner supplied the complete console history from native Windows 10
+build 19045, MSYS2 UCRT64, Qt Widgets 6.12.0 and MariaDB 13.0.2. The
+original Stage 18 build at `22dd518062e674e48c3a90de80b8d214d2ad757d`
+was reused. The run preserved both interruptions and recovered through
+the approved procedures:
+
+| Stage | Owner-reported outcome and evidence |
+| --- | --- |
+| 18 | Original build PASS. Guarded `--recover-stage19` PASS at `d5c9d8039746419b9b29fe9eea55252bae6d384b`. The old run was relocated to `build-ucrt64-stage-f-db-failed-stage19-22dd518`. The active run records reuse in `18-evidence/stage19-recovery.json`. |
+| 19 | Initial post-initializer ACL check failed as recorded above. Fresh provisioning PASS under the corrected ACL procedure. Evidence `fixture/11-evidence/`. |
+| 20 | Schema-2 bootstrap and synthetic baseline PASS. Evidence `fixture/12-evidence/`. |
+| 21 | Corrected migration 003 and schema-3 verification PASS. Evidence `fixture/13-evidence/`. |
+| 22 | Native runtime checks including privilege denial and rollback PASS. Evidence `fixture/14-evidence/`. |
+| 23 | First invocation interrupted after clean shutdown. Guarded `--recover-restart` then PASS at `82ec4c1fd079d84b13c64e8b69e14a7159fece1b`. Original first export retained in `fixture/14-restart-evidence/`; recovery evidence in `fixture/14-restart-recovery-evidence/`. PASS requires raw equality with the original capture. The cause of the first runner exit remains unverified. |
+| 24 | Schema-3 backup PASS. Evidence `fixture/15-evidence/`. |
+| 25 | Isolated port-3314 restore and logical comparison PASS. Evidence `fixture/15-restore-evidence/`. |
+| 26 | Offline completion and checksum summary PASS. Evidence `26-evidence/summary.json`. |
+
+Paths above are relative to
+`C:/Users/justin/repo/TaskCompass/build-ucrt64-stage-f-db`, except the
+preserved failed run, which is a sibling of that directory. This
+reconciliation uses owner console evidence. The native Windows summary
+file is not available in the Linux checkout. Obtain the exact Windows
+dataset UUID, schema fingerprint and dump hashes from the existing
+summary without rerunning any checkpoint:
+
+```bash
+cat build-ucrt64-stage-f-db/26-evidence/summary.json
+```
+
+Linux's seven primary checkpoints are already formally accepted. The
+reported Windows passes cover the Windows counterpart of that primary
+sequence. The Linux reconciliation's extended scenarios, including
+simultaneous lock contention, actual COMMIT response loss and the full
+raw constraint rejection matrix, were outside this run. No additional
+build, test or live operation was run in this review. Preserve primary,
+restore and failed fixtures on both platforms.
+
+**Approval Requested — formal Stage F acceptance.** Reconcile the saved
+Windows summary and review the primary results and remaining gaps.
+Stage G requires separate authorization.
+
+### Native Windows Stage 26 summary reconciled
+
+The owner supplied the saved `26-evidence/summary.json`. It lists
+checkpoints 18–26 at `82ec4c1fd079d84b13c64e8b69e14a7159fece1b`.
+The native Windows dataset UUID is
+`98a8ba33-87a1-4b89-ad5b-34bc4d4bde88`. Its schema-3 fingerprint is
+`a9157dcc7bab088959710127058f5c1fb74cf8faa2382e7e672f388205ef759a`,
+which matches the accepted Linux schema-3 fingerprint.
+
+| Windows artifact | SHA-256 |
+| --- | --- |
+| Restart `before.sql`, `after.sql` and restore `primary-rows.sql`, `restored-rows.sql` | `8f181e11057cc26a8a9e9ccb228a04d41a0f4d664122333c584744f724a2a6c4` |
+| `12-evidence/baseline-v2.sql` | `9b8aa5d1870ab228b9455f188f0665c970386a0f89037802d803b7c8662e0a14` |
+| `15-evidence/schema3.sql` | `a523f55e3a00d6928c10381581450230f127f7e690f069e81ae44c899dbffc17` |
+
+The owner-reported Stage 26 PASS confirms the script's byte-for-byte
+restart and restore comparisons and its verification of the saved backup
+hashes. This evidence review compared the supplied summary to the
+recorded checkpoint outcomes and Linux fingerprint. It did not rerun
+tests, access either database, or independently read the Windows dumps.
+
+**Approval Requested — formal Stage F acceptance.** The primary Windows
+and Linux validation records are reconciled. Review the results and the
+extended scenario gaps recorded above. Stage G remains a separate decision.
