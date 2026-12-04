@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. The daily-task correction passed targeted Linux offline validation. Native Windows and interactive review are pending. All further live validation is on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective native Windows acceptance is pending. All further live validation and Stage G are on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -3833,11 +3833,39 @@ resets sample data. Report each checkpoint as PASS or FAIL on each platform.
 | EC-06 | Open Task → Work History for Home A. Verify legacy history is visible. Add a work session, open history again, and replace its note. Verify history records the original and correction. Verify Worked Today, Resume Today and the closed-only filter are absent. |
 | EC-07 | Cross-context drag a dated task, then undo, and perform a keyboard reorder. Verify the same task retains its type and date through both. Check another untouched task's date remains unchanged. |
 
-### Approval Requested — corrective native and interactive review
+### 2026-12-03 — Corrective Stage E Linux acceptance
 
-Review the corrective source and Linux evidence, then validate the native
-Windows acceptance tier and manual checkpoints on both platforms. Live Stage
-12, revision transition to schema-changing source, migration 003 and Stage G
+The owner formally accepted the corrective Linux automated and interactive
+results. The automated evidence remains the previously recorded Linux
+12/12 offline acceptance run. The owner reported 7/7 interactive passes:
+
+| Checkpoint | Owner-reported Linux result |
+| --- | --- |
+| EC-01 — New task creation | PASS |
+| EC-02 — Manual editing | PASS |
+| EC-03 — Consumable Done for Today | PASS |
+| EC-04 — Repeatable Done for Today | PASS |
+| EC-05 — Permanent completion | PASS |
+| EC-06 — Work history and simplified interface | PASS |
+| EC-07 — Ordering regression | PASS |
+
+The owner did not supply a separate manual build revision or evidence
+directory. This update changed only the milestone document. The Linux
+tests were not repeated.
+
+### Approval Requested — corrective native Windows acceptance
+
+Use a clean native Windows MSYS2 UCRT64 checkout on `jb_20261122_ms1p3`
+containing corrective source revision `09aee2234a6ea59963dedcbdce928ff4c009d0be`.
+Run the [corrective native procedure](#corrective-native-and-interactive-acceptance)
+in order. Stage 16 builds the test fixture, then Stage 17 runs the default
+12-test offline acceptance tier. If both pass, launch the memory-only
+fixture from that same Stage 16 build and run EC-01 through EC-07 once.
+Send the build revision, Stage 17 test summary, evidence directory, and
+PASS/FAIL for each checkpoint. Formal corrective Windows acceptance
+remains pending.
+
+Stage F live database validation, Stage 12, migration 003, and Stage G
 remain on hold. The existing fixture transition guard rejects changed schema
 inputs by design. A separately reviewed transition for the accepted empty
 fixture is still required before using that fixture for live validation.
