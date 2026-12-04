@@ -2,7 +2,7 @@
 
 # Phase 1.3 — Everyday task management
 
-**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Windows interactive testing passed. Stage 16/17 automated evidence is pending. Stage F live execution and Stage G remain on hold.**
+**Current status — Stages A through E accepted under their original requirements. Stage F offline gate and F-DB-01 accepted. Corrective Stage E Linux automated and interactive results are formally accepted. Corrective Stage E is closed on Linux and Windows. The Linux successor transition and F-DB-02 are ready for approval. Stage G remains on hold.**
 The owner approved the Stage A recommended defaults and authorized only Stage B
 source and database-free validation. See the [Stage B record](#stage-b-contexts-and-shared-persistence).
 See the [native Windows result](#2026-11-23-native-windows-stage-b-result).
@@ -3971,3 +3971,59 @@ bash scripts/phase13/12-bootstrap.sh --execute \
 An identity, checksum, permission or schema mismatch stops the checkpoint.
 Preserve the partial fixture and logs on error. Migration 003, other
 fixtures, further live checkpoints and Stage G remain outside this request.
+
+### Corrective Stage E closure — native Windows evidence received
+
+The owner supplied matching Stage 16 and Stage 17 console results. Stage 16
+(`bash scripts/phase13/16-daily-build.sh`) completed 102/102 steps. Stage 17
+(`bash scripts/phase13/17-daily-test.sh`) passed 12/12 offline tests in
+8.68 seconds with 22 deferred. Both used a clean source revision
+`9de699c05add678f21364ac4d807fc5a135ab9c0`, source SHA-256
+`e924bde362ecf7da5c6a7730da80fe5ce7d7805bb1ff091c3b57bb5766ee2766`,
+Windows 10 build 19045, native MSYS2 UCRT64, GNU C++ 16.2.0, and Qt
+Widgets 6.12.0. The scripts reported MariaDB was not queried.
+
+The owner-reported evidence root is
+`C:/Users/justin/repo/TaskCompass/build-ucrt64-daily-correction/run.Am6qNzMN/evidence`,
+with `BuildNotes.md`, `acceptance.e1m0HZjV/`, and the build and test
+snapshots `environment-2026-12-04T004450.756344_0000-7d9ef268.json` and
+`environment-2026-12-04T004536.029618_0000-946bc496.json`.
+The Windows automated and 7/7 interactive evidence completes corrective
+Stage E on both platforms alongside the accepted Linux results. The
+post-correction transition tooling was validated separately offline.
+
+### Approval Requested — exact corrected transition and Linux F-DB-02
+
+The offline Stage 11 review and pinned 30/30 build succeeded at
+`248df12ae0f21076dfb1b08cce4434780c426087`. The transition digest is
+`06cbccc470d9298a29bbdf96babe54c7cea620464d6ed343202b60449654e2d7`.
+The review verified provisioning evidence, the original and corrected
+schema inputs and the absence of Stage 12 artifacts. The stamped
+binary checksums and embedded 001–003 previews verified offline.
+See `build-phase13-db-tools-linux-02-corrected/evidence/fixture-transition-review.txt`
+and `environment-2026-12-04T010449.082335_0000-597e1bac.json` in the same
+evidence directory. Keep HEAD at the reviewed revision for these commands.
+This Markdown update can remain uncommitted.
+
+Approve recording the exact successor transition and executing
+**F-DB-02 only** on the existing `run-linux-02` fixture. Use the following
+commands only after approval:
+
+```bash
+fixture=/home/justin/repo/TaskCompass/build-phase13-db/run-linux-02
+build=/home/justin/repo/TaskCompass/build-phase13-db-tools-linux-02-corrected
+original=67a83cc30066292334d475ece2c0e2f5bac5a1c9
+revision=248df12ae0f21076dfb1b08cce4434780c426087
+bash scripts/phase13/11-provisioning.sh --approve-transition --successor-candidate \
+  --fixture "$fixture" --from-revision "$original" --revision "$revision" \
+  --reviewed-diff-sha256 06cbccc470d9298a29bbdf96babe54c7cea620464d6ed343202b60449654e2d7 &&
+bash scripts/phase13/12-bootstrap.sh --execute \
+  --fixture "$fixture" --revision "$revision" --build-dir "$build"
+```
+
+Stage 12 will verify the running isolated instance and empty schema,
+apply 001/002, verify schema 2, install reviewed runtime grants, seed
+synthetic tasks, and capture the backup, checksum, UUID and fingerprint.
+A failure requires preserving the fixture and logs for review. No
+transition or live operation was executed in this update. Migration 003
+and Stage G require separate approval.
