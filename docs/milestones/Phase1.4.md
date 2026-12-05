@@ -5,8 +5,10 @@
 ## Current status
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
-Stage C has an offline source candidate under the approved persisted-date
-policy. Protected native rehearsals await approval. Stages D–L are NOT RUN.
+Stage C Linux rehearsal stopped at provisioning verification. The revised
+R12.2 implementation and offline checks are accepted. The isolated 34140
+fixture was shut down with owner approval. A fresh Linux retry awaits
+separate approval. Windows and Stages D–L are NOT RUN.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -54,7 +56,7 @@ absent. Protected operations require their own explicit approval.
 | --- | ---: | --- | --- | --- |
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
-| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Offline candidate; native rehearsal approval pending |
+| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Linux stopped at 02; Windows NOT RUN |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused T03 | NOT RUN |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
@@ -624,3 +626,138 @@ fixtures and use the documented isolated restoration route, with separate
 approval for any unexpected recovery. Development or user database work
 remains outside this request. Both native runs remain NOT RUN. Stage C
 acceptance is pending their results. No protected operation was performed.
+
+## 2026-12-04 — Revised R12.2 acceptance and Linux rehearsal authorization
+
+The owner accepted the revised R12.2 source and focused offline verification.
+Stage C remains unaccepted and weighted accepted progress stays at 12%.
+The owner approved the protected rehearsal sequence on native Linux only, at
+loopback ports 34140–34154. The approval includes disposable fixture
+provisioning, scoped accounts and grants, synthetic bootstrap, checked backup
+and restoration, isolated 004, constraint/compatibility and interruption
+probes. Unexpected results or identity differences stop the sequence.
+Unexpected recovery and destructive operations need separate permission.
+No Windows, development/user database, previous Phase 1.3 fixture,
+system configuration, Stage D or Git publication action is authorized.
+
+### Numbered Linux results
+
+| Stage | Scope | Result |
+| --- | --- | --- |
+| 01 | Pin source and tools, verify versions and targets, compile and check focused offline prerequisites | PASS |
+| 02 | Provision and verify private fixtures and scoped accounts | STOPPED at the first fixture, 34140; valid grants rejected by the verifier |
+| 03 | Native schema 3 bootstrap and populated fixture seed | NOT RUN |
+| 04 | Schema 3 backup, independent restore, plan and seal comparison | NOT RUN |
+| 05 | Isolated migration 004 and verification | NOT RUN |
+| 06 | Schema 4 backup/restore and schema 3 compatibility refusal | NOT RUN |
+| 07 | Scoped permission and rollback-only constraint cases | NOT RUN |
+| 08 | Invalid input and interrupted migration/publication cases | NOT RUN |
+
+### Linux execution and evidence chronology
+
+- Verified a clean `jb_20261204_ms1p4` at
+  `3f9a635409929600859e7b81850fb2fbd884f004` and zero ahead/behind relative to
+  the local tracking ref. Native CentOS Stream 9, UID 1000, MariaDB server,
+  client and dump tools 10.5.29, Qt 6.10.3. An initial sandboxed listener
+  inventory failed with `Cannot open netlink socket: Operation not permitted`;
+  the escalated read-only inventory confirmed the approved ports free before
+  any creation.
+- Built the current migration and desktop binaries and a separate legacy
+  migrator from a `git archive` of `228fb37ca2cca22bddaa16610185930e491e7581`.
+  `QtTimeZoneRulesTests` and `MigrationSqlPreview` passed **2/2**. The native
+  runner checked all four embedded SQL files byte for byte and logged the
+  binary SHA-256 values. No unrelated regression ran.
+- Created an owner-private evidence root
+  `build-phase14-native-linux.061MET5D/` and, under it, one loopback server
+  at `f/34140`. The isolated accounts used temporary credentials held only
+  in process memory. No password or authentication hash was saved. Stage 02
+  verified the migrator's selected database, authenticated account, port,
+  exact datadir, version and modes. The next assertion stopped with
+  `Unexpected grants on port 34140 for taskcompass_phase14_migrate.`
+  No attempt was made to start the remaining 14 listeners.
+- Used the existing UID/PID/config/listener guard and the exact fixture Unix
+  socket for read-only diagnosis. Native MariaDB presents the account in
+  backticks. The execution wrapper assumed single quotes and rejected the
+  approved grants despite a matching privilege set and scope. Read-only
+  inspection confirmed the exact migrator and reader grants from the runbook
+  and zero objects in the rehearsal database. The diagnostic files redact
+  authentication fields. The failed fixture remains running and preserved.
+  No bootstrap, backup, migration, replay or unexpected recovery was attempted.
+- Preserved the original `ExecuteLinux.py` and made an offline
+  `ExecuteLinux.corrected.py` verifier that accepts both native identifier
+  quote styles and compares complete privilege sets without regard to order.
+  Its focused offline check passed for both recorded grant sets and both
+  quote styles, including authentication redaction, and rejected ten
+  mismatched or expanded grant cases. This correction has not been run on
+  a database. No application SQL or migration source changed.
+- Added the exact [native Windows preparation and execution
+  handoff](../phase1.4/NativeRehearsal.md#native-windows-preparation-and-execution-handoff).
+  Use it after Linux reconciliation and separate Windows authorization.
+
+Exact initial build and prerequisite commands, from the repository root:
+
+```bash
+phase14Build="$PWD/build-phase14-native-linux.061MET5D"
+git status --short --branch
+git rev-parse HEAD
+git rev-list --left-right --count HEAD...@{u}
+/usr/sbin/mariadbd --no-defaults --version
+/usr/bin/mariadb --no-defaults --version
+/usr/sbin/ss -H -ltn 'sport >= :34140 and sport <= :34154'
+git archive 228fb37ca2cca22bddaa16610185930e491e7581 | tar -x -C "$phase14Build/legacy-source"
+cmake -S . -B "$phase14Build/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+cmake -S "$phase14Build/legacy-source" -B "$phase14Build/legacy-build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=OFF
+cmake --build "$phase14Build/build" --parallel 2 --target TaskCompassMigrate TaskCompass QtTimeZoneRulesTests
+cmake --build "$phase14Build/legacy-build" --parallel 2 --target TaskCompassMigrate
+bash scripts/environment-report.sh --build-dir "$phase14Build/build" --output-dir "$phase14Build" --context phase14-native-linux-build
+ctest --test-dir "$phase14Build/build" -R '^(QtTimeZoneRulesTests|MigrationSqlPreview)$' --output-on-failure --output-log "$phase14Build/native-prerequisites.log"
+"$phase14Build/build/TaskCompassMigrate" --print-migration 4 > "$phase14Build/004-preview.sql"
+cmp migrations/mariadb/004_AllocationsAndPreferences.sql "$phase14Build/004-preview.sql"
+python3 "$phase14Build/ExecuteLinux.py"
+python3 "$phase14Build/InspectGrants.py"
+python3 build-phase14-stage-a.kS0AfwfB/check-stage-a-docs.py
+git diff --check
+```
+
+The build logs, timestamped environment report and `01-evidence/` record the
+native prerequisites. `commands.log` records invoked program arguments
+without credentials. `02-evidence/` holds the read-only diagnosis and focused
+grant-verifier retest. The server PID, config, datadir and logs remain under
+`f/34140/`. The read-only diagnosis ran
+`SHOW GRANTS FOR '<fixture account>'@'127.0.0.1'` for both accounts and checked
+the isolated schema's metadata table count. No SQL was sent to a default
+socket or another database.
+
+### Approval Requested — isolated Linux recovery and retry
+
+Approve a graceful shutdown of only the guarded private server
+`build-phase14-native-linux.061MET5D/f/34140` on loopback port 34140. First
+rerun the fixture's owner/config/PID/listener and socket-administrator
+identity checks. Then use `SHUTDOWN` only through its explicit Unix socket.
+Expect a clean shutdown and an empty listener inventory for the approved
+ports. Keep the entire datadir, accounts and all evidence untouched.
+After that, approve a fresh private root on the same approved range with
+the corrected grant verifier and the already checked source/binaries.
+Review source hashes before reuse. Stop on any mismatch or non-clean
+shutdown; do not kill, repair, delete, overwrite or reset the failed server.
+The risk is stopping the wrong process, controlled by the exact identity
+and socket guard. The recovery preserves the original evidence and reruns
+only the uncompleted native work. Windows remains separately gated.
+
+
+## 2026-12-04 — Approved shutdown of isolated fixture 34140
+
+The owner approved shutdown of the existing private 34140 fixture. This
+approval covered shutdown only. From the repository root ran
+`python3 build-phase14-native-linux.061MET5D/Shutdown34140.py` with native
+socket access. The script verified the owner, PID, server configuration,
+listener and Unix socket administrator identity, then issued `SHUTDOWN;`
+through the fixture's explicit Unix socket. The server log recorded
+`2026-12-04 22:23:36 0 [Note] /usr/sbin/mariadbd: Shutdown complete`.
+Port 34140 had no listener and MariaDB removed its own PID and socket files.
+The datadir, accounts and prior evidence remain preserved. Shutdown evidence
+is under `build-phase14-native-linux.061MET5D/02-shutdown-evidence/`.
+
+No fresh fixture was started and no rehearsal was retried. The retry portion
+of the preceding approval request remains open. Stage C remains unaccepted
+and weighted accepted progress is 12%.

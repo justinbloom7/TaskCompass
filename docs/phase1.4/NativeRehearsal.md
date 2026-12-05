@@ -2,7 +2,7 @@
 
 # Stage C isolated native migration rehearsal
 
-**Prepared for review. Protected; execution not authorized.** The procedure
+**Protected. See current authorization and stop conditions in the [milestone](../milestones/Phase1.4.md).** The procedure
 uses fresh disposable server data directories and a synthetic dataset per
 platform. Keep every database, dump, diagnostic, failed attempt and checksum.
 Never substitute a development server, a preserved Phase 1.3 fixture or a
@@ -373,3 +373,94 @@ obligations. Stage F supplies preference editing, revisions and authorized
 import after schema migration. Stage E must coordinate audit roots/FK insertion
 order, freeze historical date/source on resolution and apply whole-state
 invariants before transactional write sequencing.
+
+## Native Windows preparation and execution handoff
+
+Windows execution requires separate authorization. Use a native MSYS2 UCRT64
+console, a reviewed clean source pin and the installed MariaDB 13.0.2 tools.
+Use the same pin as the successful Linux run, or record and review any source
+difference before running Windows. The schema 3 compatibility binary comes
+from the accepted pre-Stage-C source pin `228fb37ca2cca22bddaa16610185930e491e7581`.
+
+From the repository root in UCRT64 Bash, use fresh build and fixture paths:
+
+```bash
+set -euo pipefail
+[[ $MSYSTEM == UCRT64 && $(uname -s) == *_NT-* && -x /ucrt64/bin/python.exe ]]
+[[ -z $(git status --porcelain) ]]
+git rev-parse HEAD
+mkdir build-phase14-native-windows
+buildRoot=$(cygpath -am build-phase14-native-windows)
+repoRoot=$(cygpath -am .)
+nativePython=/ucrt64/bin/python.exe
+export CMAKE_PREFIX_PATH
+CMAKE_PREFIX_PATH=$(cygpath -am /ucrt64)
+export MSYS2_ARG_CONV_EXCL='*'
+mkdir "$buildRoot/legacy-source" "$buildRoot/f" "$buildRoot/evidence"
+git archive 228fb37ca2cca22bddaa16610185930e491e7581 | tar -x -C "$buildRoot/legacy-source"
+cmake -S "$repoRoot" -B "$buildRoot/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+cmake --build "$buildRoot/build" --parallel 2 --target TaskCompassMigrate TaskCompass QtTimeZoneRulesTests
+cmake -S "$buildRoot/legacy-source" -B "$buildRoot/legacy-build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=OFF
+cmake --build "$buildRoot/legacy-build" --parallel 2 --target TaskCompassMigrate
+ctest --test-dir "$buildRoot/build" -R '^(QtTimeZoneRulesTests|MigrationSqlPreview)$' --output-on-failure
+bash scripts/environment-report.sh --build-dir "$buildRoot/build" --output-dir "$buildRoot/evidence" --context phase14-native-windows-build
+"$buildRoot/build/TaskCompassMigrate.exe" --print-migration 4 > "$buildRoot/evidence/004-preview.sql"
+cmp migrations/mariadb/004_AllocationsAndPreferences.sql "$buildRoot/evidence/004-preview.sql"
+```
+
+Use `$(cygpath -am "$SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe")`
+to invoke the existing ACL guard with
+`-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`, the native path to
+`scripts/phase13/windows-db-guard.ps1`, and `-Action protect -Path "$buildRoot/f"`.
+Verify with `-Action acl`; the expected response is `OK`. Keep the fixture
+root under that ACL and put private backup copies and operator evidence there,
+using separate files or child directories. Under the same native console
+set the following for the runbook commands:
+
+```bash
+platform=windows
+fixtureRoot="$buildRoot/f"
+reviewRoot="$fixtureRoot/evidence"
+buildDir="$buildRoot/build"
+mkdir "$reviewRoot"
+oldMigrate="$buildRoot/legacy-build/TaskCompassMigrate.exe"
+if [[ -n ${TASKCOMPASS_WINDOWS_MARIADB_BIN:-} ]]; then
+   mariaBin=$(cygpath -am "$TASKCOMPASS_WINDOWS_MARIADB_BIN")
+else
+   mariaBin="$(cygpath -am "$ProgramFiles")/MariaDB 13.0/bin"
+fi
+export TASKCOMPASS_WINDOWS_MARIADB_BIN="$mariaBin"
+sqlClient="$mariaBin/mariadb.exe"
+dumpClient="$mariaBin/mariadb-dump.exe"
+"$sqlClient" --no-defaults --version
+"$dumpClient" --no-defaults --version
+```
+
+The Windows provisioning helper checks the installed server version and exact
+process path, owner, listener and inherited ACL. Use the approved procedure
+above in numbered order:
+
+1. Pin build, version, embedded SQL bytes and native Qt results.
+2. Provision only ports 34140–34154, capturing each account's authenticated
+   identity and grants. Parse the grant scope/privilege set independently of
+   account identifier quoting or privilege order. Redact authentication
+   material. Missing or additional privileges fail.
+3. Bootstrap 34140 and 34142 through schema 3. Seed only 34142.
+4. Capture format 2 plans and native dumps, restore to 34141 and 34143,
+   compare logical evidence and seal.
+5. Apply 004 to 34140 and 34142, verify with the reader, and reject repeat
+   application. Compare the ordered deadline/representative results.
+6. Restore the checked schema 4 dump to 34144, 34152 and 34153. Compare
+   ordered bytes within the same platform and verify that the archived
+   pre-Stage-C migrator rejects schema 4 on the 34153 compatibility account.
+7. Run the rollback-scoped constraint probes on 34152. Compare ordered rows
+   before and after to verify no durable change.
+8. Exercise the isolated invalid-source and interruption matrix on 34145–34151
+   and 34154. Verify both refusal and committed-publication outcomes. Retain
+   failed targets and evidence.
+
+Save the actual observed server row using the documented metadata format,
+then rerun the environment reporter with `--server-evidence`. Capture current
+native Qt, MariaDB, revision, manifest and binary hashes, each numbered result,
+checksums and installed-path differences. Stop at the first unexpected result.
+Keep the Windows run separate from the Linux evidence.
