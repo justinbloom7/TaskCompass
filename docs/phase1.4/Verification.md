@@ -387,7 +387,7 @@ Stage coverage: J. Existing regression anchors: PersistentDesktopTests, Organiza
 
 ## T12 — Migration
 
-Stage coverage: C/K/L. Existing regression anchors: DatabaseSchemaTests, MigrationSqlPreview, SchemaConstraintsTests, WorkspaceCodecTests, Schema3NativeProbe (isolated).
+Stage coverage: C/K/L. Regression anchors: DatabaseSchemaTests, MigrationSqlPreview, SchemaConstraintsTests, WorkspaceCodecTests, DailyWorkTests, Migration4Tests, ReviewBackupTests, Schema3NativeProbe (isolated).
 
 | Coverage ID | Requirement | Behavior or scenario |
 | --- | --- | --- |
@@ -397,7 +397,7 @@ Stage coverage: C/K/L. Existing regression anchors: DatabaseSchemaTests, Migrati
 | T12.04 | R12.2 | Completed representatives |
 | T12.05 | R12.2 | Archived/deleted |
 | T12.06 | R12.2 | Work history |
-| T12.07 | R12.2 | Legacy Done for Today |
+| T12.07 | R12.2 | Preserve legacy Done for Today audit and its persisted scheduling outcome under the approved R12.2 correction |
 | T12.08 | R12.2 | Command/change history |
 | T12.09 | R12.2 | Original timestamps |
 | T12.10 | R12.2 | Invalid source data |
@@ -419,6 +419,11 @@ Stage coverage: C/K/L. Existing regression anchors: DatabaseSchemaTests, Migrati
 | T12.26 | R12.2 | Task identity, ownership, name, description, type/lifecycle and deadline preservation |
 | T12.27 | R12.3 | Mermaid/SVG, resource and manifest parity with unmodified 001–003 |
 | T12.28 | R12.6 | Preference-import authorization and native restart read verification |
+| T12.29 | R12.2 | Dated repeatable remains implicit Allocated after a legacy advance; cleared consumable becomes Unallocated |
+| T12.30 | R12.2 | Initial allocation uses the current persisted date for both task types, including absent receipts, no-op actions, undo/redo and later edits |
+| T12.31 | R12.2 | Differing historical and dataset civil dates leave the allocation and stored due date unchanged |
+| T12.32 | R12.2 | Retained capture details and matching receipt/change bytes remain intact; malformed source or broken pairs fail preflight |
+| T12.33 | R12.4 | Refuse superseded migration plans and compare restored plan, checksum and source digest before 004 |
 
 ## T13 — Recovery
 

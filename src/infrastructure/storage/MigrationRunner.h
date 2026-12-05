@@ -12,6 +12,7 @@ namespace taskcompass {
 
 class MigrationRunner {
 public:
+   static constexpr int SCHEMA_4_PLAN_FORMAT = 2;
    explicit MigrationRunner(QSqlDatabase database, std::function<void(int)> afterStep = {});
    // Explicit caller consent is enforced by the separate CLI; never called by GUI.
    void applyInitial();

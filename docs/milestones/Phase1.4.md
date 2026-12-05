@@ -5,8 +5,9 @@
 ## Current status
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
-Stage C has a tested offline source candidate. Legacy policy decisions and
-protected native rehearsals are pending. Stages D–L are NOT RUN. The approved design is frozen in the
+Stage C has an offline source candidate under the approved persisted-date
+policy. Protected native rehearsals await approval. Stages D–L are NOT RUN.
+The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
 separate authorization. The [automated matrix](../phase1.4/Verification.md)
@@ -53,7 +54,7 @@ absent. Protected operations require their own explicit approval.
 | --- | ---: | --- | --- | --- |
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
-| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Offline candidate tested; policy and native rehearsals pending |
+| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Offline candidate; native rehearsal approval pending |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused T03 | NOT RUN |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
@@ -70,7 +71,7 @@ absent. Protected operations require their own explicit approval.
 | ID | Repository baseline or open case | Approved direction and next review |
 | --- | --- | --- |
 | D-01 | Task/TaskContext hold context, priority, manual rank. The desktop derives Allocated from a due date; earlier model/roadmap mention PlanningPeriod and different ordering. | Approved supersession R03/R10. Move authority to Allocation and keep one unified model. No PlanningPeriod dependency. Update schema gates in C/D/H. |
-| D-02 | Schema 3 Done for Today clears consumable dates or advances repeatable dates and writes audit only. It can be a no-op. WorkspaceCodec persists scheduledOn date/zone/capturedAt, changed fields, and compensation/reapply links; no disposition table. | R04/R05 supersede ongoing behavior. At C review applicability under undo/redo, subsequent date edits, no-op actions and differing captured/dataset zones. No-op clicks have no durable evidence. If source evidence cannot establish state, request a migration policy rather than infer it from dueDate or synthesize work. |
+| D-02 | Schema 3 Done for Today clears consumable dates or advances repeatable dates and writes audit only. It can be a no-op. WorkspaceCodec persists scheduledOn date/zone/capturedAt, changed fields, and compensation/reapply links; no disposition table. | R04/R05 supersede ongoing behavior. The [approved R12.2 correction](#2026-12-04--approved-r122-policy-correction) makes the currently persisted due date authoritative for the initial allocation. Receipt evidence stays preserved and independently validated. |
 | D-03 | Calendar zone is device-local QSettings, with system-zone fallback. Schema 3 has no portable authoritative zone, stable user or shared preferences. | Establish approved authoritative zone/input and deterministic migration day for C/L before transformation. Resolve missing/conflicting settings explicitly. F defines scoped preferences and opt-in import. No automatic first-device overwrite. |
 | D-04 | Native Qt baseline differs by platform and existing TaskCore has no Qt link. Current CMake requires Qt 6.2, while the build uses newer packages. | B must choose a compatible UI-independent zone boundary and verify DST rules with supported versions. Obtain approval before a material dependency or minimum-version change. |
 | D-05 | Current journal/shape logic and workspace codecs are version-specific, and existing 003 execution has isolated-target guards. | C extends reviewed paths for 004 and keeps 001–003 intact. Verify both version refusals and SQL enforcement, design constraint-safe patch sequencing for validated whole-state changes and preserve legacy receipts. Existing guarded operators confer no authority for 004. |
@@ -79,8 +80,7 @@ absent. Protected operations require their own explicit approval.
 | D-08 | Some approved rules require precise implementation decisions, including how an eligible replacement is distinguished from a duplicate, and how historical explicit/implicit workload classification survives when a planned date is absent. | Resolve against R03–R05/R08 in C/E/G. Keep resolved history, reject conflicting duplicates and record any owner clarification where the source and approved design leave ambiguity. |
 
 These items identify superseded behavior and later-stage decisions. Stage A
-makes no schema, lifecycle or architecture deviation. The dated acceptance entry below authorizes Stage B. Unresolved migration policy and lifecycle edges are
-review gates for their dependent stages.
+makes no schema, lifecycle or architecture deviation. The dated acceptance entry below authorizes Stage B. Remaining lifecycle edges are review gates for their dependent stages.
 
 ## Phase 1.3 recovery obligations
 
@@ -490,7 +490,7 @@ python3 build-phase14-stage-a.kS0AfwfB/check-stage-a-docs.py
 git diff --check
 ```
 
-### Pending migration policy decisions
+### Historical migration policy questions (superseded)
 
 Malformed or contradictory evidence fails preflight. A surviving recorded
 action whose captured and converted dates agree about migration-day
@@ -504,7 +504,7 @@ are marked `review` in a dated task's plan and block execution before DDL:
    disagree about applicability. Decide whether to use the instant in the
    approved dataset zone or require reviewed disposition of each mismatch.
 
-### Approval Requested — protected native rehearsals (pending policy resolution)
+### Earlier native rehearsal request (superseded by the revised request below)
 
 After resolving those policies and updating the populated fixture expectations,
 approve the named Linux and Windows isolated targets and operations in the
@@ -517,3 +517,110 @@ fault stages and recovery procedure. System or development database
 changes remain outside the request. Preserve all failed targets and backups.
 Stage C schema acceptance is separate from rehearsal approval and requires
 reconciled native results.
+
+
+## 2026-12-04 — Approved R12.2 policy correction
+
+The owner explicitly removed the legacy Done for Today exception. This
+decision closes both historical migration-policy questions above and
+supersedes that approval request. The starting branch pin for this
+correction was `c0b8c7e` on `jb_20261204_ms1p4`. Weighted accepted
+progress remains 12%. No native database action was authorized.
+
+### Phase 1.3 source verification before implementation
+
+Reviewed the actual schema 3 command, repository and desktop behavior
+before changing 004:
+
+- [CommandService](../../src/application/CommandService.cpp) sets the repeatable
+  deadline to the day after the captured calendar date and clears the consumable
+  deadline. When the task already has the desired state it returns `noChange`
+  before generating a receipt. Undo and redo restore the stored nullable dates.
+- [The schema 3 workspace repository](../../src/infrastructure/storage/MariaDbWorkspaceRepository.cpp)
+  binds `dueDate` in the normal task patch and commits it with the command and
+  change records. The primary list reads the persisted field.
+  [The desktop model](../../src/desktop/persistent/PersistentTaskModel.cpp)
+  derives Allocated for active tasks solely from date presence.
+- Found no counterexample for valid active tasks. A no-op already has the
+  intended persisted date or NULL. A later edit or compensation supersedes
+  that date. Changing the zone changes which date a future command would
+  compute, while the date already stored by an earlier command stays fixed.
+  Completed and tombstoned records continue under their separate migration rules.
+
+### Revised source and fixtures
+
+- Migration 004 plans an implicit Allocated commitment exactly when an active,
+  non-tombstoned legacy task has a persisted due date, regardless of type. An
+  undated active task is Unallocated. The date remains on Task and
+  `Allocation.scheduledDate` stays NULL. No history replay, legacy receipt
+  requirement or date-zone comparison affects the mapping.
+- Replaced `LegacyScheduleEvidence.{h,cpp}` with `Migration4Source.{h,cpp}`.
+  Preflight validates present schema 3 task receipt envelopes, target and
+  revision identity, captured field structure and exact audit/change payload
+  bytes independently. Missing actions or capture evidence can be legitimate.
+  Broken pair integrity, invalid source task data and changed preservation
+  projections still stop migration. Completed representatives and the
+  authoritative dataset zone check are unchanged.
+- Migration plan format 2 lists the current due date and disposition. Old plan
+  formats fail CLI review and restoration sealing. The retired allocation
+  exception cannot be carried forward in an old plan. SQL, manifests and diagrams
+  are unchanged because the correction changes data transformation only.
+- Expanded `SeedSchema3.sql` for an already-dated repeatable with no receipt,
+  a recorded consumable clear and an undated repeatable. Existing recorded
+  advance and Kathmandu/Denver difference remain. Updated the [migration
+  specification](../phase1.4/Migration.md), [verification register](../phase1.4/Verification.md)
+  (T12.07 and T12.29–T12.33), [native runbook](../phase1.4/NativeRehearsal.md),
+  and K/L manual checklists. `Migration4Tests`, `DailyWorkTests` and
+  `ReviewBackupTests` cover revised policy, actual no-op behavior, intact
+  audit/change validation and obsolete plan rejection.
+
+### Offline verification of the correction
+
+Agent-run CentOS Stream 9, GCC 11.5.0, CMake 3.31.8, Qt 6.10.3. Initial
+configure passed. The first compile failed because replacing the historical
+reducer removed a transitive Task.h include. GCC reported `isUuid` and
+`validWorkDate` were not declared in Migration4.cpp. Added the direct
+include. The follow-up desktop/migration build and **9/9 focused tests
+passed** in 0.31 seconds, with no skips. Embedded migration 004 still
+matched the SQL source byte for byte. Diagram/manifest check and Markdown,
+traceability and whitespace verification passed. The complete regression
+suite was not repeated. Evidence is retained in
+`build-phase14-stage-c-policy.7pkfXkQj/`, including the first failed compiler
+log, the follow-up build log, CTest log/JUnit and environment report.
+The verification register now contains 319 coverage IDs.
+
+Commands from the repository root:
+
+```bash
+set -eo pipefail
+stageDir=$(mktemp -d "$PWD/build-phase14-stage-c-policy.XXXXXXXX")
+for key in ${!TASKCOMPASS_@} ${!MYSQL_@} ${!MARIADB_@}; do unset "$key"; done
+unset MSYS2_ARG_CONV_EXCL MSYS2_ENV_CONV_EXCL
+cmake -S . -B "$stageDir/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON 2>&1 | tee "$stageDir/configure.log"
+cmake --build "$stageDir/build" --parallel 2 --target TaskCompassMigrate TaskCompass Migration4Tests StorageSafetyTests WorkspaceCodecTests SchemaConstraintsTests QtTimeZoneRulesTests DailyWorkTests 2>&1 | tee "$stageDir/build.log"
+# After correcting the missing direct include:
+cmake --build "$stageDir/build" --parallel 2 --target TaskCompassMigrate TaskCompass Migration4Tests StorageSafetyTests WorkspaceCodecTests SchemaConstraintsTests QtTimeZoneRulesTests DailyWorkTests 2>&1 | tee "$stageDir/build-retest.log"
+bash scripts/environment-report.sh --build-dir "$stageDir/build" --output-dir "$stageDir/environment" --context phase14-stage-c-policy-linux
+ctest --test-dir "$stageDir/build" -R '^(Migration4Tests|DailyWorkTests|DatabaseSchemaTests|ReviewBackupTests|MigrationSqlPreview|StorageSafetyTests|WorkspaceCodecTests|SchemaConstraintsTests|QtTimeZoneRulesTests)$' --output-on-failure --output-log "$stageDir/ctest.log" --output-junit "$stageDir/ctest.xml"
+"$stageDir/build/TaskCompassMigrate" --print-migration 4 > "$stageDir/004-preview.sql"
+cmp migrations/mariadb/004_AllocationsAndPreferences.sql "$stageDir/004-preview.sql"
+python3 docs/diagrams/GenerateDatabaseSchema.py --check
+python3 build-phase14-stage-a.kS0AfwfB/check-stage-a-docs.py
+git diff --check
+```
+
+### Approval Requested — revised protected native Stage C rehearsals
+
+Approve execution of the [revised runbook](../phase1.4/NativeRehearsal.md#targets-and-requested-permissions)
+on fresh CentOS Stream 9 MariaDB 10.5.29 and Windows MSYS2 UCRT64 MariaDB
+13.0.2 fixtures, loopback ports 34140–34154 only. The requested scope includes
+isolated provisioning and scoped accounts/grants, schema 3 synthetic
+bootstrap, capture and independent restoration of checksummed backups, format
+2 plan review, isolated 004, constraint and interruption probes, and
+read-only compatibility and recovery verification. Use the revised expected
+persisted-date outcomes in the runbook. Interruption can leave committed DDL.
+Capture journal, physical shape and logical data, then preserve failed
+fixtures and use the documented isolated restoration route, with separate
+approval for any unexpected recovery. Development or user database work
+remains outside this request. Both native runs remain NOT RUN. Stage C
+acceptance is pending their results. No protected operation was performed.

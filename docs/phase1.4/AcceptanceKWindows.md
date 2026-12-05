@@ -52,7 +52,7 @@ record approval and impact for any deferral.
 
 **Precondition.** Verified seeded schema 3 clone migrated to 4 with comparison evidence.
 
-1. Inspect dated/undated, Done for Today, completed, archived and historical records.
+1. Inspect dated and undated task states, including advanced repeatable and cleared consumable deadlines, then review completed, archived and historical records.
 
 **Expected.** Expected allocation states and old data are present; legacy undo cannot execute.
 

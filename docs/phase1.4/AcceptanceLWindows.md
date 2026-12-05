@@ -29,11 +29,11 @@ record approval and impact for any deferral.
 
 ## L-03 — Allocation transformation
 
-**Precondition.** Preflight samples include active dated/undated and applicable Done for Today.
+**Precondition.** Preflight samples include active dated and undated tasks of both types and the persisted dates after legacy Done for Today.
 
 1. Show relevant allocation statuses and historical representatives.
 
-**Expected.** Expected implicit, Unallocated and completed representative rows match migration evidence, with no invented explicit dates.
+**Expected.** Dated active tasks, including advanced repeatables, are implicitly Allocated. Undated active tasks are Unallocated. Their due dates and the completed representatives match preflight, and explicit scheduled dates remain absent.
 
 **Observations.** ____________________
 

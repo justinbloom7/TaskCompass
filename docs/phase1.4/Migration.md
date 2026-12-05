@@ -44,25 +44,33 @@ preserving existing records and versions.
 Preserve Task IDs, organization, name/description, type/lifecycle, original
 deadline dates, all original timestamps, context/priority/binary order, work
 and command/change history and archived/tombstoned data. New timed fields
-are NULL. Active dated rows get implicit Allocated; undated rows get
-Unallocated. No invented scheduled dates. Legacy Done for Today applicable
-to the captured authoritative migration calendar day takes precedence and
-initializes Unallocated. Completed tasks get a deterministic historical
-representative without invented work, completion events or unknown planning
-dates. No synthetic work or completion events in any conversion.
+are NULL. Each active legacy task with a persisted due date gets one implicit
+Allocated commitment. Each active legacy task without a due date gets an
+Unallocated commitment. Apply this rule to both task types. Preserve the
+stored due date unchanged and leave scheduledDate NULL. Completed tasks get
+a deterministic historical representative without inventing work, completion
+events or unknown planning dates. Tombstones retain their earlier migration rules.
 
-Corrected schema 3 has WorkEntry and TaskContext but no TaskDayDisposition.
-The old Done for Today command changes the task due date (clears for
-consumable, sets captured today plus one for repeatable). It is audit-only.
-See [Phase 1.3 correction](../milestones/Phase1.3.md#2026-12-03--daily-task-requirements-correction).
-Stage C must verify the actual stored command/day/compensation encoding and
-derive current applicability from valid history (including undo, redo and
-subsequent date edits). A due date alone cannot establish current applicability.
-Legacy calendar zone comes from per-device QSettings. Establish the authoritative
-dataset zone and captured day before transformation. Preserve original local
-files and their approved import evidence. Resolve conflicting/absent settings
-explicitly as required; never infer the zone from the migration host clock.
-See the [decision register](../milestones/Phase1.4.md#decision-register).
+Corrected schema 3 has WorkEntry and TaskContext. Done for Today changes
+Task.dueDate directly, setting a repeatable task to captured today plus one
+calendar day or clearing the date for a consumable task. It records audit,
+when there is a change, without recording work. Its no-op path leaves the
+desired due date in place. Undo, redo and later edits also persist their
+resulting date. The persisted task state is the migration authority, so an
+advanced repeatable stays allocated to its resulting date. Audit absence,
+no-op clicks and capture-date or calendar-zone differences require no
+allocation disposition. Preserve receipts, work entries and all captured
+dates, zones and timestamps. Validate source integrity independently of the
+allocation decision, including present schema 3 task receipts and matching
+change rows. No action replay or historical day comparison is needed.
+See the [approved correction](../milestones/Phase1.4.md#2026-12-04--approved-r122-policy-correction).
+
+Legacy calendar zone comes from per-device QSettings. Establish the
+authoritative dataset zone before transformation and record the capture
+instant and dataset day for preflight evidence. Preserve original local
+files and approved import evidence. Resolve conflicting or absent settings
+explicitly. The migration host's zone and historical captured zones do not
+supply the dataset setting.
 
 ## R12.3 — Version and migration boundary
 

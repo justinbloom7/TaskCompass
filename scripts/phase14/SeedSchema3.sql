@@ -14,6 +14,10 @@ SET @zoneMismatch = '43140000-0000-4000-8000-000000000008';
 SET @done = '43140000-0000-4000-8000-000000000009';
 SET @completion = '43140000-0000-4000-8000-000000000010';
 SET @otherDone = '43140000-0000-4000-8000-000000000011';
+SET @alreadyTomorrow = '43140000-0000-4000-8000-000000000017';
+SET @cleared = '43140000-0000-4000-8000-000000000018';
+SET @undatedRepeatable = '43140000-0000-4000-8000-000000000019';
+SET @clearDone = '43140000-0000-4000-8000-000000000020';
 
 INSERT INTO Pillar (id,datasetId,name,archivedAt,createdAt,updatedAt,localRevision)
 VALUES (@archived,@dataset,'Archived rehearsal pillar',@captured,@initial,@captured,2);
@@ -31,7 +35,10 @@ VALUES
    (@completed,@dataset,'Completed archived task',NULL,'completed',@initial,@captured,@captured,NULL,2,
       '43140000-0000-4000-8000-000000000012',7,X'3131','consumable','2024-04-20'),
    (@deleted,@dataset,'Tombstoned task',NULL,'active',@initial,@captured,NULL,@captured,2,NULL,8,X'313031','consumable','2024-04-20'),
-   (@zoneMismatch,@dataset,'Legacy day crosses zone boundary',NULL,'active',@initial,@otherZoneAt,NULL,NULL,2,NULL,9,X'313131','repeatable','2024-04-23');
+   (@zoneMismatch,@dataset,'Legacy day crosses zone boundary',NULL,'active',@initial,@otherZoneAt,NULL,NULL,2,NULL,9,X'313131','repeatable','2024-04-23'),
+   (@alreadyTomorrow,@dataset,'Repeatable already dated tomorrow',NULL,'active',@initial,@initial,NULL,NULL,1,NULL,5,X'303131','repeatable','2024-04-22'),
+   (@cleared,@dataset,'Consumable date cleared',NULL,'active',@initial,@captured,NULL,NULL,2,NULL,5,X'30303031','consumable',NULL),
+   (@undatedRepeatable,@dataset,'Undated repeatable without action',NULL,'active',@initial,@initial,NULL,NULL,1,NULL,5,X'30303131','repeatable',NULL);
 
 INSERT INTO TaskContext (id,datasetId,taskId,contextId,createdAt,updatedAt,deletedAt,localRevision)
 VALUES ('43140000-0000-4000-8000-000000000013',@dataset,@dated,@context,@initial,@initial,NULL,1),
@@ -54,14 +61,24 @@ SET @otherSchedule = JSON_OBJECT('version',3,'id',@otherDone,'datasetId',@datase
                                  'resultingRevision','2','changedFields',512,'compensates',NULL,'reapplies',NULL,
                                  'rootBefore',JSON_EXTRACT(@otherBefore,'$'),'rootAfter',JSON_EXTRACT(@otherAfter,'$'),
                                  'scheduledOn',JSON_OBJECT('date','2024-04-22','zone','Asia/Kathmandu','capturedAt','1713736800000'));
+SET @clearBefore = JSON_OBJECT('entityType','task','id',@cleared,'datasetId',@dataset,'dueDate','2024-04-21',
+                               'lifecycleStatus','active','taskType','consumable');
+SET @clearAfter = JSON_OBJECT('entityType','task','id',@cleared,'datasetId',@dataset,'dueDate',NULL,
+                              'lifecycleStatus','active','taskType','consumable');
+SET @clearSchedule = JSON_OBJECT('version',3,'id',@clearDone,'datasetId',@dataset,'kind','done-today',
+                                 'resultingRevision','2','changedFields',512,'compensates',NULL,'reapplies',NULL,
+                                 'rootBefore',JSON_EXTRACT(@clearBefore,'$'),'rootAfter',JSON_EXTRACT(@clearAfter,'$'),
+                                 'scheduledOn',JSON_OBJECT('date','2024-04-21','zone','America/Denver','capturedAt','1713735000000'));
 
 INSERT INTO CommandRecord (id,operationId,datasetId,taskId,commandType,payloadVersion,recordedAt,afterSnapshot,resultingRevision)
 VALUES (@done,@done,@dataset,@repeatable,'done-today',3,@captured,@schedule,2),
        (@otherDone,@otherDone,@dataset,@zoneMismatch,'done-today',3,@otherZoneAt,@otherSchedule,2),
+       (@clearDone,@clearDone,@dataset,@cleared,'done-today',3,@captured,@clearSchedule,2),
        (@completion,@completion,@dataset,@completed,'complete',2,@captured,'{}',2);
 INSERT INTO LocalChange (id,operationId,datasetId,taskId,localRevision,payloadVersion,immutablePayload,createdAt)
 VALUES (@done,@done,@dataset,@repeatable,2,3,@schedule,@captured),
        (@otherDone,@otherDone,@dataset,@zoneMismatch,2,3,@otherSchedule,@otherZoneAt),
+       (@clearDone,@clearDone,@dataset,@cleared,2,3,@clearSchedule,@captured),
        (@completion,@completion,@dataset,@completed,2,2,'{}',@captured);
 INSERT INTO WorkEntry (id,datasetId,taskId,commandId,workDate,timeZone,recordedAt,kind,note,localRevision)
 VALUES ('43140000-0000-4000-8000-000000000016',@dataset,@completed,@completion,

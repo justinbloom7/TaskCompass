@@ -120,6 +120,9 @@ void taskDatesAndLifecycle() {
    rejects([&] { f.lifecycle(TaskOperation::COMPLETE); });
    f.lifecycle(TaskOperation::DONE_TODAY);
    check(f.task().dueDate == "2025-01-01");
+   const auto repeatableCount = f.repo.receipts.size();
+   f.lifecycle(TaskOperation::DONE_TODAY);
+   check(f.task().dueDate == "2025-01-01" && f.repo.receipts.size() == repeatableCount);
    f.day = {"2025-01-02", "Asia/Tokyo", f.clock + 1000};
    f.service.undo();
    check(f.task().dueDate == "2024-12-20");

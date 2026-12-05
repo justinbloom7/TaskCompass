@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "application/WorkspaceRepository.h"
 #include "infrastructure/storage/DatabaseConfig.h"
-#include "infrastructure/storage/LegacyScheduleEvidence.h"
+#include "infrastructure/storage/Migration4Source.h"
 #include "infrastructure/storage/MigrationRunner.h"
 #include "infrastructure/storage/WorkspaceCodec.h"
 
@@ -16,94 +16,96 @@ using namespace taskcompass;
 
 const QString DATASET("86061cd6-37ba-4890-b6af-0ea86d53a44c");
 const QString TASK_ID("09fa66cb-e47e-4ccf-9ba5-56bddd2b5e63");
-const QString DATE("2024-04-21");
-const QString NEXT_DATE("2024-04-22");
-const QString OTHER_DATE("2024-04-29");
 const WorkDay CAPTURE{"2024-04-21", "America/Denver", 1713735000000};
 
 void require(bool valid, std::source_location location = std::source_location::current()) {
    if (!valid) { throw std::runtime_error("Migration 004 expectation failed at line " + std::to_string(location.line())); }
 }
 
-Task task(QString dueDate, int revision, TaskType type = TaskType::REPEATABLE) {
+Task task(std::optional<std::string> dueDate, int revision, TaskType type) {
    Task value;
    value.id = TASK_ID.toStdString();
    value.datasetId = DATASET.toStdString();
    value.localRevision = revision;
    value.type = type;
-   if (!dueDate.isNull()) { value.dueDate = dueDate.toStdString(); }
+   value.dueDate = std::move(dueDate);
    return value;
 }
 
-LegacyScheduleReceipt receipt(int number, CommandOperation operation, const std::optional<Task> &before,
-                              const Task &after, unsigned changedFields, const QString &compensates = {},
-                              const QString &reapplies = {}, std::optional<WorkDay> captured = {}) {
-   const auto id = QString("48b7a384-069a-4f7c-89c8-") + QString::number(number).rightJustified(12, '0');
+Schema3TaskReceipt receipt(const Task &before, const Task &after, std::optional<WorkDay> captured) {
+   const QString id("48b7a384-069a-4f7c-89c8-000000000001");
    WorkspaceReceipt value;
    value.id = id.toStdString();
    value.operationId = id.toStdString();
-   value.operation = operation;
-   if (before) { value.before = *before; }
+   value.operation = CommandOperation::DONE_TODAY;
+   value.before = before;
    value.after = after;
-   value.changedFields = changedFields;
-   if (!compensates.isNull()) { value.compensatesCommandId = compensates.toStdString(); }
-   if (!reapplies.isNull()) { value.reappliesCommandId = reapplies.toStdString(); }
+   value.changedFields = DUE_DATE;
    value.scheduledOn = std::move(captured);
-   const auto snapshot = QJsonDocument::fromJson(encodeReceiptSnapshot(value, false, 3).toUtf8()).object();
-   return {id, commandTypeName(operation), after.localRevision, compensates, reapplies, snapshot};
+   return {id, DATASET, TASK_ID, commandTypeName(value.operation), after.localRevision, {}, {},
+           encodeReceiptSnapshot(value, false, 3).toUtf8()};
 }
 
-void rejectsEvidence(const QList<LegacyScheduleReceipt> &receipts, const QString &date) {
-   try { legacyScheduleEvidence(DATASET, TASK_ID, 9, date, receipts); }
+Schema3TaskChange matchingChange(const Schema3TaskReceipt &audit) {
+   return {audit.id, audit.datasetId, audit.taskId, audit.revision, 3, audit.payload};
+}
+
+void rejectsReceipt(const Schema3TaskReceipt &audit, const Schema3TaskChange &change, qint64 taskRevision) {
+   try { validateSchema3TaskReceipt(audit, change, taskRevision); }
    catch (const std::runtime_error &) { return; }
    require(false);
 }
 
-void schedulingEvidence() {
-   auto from = task(DATE, 1);
-   auto scheduled = task(NEXT_DATE, 2);
-   auto original = receipt(1, CommandOperation::DONE_TODAY, from, scheduled, DUE_DATE, {}, {}, CAPTURE);
-   auto surviving = legacyScheduleEvidence(DATASET, TASK_ID, 2, NEXT_DATE, {original});
-   require(surviving == LegacyScheduleAction{DATE, "America/Denver", 1713735000000});
+void persistedDatePolicy() {
+   const auto repeatable = task("2024-04-22", 2, TaskType::REPEATABLE);
+   const auto consumable = task({}, 2, TaskType::CONSUMABLE);
+   const auto state = [](const Task &source) {
+      return initialSchema4AllocationStatus(source.status == TaskStatus::COMPLETED,
+                                            source.deletedAt.has_value(), source.dueDate.has_value());
+   };
+   const auto repeatBefore = task("2024-04-21", 1, TaskType::REPEATABLE);
+   for (const auto &capture : {std::optional<WorkDay>{}, std::optional{CAPTURE}}) {
+      const auto audit = receipt(repeatBefore, repeatable, capture);
+      validateSchema3TaskReceipt(audit, matchingChange(audit), repeatable.localRevision);
+      require(state(repeatable) == AllocationStatus::ALLOCATED && repeatable.dueDate == "2024-04-22");
+   }
+   const auto kathmandu = task("2024-04-23", 2, TaskType::REPEATABLE);
+   const auto crossZone = receipt(repeatable, kathmandu, WorkDay{"2024-04-22", "Asia/Kathmandu", 1713736800000});
+   validateSchema3TaskReceipt(crossZone, matchingChange(crossZone), kathmandu.localRevision);
+   require(state(kathmandu) == AllocationStatus::ALLOCATED && kathmandu.dueDate == "2024-04-23");
+   const auto clear = receipt(task("2024-04-21", 1, TaskType::CONSUMABLE), consumable, CAPTURE);
+   validateSchema3TaskReceipt(clear, matchingChange(clear), consumable.localRevision);
+   require(state(consumable) == AllocationStatus::UNALLOCATED && !consumable.dueDate);
+   // A task with no audit history, including a legacy no-op, has the same policy.
+   require(state(task("2024-04-22", 1, TaskType::REPEATABLE)) == AllocationStatus::ALLOCATED);
+   require(state(task("2024-04-22", 1, TaskType::CONSUMABLE)) == AllocationStatus::ALLOCATED);
+   require(state(task({}, 1, TaskType::REPEATABLE)) == AllocationStatus::UNALLOCATED);
+   require(state(task({}, 1, TaskType::CONSUMABLE)) == AllocationStatus::UNALLOCATED);
+   require(initialSchema4AllocationStatus(false, true, true) == AllocationStatus::UNALLOCATED);
+   require(initialSchema4AllocationStatus(true, false, true) == AllocationStatus::SATISFIED);
+   require(initialSchema4AllocationStatus(true, true, false) == AllocationStatus::SATISFIED);
+}
 
-   auto undo = receipt(2, CommandOperation::UNDO, scheduled, task(DATE, 3), DUE_DATE, original.id, {}, CAPTURE);
-   require(!legacyScheduleEvidence(DATASET, TASK_ID, 3, DATE, {original, undo}));
-   auto redo = receipt(3, CommandOperation::REDO, task(DATE, 3), task(NEXT_DATE, 4), DUE_DATE, {}, original.id, CAPTURE);
-   require(legacyScheduleEvidence(DATASET, TASK_ID, 4, NEXT_DATE, {original, undo, redo}) == surviving);
-   auto secondUndo = receipt(4, CommandOperation::UNDO, task(NEXT_DATE, 4), task(DATE, 5), DUE_DATE, redo.id, {}, CAPTURE);
-   require(!legacyScheduleEvidence(DATASET, TASK_ID, 5, DATE, {original, undo, redo, secondUndo}));
+void receiptIntegrity() {
+   const auto audit = receipt(task("2024-04-21", 1, TaskType::REPEATABLE),
+                              task("2024-04-22", 2, TaskType::REPEATABLE), CAPTURE);
+   // A later edit may retain its own due date. The older receipt remains valid.
+   validateSchema3TaskReceipt(audit, matchingChange(audit), 3);
+   auto change = matchingChange(audit);
+   change.payload = "{}";
+   rejectsReceipt(audit, change, 3);
+   rejectsReceipt(audit, {}, 3);
+   rejectsReceipt(audit, matchingChange(audit), 1);
 
-   auto nameEdit = receipt(5, CommandOperation::EDIT, scheduled, task(NEXT_DATE, 3), TITLE);
-   require(legacyScheduleEvidence(DATASET, TASK_ID, 4, NEXT_DATE, {original, nameEdit}) == surviving);
-   auto dateEdit = receipt(6, CommandOperation::EDIT, scheduled, task(OTHER_DATE, 3), DUE_DATE);
-   require(!legacyScheduleEvidence(DATASET, TASK_ID, 3, OTHER_DATE, {original, dateEdit}));
-   auto undoEdit = receipt(7, CommandOperation::UNDO, task(OTHER_DATE, 3), task(NEXT_DATE, 4), DUE_DATE, dateEdit.id);
-   require(legacyScheduleEvidence(DATASET, TASK_ID, 4, NEXT_DATE, {original, dateEdit, undoEdit}) == surviving);
-   auto redoEdit = receipt(8, CommandOperation::REDO, task(NEXT_DATE, 4), task(OTHER_DATE, 5), DUE_DATE, {}, dateEdit.id);
-   require(!legacyScheduleEvidence(DATASET, TASK_ID, 5, OTHER_DATE, {original, dateEdit, undoEdit, redoEdit}));
-
-   auto created = receipt(9, CommandOperation::CREATE, {}, from, DUE_DATE);
-   auto undoCreate = receipt(10, CommandOperation::UNDO, from, task(DATE, 2), DUE_DATE, created.id);
-   require(!legacyScheduleEvidence(DATASET, TASK_ID, 2, DATE, {created, undoCreate}));
-   auto consumable = receipt(11, CommandOperation::DONE_TODAY, task(DATE, 1, TaskType::CONSUMABLE),
-                             task({}, 2, TaskType::CONSUMABLE), DUE_DATE, {}, {}, CAPTURE);
-   require(legacyScheduleEvidence(DATASET, TASK_ID, 2, {}, {consumable}) == surviving);
-   require(!legacyScheduleEvidence(DATASET, TASK_ID, 1, DATE, {}));
-
-   rejectsEvidence({original, original}, NEXT_DATE);
-   rejectsEvidence({undo}, DATE);
-   rejectsEvidence({original}, OTHER_DATE);
-   auto missingCapture = original;
-   missingCapture.snapshot.remove("scheduledOn");
-   rejectsEvidence({missingCapture}, NEXT_DATE);
-   auto wrongTarget = original;
-   wrongTarget.snapshot["datasetId"] = TASK_ID;
-   rejectsEvidence({wrongTarget}, NEXT_DATE);
-   auto alteredDate = original;
-   auto capture = alteredDate.snapshot["scheduledOn"].toObject();
-   capture["date"] = "2024-04-20";
-   alteredDate.snapshot["scheduledOn"] = capture;
-   rejectsEvidence({alteredDate}, NEXT_DATE);
+   auto malformed = audit;
+   auto object = QJsonDocument::fromJson(audit.payload).object();
+   object["datasetId"] = TASK_ID;
+   malformed.payload = QJsonDocument(object).toJson(QJsonDocument::Compact);
+   rejectsReceipt(malformed, matchingChange(malformed), 2);
+   object = QJsonDocument::fromJson(audit.payload).object();
+   object["scheduledOn"] = QJsonObject{{"date", "bad"}};
+   malformed.payload = QJsonDocument(object).toJson(QJsonDocument::Compact);
+   rejectsReceipt(malformed, matchingChange(malformed), 2);
 }
 
 void guardsAndManifest() {
@@ -128,7 +130,8 @@ void guardsAndManifest() {
 
 int main() {
    try {
-      schedulingEvidence();
+      persistedDatePolicy();
+      receiptIntegrity();
       guardsAndManifest();
    } catch (const std::exception &error) {
       std::cerr << error.what() << '\n';

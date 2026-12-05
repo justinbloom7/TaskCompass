@@ -193,20 +193,21 @@ tc "$restorePort" "$reader" "$fixtureReadPassword" --plan-004 --calendar-zone "$
    "$runDir/schema3.sql" "$runDir/restore-seal.json"
 ```
 
-The captured evaluation reproduces the fixture's April 21, 2024 dataset day.
-Fixed inputs also prove a schema 3 action whose local capture date is April 22
-in Kathmandu but which occurred during April 21 in Denver. Plans show both
-dates and the absolute capture timestamp. Review every reason and the source
-hash. A `review` status or malformed evidence blocks 004; see the milestone for
-pending policy. No test substitutes a fabricated date for actual legacy data.
-Upcoming Stage L will choose the authoritative dataset zone and capture instant
-from the explicitly approved target context. No arbitrary host default or
-Stage F user preference import supplies these values.
+The evaluation reproduces the fixture's April 21, 2024 dataset day. The
+fixture includes a recorded action on April 22 in Kathmandu that occurred
+on April 21 in Denver. Plans record the approved zone, evaluation instant,
+preflight day, and each task's persisted due date and expected allocation.
+Historical capture data stays unchanged in the audit. The persisted due
+date alone determines initial active allocation, irrespective of those
+capture details. Malformed source or mismatched receipt/change records
+still block preflight. Review and seal a fresh format 2 plan; format 1 plans
+are superseded. Stage L will approve the authoritative zone and capture
+instant for its target. These values are independent of Stage F preference import.
 
 ## Protected step 3 — Apply and verify schema 4 on approved isolated targets
 
-Do this only after the reviewed legacy policy, successful schema 3 restoration,
-explicit fixture approval and sealed source plan. Keep the restore target
+Do this only after explicit fixture approval, successful schema 3 restoration
+and sealing the format 2 source plan. Keep the restore target
 unchanged. Use the authenticated schema/port pair from the plan and compare
 all hashes against the seal before executing. The runner repeats the source
 projection and plan equality under migration and mutation locks before any
@@ -284,8 +285,30 @@ Record each actual MariaDB error
 number and constraint/index name with credentials omitted. Confirm a successful
 statement really wrote the expected row before rollback.
 
-On the populated source fixture verify the archived and tombstone samples and
-the approved dispositions for seed IDs ending 003, 005 and 008. The following
+On the populated source fixture verify the archived and tombstone samples.
+Capture the following ordered result on both native platforms:
+
+```bash
+nativeSql 34142 "$reader" "$fixtureReadPassword" -e "
+   SELECT RIGHT(t.id,3),DATE_FORMAT(t.dueDate,'%Y-%m-%d'),a.allocationStatus,a.scheduledDate
+   FROM Task t JOIN Allocation a ON a.datasetId=t.datasetId AND a.taskId=t.id
+   WHERE RIGHT(t.id,3) IN ('003','004','005','008','017','018','019')
+   ORDER BY BINARY t.id;" > "$runDir/persisted-deadline-outcomes.tsv"
+```
+
+| Task suffix | Persisted due date | Allocation | scheduledDate |
+| --- | --- | --- | --- |
+| 003 | 2024-04-26 | Allocated without receipt | NULL |
+| 004 | NULL | Unallocated | NULL |
+| 005 | 2024-04-22 | Implicit Allocated after recorded advance | NULL |
+| 008 | 2024-04-23 | Implicit Allocated across calendar-zone disagreement | NULL |
+| 017 | 2024-04-22 | Implicit Allocated with no receipt, matching the legacy no-op state | NULL |
+| 018 | NULL | Unallocated after a recorded clear | NULL |
+| 019 | NULL | Unallocated repeatable | NULL |
+
+Compare all historic payload bytes with the source projection, including
+the Denver and Kathmandu capture fields and existing WorkEntry records.
+ The following
 control cases are mandatory on both platforms:
 
 | Test | Expected outcome |

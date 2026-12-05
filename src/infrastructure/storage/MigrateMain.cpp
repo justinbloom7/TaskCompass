@@ -43,6 +43,8 @@ QJsonObject readPlan(const QString &filename, const QString &expectedSha) {
            "004 plan SHA-256 differs from reviewed evidence.");
    const auto plan = QJsonDocument::fromJson(bytes);
    require(plan.isObject(), "004 plan is not a valid JSON object.");
+   require(plan.object()["format"] == taskcompass::MigrationRunner::SCHEMA_4_PLAN_FORMAT,
+           "004 plan format is superseded or unsupported. Regenerate and review the source plan.");
    return plan.object();
 }
 

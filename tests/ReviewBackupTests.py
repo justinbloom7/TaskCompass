@@ -19,7 +19,7 @@ class ReviewBackupTests(unittest.TestCase):
       base = Path(root.name)
       self.source, self.restored, self.dump, self.seal = (
          base / file for file in ("source plan.json", "restore plan.json", "dump.sql", "sealed.json"))
-      self.plan = {"format": 1, "database": "taskcompass_phase14_test", "port": 34140,
+      self.plan = {"format": 2, "database": "taskcompass_phase14_test", "port": 34140,
                    "datasetId": "9ebe02cb-872d-4ac0-8a09-ab1027906cd2",
                    "baselineFingerprint": "0" * 64, "sourceDigest": "1" * 64, "migrationChecksum": "2" * 64,
                    "tasks": [{"reason": "café"}]}
@@ -54,6 +54,13 @@ class ReviewBackupTests(unittest.TestCase):
          self.allEvidence()
       self.dump.write_bytes(b"-- retained dump\n")
       self.restored.write_bytes(self.restored.read_bytes().replace(b"\n", b"\r\n"))
+      with self.assertRaises(ValueError):
+         self.allEvidence()
+      self.assertFalse(self.seal.exists())
+
+   def testSupersededPlansFailEvenWhenBothMatch(self):
+      self.write(self.source, self.plan | {"format": 1})
+      self.write(self.restored, self.plan | {"format": 1, "port": 34141})
       with self.assertRaises(ValueError):
          self.allEvidence()
       self.assertFalse(self.seal.exists())

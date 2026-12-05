@@ -28,7 +28,7 @@ def readPlan(path):
    if b"\r" in payload or not payload.endswith(b"\n"):
       raise ValueError("Migration plan must contain canonical UTF-8/LF bytes")
    plan = json.loads(payload.decode("utf-8"))
-   if (plan["format"] != 1 or plan["database"] != "taskcompass_phase14_test"
+   if (plan["format"] != 2 or plan["database"] != "taskcompass_phase14_test"
        or type(plan["port"]) is not int or not 34140 <= plan["port"] <= 34159):
       raise ValueError("Unexpected migration plan or fixture identity")
    for key in ("baselineFingerprint", "sourceDigest", "migrationChecksum"):

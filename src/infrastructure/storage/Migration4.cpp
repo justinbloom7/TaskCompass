@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "MigrationRunner.h"
 
-#include "LegacyScheduleEvidence.h"
+#include "Migration4Source.h"
 #include "MutationLease.h"
 #include "domain/FractionalRank.h"
+#include "domain/Task.h"
 #include "infrastructure/calendar/QtTimeZoneRules.h"
 
 #include <QCryptographicHash>
@@ -106,30 +107,30 @@ PreparedMigration prepareMigration(QSqlDatabase database, const QString &dataset
    const auto migrationDay = dateText(day);
    const auto digest = projectionDigest(database, false);
    PreparedMigration result;
-   QHash<QString, QList<LegacyScheduleReceipt>> history;
    QSqlQuery receipts(database);
    require(receipts.exec("SELECT a.taskId,a.id,a.commandType,a.resultingRevision,a.compensatesCommandId,"
-                         "a.reappliesCommandId,a.afterSnapshot,c.id,c.datasetId,c.taskId,c.localRevision,"
-                         "c.payloadVersion,c.immutablePayload FROM CommandRecord a"
-                         " LEFT JOIN LocalChange c ON a.operationId=c.operationId"
+                         "a.reappliesCommandId,CAST(a.afterSnapshot AS BINARY),c.id,c.datasetId,c.taskId,"
+                         "c.localRevision,c.payloadVersion,CAST(c.immutablePayload AS BINARY),t.localRevision"
+                         " FROM CommandRecord a LEFT JOIN LocalChange c ON a.operationId=c.operationId"
+                         " LEFT JOIN Task t ON a.datasetId=t.datasetId AND a.taskId=t.id"
                          " WHERE a.taskId IS NOT NULL AND a.payloadVersion=3"
-                         " ORDER BY CAST(a.taskId AS BINARY),a.resultingRevision,CAST(a.id AS BINARY)"),
-           "Cannot read schema 3 scheduling history.");
+                         " ORDER BY CAST(a.taskId AS BINARY),a.resultingRevision"),
+           "Cannot read schema 3 task receipt and change integrity.");
+   QString previousTask;
+   qint64 previousRevision = 0;
    while (receipts.next()) {
       const auto task = receipts.value(0).toString();
-      const auto id = receipts.value(1).toString();
       const auto revision = receipts.value(3).toLongLong();
-      const auto payload = receipts.value(6).toString();
-      require(receipts.value(7).toString() == id && receipts.value(8).toString() == dataset
-              && receipts.value(9).toString() == task && receipts.value(10).toLongLong() == revision
-              && receipts.value(11).toInt() == 3 && receipts.value(12).toString() == payload,
-              "A schema 3 task receipt lacks its matching change record.");
-      const auto parsed = QJsonDocument::fromJson(payload.toUtf8());
-      require(parsed.isObject(), "Invalid schema 3 task receipt.");
-      history[task].append({id, receipts.value(2).toString(), revision, receipts.value(4).toString(),
-                             receipts.value(5).toString(), parsed.object()});
+      require(task != previousTask || revision > previousRevision, "Duplicate schema 3 task receipt revision.");
+      validateSchema3TaskReceipt({receipts.value(1).toString(), dataset, task, receipts.value(2).toString(), revision,
+                                  receipts.value(4).toString(), receipts.value(5).toString(), receipts.value(6).toByteArray()},
+                                 {receipts.value(7).toString(), receipts.value(8).toString(), receipts.value(9).toString(),
+                                  receipts.value(10).toLongLong(), receipts.value(11).toInt(), receipts.value(12).toByteArray()},
+                                 receipts.value(13).toLongLong());
+      previousTask = task;
+      previousRevision = revision;
    }
-   require(!receipts.lastError().isValid(), "Schema 3 scheduling history was interrupted.");
+   require(!receipts.lastError().isValid(), "Schema 3 task receipt read was interrupted.");
    receipts.finish();
 
    QJsonArray evidence;
@@ -161,42 +162,22 @@ PreparedMigration prepareMigration(QSqlDatabase database, const QString &dataset
               && (dueDate.isNull() || validWorkDate(dueDate.toStdString()))
               && validRank(tasks.value(10).toByteArray().toStdString()) && tasks.value(9).toLongLong() > 0,
               "Invalid source task scheduling values.");
-      const auto action = legacyScheduleEvidence(dataset, task, tasks.value(7).toLongLong(), dueDate, history.take(task));
-      const auto datasetDate = action
-         ? dateText(civilAt(rules, zone.toStdString(), CalendarInstant{TimeOfDay{action->capturedAt}}).date) : QString{};
-      QString state;
-      QString reason;
-      if (complete) {
-         state = "satisfied";
-         reason = "completedRepresentative";
-      } else if (!tasks.value(6).isNull()) {
-         state = "unallocated";
-         reason = "tombstone";
-      } else if (dueDate.isNull()) {
-         state = "unallocated";
-         reason = "undated";
-      } else if (action && (action->capturedDate == migrationDay) == (datasetDate == migrationDay)) {
-         const bool applicable = datasetDate == migrationDay;
-         state = applicable ? "unallocated" : "allocated";
-         reason = applicable ? "confirmedDoneForToday" : "confirmedOutsideMigrationDay";
-      } else {
-         state = "review";
-         reason = action ? "recordedActionNeedsDayPolicy" : "noApplicableActionPolicy";
-      }
+      const bool tombstoned = !tasks.value(6).isNull();
+      const auto status = initialSchema4AllocationStatus(complete, tombstoned, !dueDate.isNull());
+      const QString state = status == AllocationStatus::SATISFIED ? "satisfied"
+         : status == AllocationStatus::ALLOCATED ? "allocated" : "unallocated";
+      const QString reason = complete ? "completedRepresentative" : tombstoned ? "tombstone"
+         : dueDate.isNull() ? "undated" : "persistedDueDate";
       const auto id = QUuid::createUuidV5(ALLOCATION_NAMESPACE, (dataset + ':' + task).toUtf8()).toString(QUuid::WithoutBraces);
       result.allocations.append({id, task, tasks.value(11), tasks.value(9), tasks.value(10), state,
                                  tasks.value(3), tasks.value(4), tasks.value(5), tasks.value(6)});
-      QJsonObject row{{"taskId", task}, {"allocationId", id}, {"status", state}, {"reason", reason}};
-      if (action) {
-         row["legacyDate"] = action->capturedDate;
-         row["legacyZone"] = action->capturedZone;
-         row["legacyCapturedAt"] = QString::number(action->capturedAt);
-         row["datasetDateAtAction"] = datasetDate;
-      }
-      evidence.append(row);
+      const auto dateValue = dueDate.isNull() ? QJsonValue(QJsonValue::Null) : QJsonValue(dueDate);
+      evidence.append(QJsonObject{{"taskId", task}, {"allocationId", id}, {"status", state},
+                                  {"reason", reason}, {"dueDate", dateValue}});
    }
-   require(!tasks.lastError().isValid() && history.isEmpty(), "Unmatched or interrupted schema 3 source rows.");
-   result.plan = {{"format", 1}, {"database", database.databaseName()}, {"port", database.port()},
+   require(!tasks.lastError().isValid(), "Schema 3 source task read was interrupted.");
+   result.plan = {{"format", MigrationRunner::SCHEMA_4_PLAN_FORMAT},
+                  {"database", database.databaseName()}, {"port", database.port()},
                   {"datasetId", dataset}, {"baselineFingerprint", fingerprint},
                   {"sourceDigest", QString::fromLatin1(digest)}, {"calendarZone", zone},
                   {"evaluationMilliseconds", QString::number(evaluationMilliseconds)},
@@ -317,8 +298,6 @@ void MigrationRunner::applySchema4(const QJsonObject &reviewedPlan, const QStrin
    require(valid, "004 review plan lacks an evaluation instant.");
    const auto prepared = prepareMigration(database, dataset, baselineFingerprint, zone, evaluation);
    require(prepared.plan == reviewedPlan, "004 plan no longer describes the selected source and migration decisions.");
-   require(std::ranges::none_of(prepared.allocations, [](const auto &seed) { return seed.status == "review"; }),
-           "004 legacy scheduling policy requires explicit review before any structural change.");
    const auto originalDigest = reviewedPlan["sourceDigest"].toString().toLatin1();
    const auto checksum = reviewedPlan["migrationChecksum"].toString();
    const auto statements = migrationStatements(4);

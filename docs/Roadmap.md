@@ -8,7 +8,7 @@ accepted primary Stage F database validation on both. The
 preserves the original failed runs, recovery evidence and seven deferred
 database scenarios. [Phase 1.4 Stage A](milestones/Phase1.4.md) is
 formally accepted. Stage B is also accepted. Stage C has an offline schema
-4 candidate and awaits migration policy decisions and native rehearsals.
+4 candidate with the approved persisted-date migration policy and awaits native rehearsals.
 
 Historical status (2026-11-22): **Phase1.2 FORMALLY ACCEPTED by the owner on Linux
 and Windows**, including completed B7.1–B7.9 and B7.10 reconciliation. E1's accepted

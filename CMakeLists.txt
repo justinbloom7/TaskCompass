@@ -148,7 +148,7 @@ add_library(TaskStorage STATIC
             src/infrastructure/storage/DatabaseConfig.cpp
             src/infrastructure/storage/MigrationRunner.cpp
             src/infrastructure/storage/Migration4.cpp
-            src/infrastructure/storage/LegacyScheduleEvidence.cpp
+            src/infrastructure/storage/Migration4Source.cpp
             src/infrastructure/storage/SchemaConstraints.cpp
             src/infrastructure/storage/MutationLease.cpp
             src/infrastructure/storage/MariaDbTaskRepository.cpp
