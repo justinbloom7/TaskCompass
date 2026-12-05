@@ -1,5 +1,15 @@
 # Architecture proposal
 
+## Phase 1.4 approved architecture
+
+The [Phase 1.4 specification](phase1.4/Specification.md) extends the shared core
+with calendar/deadline services and atomic multi-entity task/allocation receipts.
+Allocation owns context, priority and manual rank. The default chronological
+order and the context-first alternative share one manual key. Separate
+reconciliation commands from presentation refresh. Store shared preferences in
+MariaDB and retain QSettings for device-local state. The daily ordering contract
+and schema 3 receipt descriptions below retain their historical scope.
+
 Confirmed storage/platform direction: **MariaDB on Linux, Windows builds on a
 Windows machine/VM, and a native iPhone app; Android is optional later.** Local
 storage and eventual hosted storage must both remain possible. The phone must

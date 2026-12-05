@@ -1,0 +1,380 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+# Phase 1.4 automated verification matrix
+
+Each row is a mandatory behavior. IDs are permanent. A requirement may have
+multiple verification rows and one parameterized test may cover several IDs.
+Stage A baseline tests establish pre-change regression evidence only. New
+coverage is **NOT RUN** at Stage A. Existing anchors below denote suites to
+retain or extend, with isolated probes explicitly gated. Record real
+file/case names and results against the IDs as implementation lands.
+Requirement definitions are in the [specification](Specification.md) and
+[migration contract](Migration.md). The [manual checklists](Acceptance.md)
+complement the matrix.
+
+Use injected clocks and synthetic workspaces. Exercise real constraints and
+QMYSQL through explicitly authorized isolated fixtures on both native targets
+where required. Never point ordinary CTest at a database. Inject transaction
+failures with attributable evidence and compare the complete affected logical
+state after rejection or rollback. Parameterize nullable combinations, date
+edges, zones, context/priority bands and reversal directions. Avoid changing
+host clock, zone or personal settings. Keep failed artifacts immutable.
+
+Use targeted checks at B/C/D, E internal groups, F/G/H and I, broader core
+regression at E, desktop regression at J, full applicable native regression at
+K, and migration/smoke verification at L. Stage A uses the existing full
+offline inventory. Expand scope when shared code or an unexpected failure
+warrants it and document why. Include native Windows checkpoints C/E/J/K/L.
+
+Use PASS, FAIL, NOT RUN, BLOCKED, NOT APPLICABLE or DEFERRED. Record failure
+evidence, cause (implementation, expectation or environment), scoped correction
+and focused plus neighboring retests. Change superseded expectations only
+with a requirement reference or demonstrated test defect. Never count skips as
+passes. Integrity, deadline, allocation, transaction, recovery, isolation and
+required-platform failures block acceptance. A deferral requires explicit
+approval, impact and follow-up, including minor cosmetic deferrals.
+
+## T01 — Calendar
+
+Stage coverage: B; H/J refresh. Existing regression anchors: DailyWorkTests, PersistentDesktopTests.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T01.01 | R01.1 | Today/yesterday/tomorrow |
+| T01.02 | R01.1 | Calendar-zone changes |
+| T01.03 | R01.1 | DST transitions |
+| T01.04 | R01.1 | Fractional offsets |
+| T01.05 | R01.1 | Skipped civil dates |
+| T01.06 | R01.1 | Midnight and resume |
+| T01.07 | R01.2 | All seven week starts |
+| T01.08 | R01.2 | Working-day configuration and weekend independence |
+| T01.09 | R01.2 | Month/year boundaries |
+| T01.10 | R01.2 | Leap years |
+| T01.11 | R01.2 | Inclusive UI and half-open intervals |
+| T01.12 | R01.3 | Nonworking actions remain allowed |
+| T01.13 | R01.3 | Zone changes preserve historical and explicit dates |
+
+## T02 — Deadlines
+
+Stage coverage: B; E/H/I integration. Existing regression anchors: DailyWorkTests, ContextStageTests, WorkspaceCodecTests.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T02.01 | R02.1 | All four states |
+| T02.02 | R02.1 | Midnight |
+| T02.03 | R02.1 | Fixed conversion across midnight |
+| T02.04 | R02.1 | Floating wall-clock preservation |
+| T02.05 | R02.1 | Fixed instant preservation |
+| T02.06 | R02.1 | Invalid field combinations |
+| T02.07 | R02.1 | Original zone preservation |
+| T02.08 | R02.2 | Date-only expiration |
+| T02.09 | R02.2 | Timed expiration |
+| T02.10 | R02.2 | DST gaps |
+| T02.11 | R02.2 | DST folds |
+| T02.12 | R02.2 | Invalid zone identifiers |
+| T02.13 | R02.2 | Completed exclusion |
+| T02.14 | R02.2 | Chronological actual-deadline sorting |
+| T02.15 | R02.2 | Native Linux/Windows Qt zone data |
+| T02.16 | R02.3 | Atomic edit and undo/redo |
+| T02.17 | R02.3 | Deadline clearing |
+| T02.18 | R02.3 | Time clearing |
+| T02.19 | R02.3 | Unrelated edit preservation |
+
+## T03 — Allocation integrity
+
+Stage coverage: C/D; E integration. Existing regression anchors: TaskCoreTests, ContextStageTests, SchemaConstraintsTests.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T03.01 | R03.1 | Allocation ownership of context/priority/order |
+| T03.02 | R03.1 | Shared task properties and separate IDs |
+| T03.03 | R03.2 | Atomic initial creation |
+| T03.04 | R03.2 | Active invariant |
+| T03.05 | R03.2 | Completed invariant |
+| T03.06 | R03.2 | Multiple dates and contexts |
+| T03.07 | R03.2 | NULL context |
+| T03.08 | R03.2 | Duplicate scheduled rejection |
+| T03.09 | R03.2 | Duplicate unallocated rejection |
+| T03.10 | R03.2 | History and tombstone uniqueness exclusion |
+| T03.11 | R03.2 | Dataset/task relationship constraints |
+| T03.12 | R03.2 | Final proposed state validation |
+| T03.13 | R03.3 | Implicit eligibility |
+| T03.14 | R03.3 | Historical exclusion from ongoing counts |
+| T03.15 | R03.3 | Unallocated deadline override |
+| T03.16 | R03.3 | Implicit invalidation and no reactivation |
+| T03.17 | R03.4 | Effective Time only on matching date |
+
+## T04 — Allocation lifecycle
+
+Stage coverage: E1/E2/E5. Existing regression anchors: ContextStageTests, DailyWorkTests, CommandServiceTests.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T04.01 | R04.1 | Initial explicit scheduling |
+| T04.02 | R04.1 | Identity preservation |
+| T04.03 | R04.1 | Explicit schedule independence from deadline |
+| T04.04 | R04.1 | Context priority and order preserve history |
+| T04.05 | R04.2 | Explicit reschedule |
+| T04.06 | R04.2 | Schedule removal |
+| T04.07 | R04.2 | Missed reschedule |
+| T04.08 | R04.2 | Replacement reuse |
+| T04.09 | R04.2 | Duplicate replacement rejection |
+| T04.10 | R04.3 | Final commitment removal |
+| T04.11 | R04.3 | Scheduled cancellation |
+| T04.12 | R04.3 | Redundant unallocated tombstone |
+| T04.13 | R04.3 | Archive/deletion semantics |
+| T04.14 | R04.4 | Earlier unfinished |
+| T04.15 | R04.4 | Later reached date |
+| T04.16 | R04.4 | Cross-context Missed |
+| T04.17 | R04.4 | Same-day preservation |
+| T04.18 | R04.4 | Startup/offline catch-up |
+| T04.19 | R04.4 | Idempotence |
+| T04.20 | R04.4 | Clock changes |
+| T04.21 | R04.4 | Zone changes |
+| T04.22 | R04.4 | Historical date preservation |
+| T04.23 | R04.4 | Audit only for automatic Missed |
+| T04.24 | R04.4 | Nonmutating view |
+
+## T05 — Work and completion
+
+Stage coverage: E3/E4; H integration. Existing regression anchors: DailyWorkTests, ContextStageTests, PersistentDesktopTests.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T05.01 | R05.1 | Selected allocation resolution and preservation of other allocations |
+| T05.02 | R05.2 | Repeatable active |
+| T05.03 | R05.2 | Repeatable successors |
+| T05.04 | R05.2 | Consumable with/without future same-context date |
+| T05.05 | R05.2 | Existing Unallocated reuse |
+| T05.06 | R05.2 | Remaining scheduled commitments |
+| T05.07 | R05.2 | No implicit successor reactivation |
+| T05.08 | R05.2 | Deadline preservation |
+| T05.09 | R05.2 | Successor priority |
+| T05.10 | R05.3 | WorkEntry allocation linkage |
+| T05.11 | R05.3 | Actual work date/zone |
+| T05.12 | R05.3 | Independent recording |
+| T05.13 | R05.3 | History and corrections |
+| T05.14 | R05.3 | Planned versus actual dates |
+| T05.15 | R05.4 | Completion and cancellation |
+| T05.16 | R05.4 | Repeatable completion restriction |
+| T05.17 | R05.4 | Reopen and inherited defaults |
+| T05.18 | R05.4 | Deterministic completed representative |
+
+## T06 — Transactions and undo/redo
+
+Stage coverage: E6/E7; C/K compatibility. Existing regression anchors: CommandServiceTests, ContextStageTests, DailyWorkTests, StorageSafetyTests, WorkspaceCodecTests; Schema3NativeProbe (isolated).
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T06.01 | R06.1 | Undo/redo for each lifecycle action |
+| T06.02 | R06.1 | Deadline-induced allocation changes |
+| T06.03 | R06.1 | Command-induced Missed |
+| T06.04 | R06.1 | Mixed multi-entity history |
+| T06.05 | R06.2 | Absolute redo |
+| T06.06 | R06.2 | Revision conflicts |
+| T06.07 | R06.2 | Automatic reconciliation conflicts |
+| T06.08 | R06.2 | Failure before mutation |
+| T06.09 | R06.2 | Failure during SQL |
+| T06.10 | R06.2 | Failure before commit |
+| T06.11 | R06.2 | No partial writes |
+| T06.12 | R06.2 | No failed-operation undo entry |
+| T06.13 | R06.2 | Uncertain commit |
+| T06.14 | R06.2 | Mutation lease |
+| T06.15 | R06.3 | Legacy command history |
+| T06.16 | R06.3 | Migration undo boundary |
+| T06.17 | R06.3 | Independent modification metadata |
+
+## T07 — Preferences
+
+Stage coverage: F; C/J/K integration. Existing regression anchors: PersistentDesktopTests, WorkspaceCodecTests, Phase12Schema2BackupTests, Phase12Schema2RestoreTests.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T07.01 | R07.1 | Persistent default user |
+| T07.02 | R07.1 | Stable cross-device identity |
+| T07.03 | R07.1 | Separate users |
+| T07.04 | R07.1 | All scopes |
+| T07.05 | R07.1 | Inheritance and override removal |
+| T07.06 | R07.2 | Calendar persistence |
+| T07.07 | R07.2 | Capacity persistence |
+| T07.08 | R07.3 | Invalid and unknown values |
+| T07.09 | R07.3 | Revision conflicts |
+| T07.10 | R07.3 | Atomic compound update |
+| T07.11 | R07.3 | Exclusion from task undo |
+| T07.12 | R07.3 | Unavailable dataset references |
+| T07.13 | R07.4 | Authoritative import |
+| T07.14 | R07.4 | Prevent silent second-device overwrite |
+| T07.15 | R07.4 | Preserve local settings |
+| T07.16 | R07.4 | Backup and restore |
+
+## T08 — Workload
+
+Stage coverage: G; J summary. Existing regression anchors: New calculation fixture; DailyWorkTests for history regression.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T08.01 | R08.1 | Committed and remaining |
+| T08.02 | R08.1 | Distinct tasks |
+| T08.03 | R08.1 | Multiple allocations |
+| T08.04 | R08.1 | Overall and context capacity |
+| T08.05 | R08.1 | Disabled capacity |
+| T08.06 | R08.1 | Explicit versus implicit |
+| T08.07 | R08.1 | Unallocated exclusion |
+| T08.08 | R08.1 | Earlier unfinished exclusion |
+| T08.09 | R08.1 | Nonworking advisory |
+| T08.10 | R08.1 | Deduplicated overdue |
+| T08.11 | R08.2 | Satisfied and Missed history |
+| T08.12 | R08.2 | Cancelled and Rescheduled exclusion |
+| T08.13 | R08.2 | Historical planned dates |
+| T08.14 | R08.2 | Actual work independence |
+| T08.15 | R08.2 | Filter independence |
+| T08.16 | R08.2 | Advisory-only |
+| T08.17 | R08.2 | Accessible summary |
+
+## T09 — Desktop model
+
+Stage coverage: H. Existing regression anchors: PersistentDesktopTests, OrganizationDesktopTests, GuiStartup.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T09.01 | R09.1 | Unified rows |
+| T09.02 | R09.1 | Shared task identity |
+| T09.03 | R09.1 | Task and allocation edits |
+| T09.04 | R09.1 | Organization navigation |
+| T09.05 | R09.1 | Stable row identity after refresh |
+| T09.06 | R09.2 | Initial allocations |
+| T09.07 | R09.2 | All deadline editor modes |
+| T09.08 | R09.2 | Zone search |
+| T09.09 | R09.2 | DST ambiguity/invalid feedback |
+| T09.10 | R09.2 | Scheduling and rescheduling |
+| T09.11 | R09.2 | Done for Now |
+| T09.12 | R09.2 | Completed |
+| T09.13 | R09.2 | Work history |
+| T09.14 | R09.2 | Context menus |
+| T09.15 | R09.2 | Calendar Preferences |
+| T09.16 | R09.2 | Completed representatives |
+| T09.17 | R09.2 | Schema gates |
+
+## T10 — Filters and ordering
+
+Stage coverage: I; J integration. Existing regression anchors: PersistentDesktopTests, ContextStageTests, OrganizationDesktopTests.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T10.01 | R10.1 | Effective due and scheduled predicates |
+| T10.02 | R10.1 | Cumulative and bounded periods |
+| T10.03 | R10.1 | Yesterday today tomorrow |
+| T10.04 | R10.1 | Week and month periods |
+| T10.05 | R10.1 | Specific dates and ranges |
+| T10.06 | R10.1 | All/no-date/future |
+| T10.07 | R10.1 | Time-aware overdue |
+| T10.08 | R10.1 | Dynamic wording |
+| T10.09 | R10.1 | Invalid ranges |
+| T10.10 | R10.1 | Midnight refresh |
+| T10.11 | R10.1 | Persistent definitions |
+| T10.12 | R10.2 | Default visibility |
+| T10.13 | R10.2 | Explicit deadline revelation of Unallocated |
+| T10.14 | R10.2 | Explicit status precedence |
+| T10.15 | R10.2 | Combined categories |
+| T10.16 | R10.2 | Clear preserves navigation |
+| T10.17 | R10.2 | Transient state not persisted |
+| T10.18 | R10.3 | Chronological grouping |
+| T10.19 | R10.3 | Context-first grouping |
+| T10.20 | R10.3 | Effective Time |
+| T10.21 | R10.3 | Typed comparisons |
+| T10.22 | R10.3 | Missing values last both directions |
+| T10.23 | R10.3 | Stable ties |
+| T10.24 | R10.3 | Hidden-field sorting |
+| T10.25 | R10.4 | Manual ordering |
+| T10.26 | R10.4 | Context/priority movement |
+| T10.27 | R10.4 | Cross-date/time rejection |
+| T10.28 | R10.4 | Restrictive-filter protection |
+| T10.29 | R10.4 | Duplicate drag conflict |
+| T10.30 | R10.4 | Shared manual key |
+| T10.31 | R10.4 | Normalization |
+
+## T11 — Columns and appearance
+
+Stage coverage: J. Existing regression anchors: PersistentDesktopTests, OrganizationDesktopTests, GuiStartup.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T11.01 | R11.1 | Default layout |
+| T11.02 | R11.1 | Visibility |
+| T11.03 | R11.1 | Dialog drag |
+| T11.04 | R11.1 | Keyboard ordering |
+| T11.05 | R11.1 | Mandatory name |
+| T11.06 | R11.1 | Hidden-field access |
+| T11.07 | R11.1 | Apply and Cancel |
+| T11.08 | R11.2 | Resizing and fit |
+| T11.09 | R11.2 | Column lock |
+| T11.10 | R11.2 | Independent header sorting |
+| T11.11 | R11.2 | Database persistence |
+| T11.12 | R11.2 | Restore Defaults |
+| T11.13 | R11.2 | Obsolete/invalid layout recovery |
+| T11.14 | R11.2 | Logical widths and DPI |
+| T11.15 | R11.3 | Independent urgency systems |
+| T11.16 | R11.3 | Overdue precedence |
+| T11.17 | R11.3 | Name coloring modes |
+| T11.18 | R11.3 | Date-source indicators |
+| T11.19 | R11.3 | Noncolor indicators |
+| T11.20 | R11.3 | Completed muting/strikethrough |
+| T11.21 | R11.3 | Missed history |
+| T11.22 | R11.4 | Light dark high contrast |
+| T11.23 | R11.4 | Selected readability |
+| T11.24 | R11.4 | Time-dependent refresh |
+| T11.25 | R11.4 | Nonmutating presentation |
+| T11.26 | R11.4 | Workload summary persistence |
+
+## T12 — Migration
+
+Stage coverage: C/K/L. Existing regression anchors: DatabaseSchemaTests, MigrationSqlPreview, SchemaConstraintsTests, WorkspaceCodecTests, Schema3NativeProbe (isolated).
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T12.01 | R12.2 | Empty schema 3 |
+| T12.02 | R12.2 | Active dated and undated |
+| T12.03 | R12.2 | Context priority order transfer |
+| T12.04 | R12.2 | Completed representatives |
+| T12.05 | R12.2 | Archived/deleted |
+| T12.06 | R12.2 | Work history |
+| T12.07 | R12.2 | Legacy Done for Today |
+| T12.08 | R12.2 | Command/change history |
+| T12.09 | R12.2 | Original timestamps |
+| T12.10 | R12.2 | Invalid source data |
+| T12.11 | R12.2 | Authoritative zone and day |
+| T12.12 | R12.1 | Default user/planning defaults |
+| T12.13 | R12.1 | Generated uniqueness |
+| T12.14 | R12.1 | Foreign keys |
+| T12.15 | R12.1 | CHECK constraints |
+| T12.16 | R12.3 | Undo boundary |
+| T12.17 | R12.3 | Manifest consistency |
+| T12.18 | R12.3 | Legacy app rejection |
+| T12.19 | R12.3 | Incomplete/unsupported app rejection |
+| T12.20 | R12.4 | Duplicate invocation |
+| T12.21 | R12.5 | Native Linux and Windows |
+| T12.22 | R12.6 | Authorized migration and postcondition smoke |
+
+## T13 — Recovery
+
+Stage coverage: C/K/L. Existing regression anchors: Phase12Schema2BackupTests, Phase12Schema2RestoreTests, Phase12MigrationRehearsalScripts, Phase12UpgradeInspectionScripts, StorageSafetyTests.
+
+| Coverage ID | Requirement | Behavior or scenario |
+| --- | --- | --- |
+| T13.01 | R12.4 | Complete backup |
+| T13.02 | R12.4 | Checksums |
+| T13.03 | R12.4 | Isolated restoration |
+| T13.04 | R12.4 | Logical equality |
+| T13.05 | R12.4 | Failed backup protection |
+| T13.06 | R12.4 | Interrupted structural expansion |
+| T13.07 | R12.4 | Interrupted transformation |
+| T13.08 | R12.4 | Interrupted validation |
+| T13.09 | R12.4 | Interrupted finalization |
+| T13.10 | R12.4 | Interrupted version publication |
+| T13.11 | R12.4 | Access blocking |
+| T13.12 | R12.4 | Ambiguous state refusal |
+| T13.13 | R12.4 | Reviewed recovery or restoration |
+| T13.14 | R12.4 | Evidence preservation |
+| T13.15 | R12.5 | Least privilege |
+| T13.16 | R12.5 | Applicable Phase 1.3 rehearsals |
+| T13.17 | R12.6 | Authorized target and restorable backup binding |

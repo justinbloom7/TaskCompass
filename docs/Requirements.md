@@ -6,6 +6,13 @@ influence the design; they need not ship in the first usable release.
 
 ## Confirmed scope
 
+The [Phase 1.4 specification](phase1.4/Specification.md) governs the approved
+changes to calendar, deadlines, allocations, workflow, preferences and desktop
+presentation. [Phase 1.4 Stage A](milestones/Phase1.4.md) records delivery;
+schema 3 remains the implemented Phase 1.3 baseline. Historical proposals
+and ordering decisions below describe their original phases. Sprint/quarter
+filters and guided planning remain future work.
+
 | Area | Requirement |
 | --- | --- |
 | Product | Traditional desktop task manager with sophisticated guided planning; desktop is primary and eventually provides the complete feature set. Not a general life-management suite. |
@@ -14,34 +21,34 @@ influence the design; they need not ship in the first usable release.
 | Platforms | Offline desktop first on CentOS Stream 9; Windows executable builds on Windows/VM are acceptable; native iPhone app later, possible Android. |
 | Storage/deployment | MariaDB on Linux, like eEnvelopes; local database operation with a path to self-hosted or managed online storage. Mobile must still work offline. |
 | Internet service and sync | Native phone connects over the internet to a TaskCompass service hosted on Linux or Windows. Phone-local and service-side databases synchronize changes in both directions, including offline edits after reconnection. |
-| Pillars | Editable/reorganizable, relatively permanent responsibilities; arbitrarily nested subpillars; directly contain projects and objectives. A task's organizational placement follows its objective or direct project. Its optional primary context is independent. |
+| Pillars | Editable/reorganizable, relatively permanent responsibilities; arbitrarily nested subpillars; directly contain projects and objectives. A task's organizational placement follows its objective or direct project. Context is independent of organizational ownership. |
 | Objectives | Flat outcomes/milestones, lasting weeks to years; exactly one pillar/subpillar or project parent; may contain tasks and span multiple sprints. Lifecycle and parent are independent of sprint selection. |
 | Projects | Bodies of related work, possibly long-running; exactly one pillar/subpillar or parent-project owner; may contain subprojects, objectives and direct tasks without objectives. |
-| Tasks | Phase 1.3 supports Consumable and daily Repeatable tasks. A task has zero or one objective, otherwise zero or one direct project, or is independent. Keep organizational ownership separate from primary task context. No parent is required for capture. Advanced recurrence and instance planning remain future work. |
+| Tasks | Tasks support Consumable and Repeatable types and optional organizational ownership. Phase 1.4 keeps repeatable tasks active without recurrence generation. Context belongs to each allocation. |
 | Sprint objectives | Objectives and sprints are many-to-many selections. Removing a selection never deletes the objective/tasks or changes its parent. Selection, task scheduling and actual work/completion are separate; no automatic rollover. |
 | Navigation views | Project-oriented pillar/subpillar/project/objective tree with direct-project and objective tasks; objective-oriented view with ownership context; sprint-oriented view of selected objectives/tasks. All reference the same records. |
 | Planning | Quarterly, sprint, weekly, daily; configurable sprint duration initially one month; eventual wizard sessions. |
 | Reviews | Objectives, commitments, unallocated tasks, unfinished scheduled work, rescheduling, period selection, workload, and priorities. |
-| Unfinished work | Remains scheduled until explicitly rescheduled; review in planning wizards. No automatic rollover. |
+| Unfinished work | Phase 1.4 keeps earlier commitments outstanding until a later qualifying scheduled date for the same task is reached or the user resolves them. No automatic date movement. |
 | Capacity | Advisory warnings if implemented; never a hard scheduling restriction. |
 | Protected days | Configurable preferences, including Sunday family/council/planning emphasis; manual scheduling always possible. |
 | Organizational management | Create/edit/rename/move/archive/restore pillars and nested subpillars; projects/subprojects; flat objectives. Create tasks under objectives, directly under projects, or independently. Validate cycles and parent constraints. |
-| Daily use | Phase 1.3 task types are Consumable (default) and Repeatable (daily only). Done for Today clears a Consumable task's due date or schedules a Repeatable task for tomorrow in the configured calendar zone. Both remain active. Completed is available only for Consumable tasks. Both actions support undo/redo. New/Edit Task allow the user to assign, change or clear a due date and choose task type. |
+| Daily use | In schema 3 Done for Today clears a consumable due date or advances a repeatable due date. Phase 1.4 Done for Now resolves the selected commitment, records work and applies successor rules while preserving the task deadline. Completed is a consumable task action. |
 | Progress/completion | Work against current local calendar date without completing; undo with history preserved; additional work on later days. Completion updates lifecycle/completedAt, hides by default, supports show filters, undo and explicit reopen; recurring operations target instances. No unrelated Task booleans. |
 | Undo/redo | Shared typed commands, transactional inverse/redo receipts and persistent history from Phase 1.1. Desktop session history across views; failures do not move history index; sync compensation is a new revisioned operation. |
-| Contexts | Entirely user-defined, optional; create/rename/archive/delete/assign/remove/reorder/group/filter. Persistent user-defined context sort positions; one optional primary TaskContext assignment initially, extensible to secondary contexts later. Context groups precede the final No context group regardless of task priority. |
+| Contexts | User-defined optional contexts retain their own order. Schema 3 provides one primary assignment; Phase 1.4 assigns context per allocation and permits multiple commitments. |
 | Numeric priority | Positive integers, 1 highest; every capture defaults to 5; explicitly editable; no arbitrary product maximum. Independent of context order, objective sprint rank, due dates and lifecycle. |
-| Hidden manual order | Approved default daily order: context position, ascending numeric priority, hidden manual-order token within the context/priority group, stable task UUID. No visible subpriority field. |
-| Drag/drop | Persistent within/between-context insertion with visible between-row line and destination context, no mutation on cancel, atomic assignment/order/priority change with undo. Within-priority drops change hidden order only; cross-priority drops adopt insertion-anchor priority shown in preview. Unrelated priorities and relative order remain unchanged. No context drop removes assignment. |
-| Dates/presentation | Configurable theme-aware due-date text rules for overdue/today/tomorrow/later/completed with non-color labels and explicit precedence; due and planned dates are different. |
-| Filters | Overdue, today/by today, tomorrow/by tomorrow, end-of-week, sprint/quarter due ranges, active/completed, no due date, context, numeric priority and organizational scope. Calendar-zone/week-start aware; completed hidden by default. |
+| Hidden manual order | Phase 1.4 defaults to chronological allocation grouping with a context-first alternative. Both use the same binary-safe allocation key within eligible groups. |
+| Drag/drop | Phase 1.4 eligible grouped views support atomic context, priority and manual order movement. Chronological movement stays within matching effective date/time groups. |
+| Dates/presentation | Phase 1.4 separates deadline and scheduling urgency, with customizable, theme-aware color and noncolor cues. Task deadlines support date-only, floating and fixed times. |
+| Filters | Phase 1.4 distinguishes effective, due and scheduled dates with cumulative and bounded filters, organizational and allocation visibility, and ordinary category conjunction. Sprint/quarter predicates are deferred. |
 | Periods | UUID/label/horizon/start/end for quarters and sprints; half-open stored bounds, calendar quarters/month sprints by default, custom sprint dates; disambiguate overlapping current periods. Objective selection never schedules tasks automatically. |
 | Custom fields | Future task-first typed definitions/options/values for text/integer/decimal/date/boolean/single/multichoice; optional editors/columns/sort/filter; no physical Task column per user field. |
 | License | GPL-3.0-or-later for project-owned work; dependency notices and release obligations retained; future iOS distribution needs specific review. |
-| Separation | Lifecycle, allocation, horizon, period priority, actual work, and completion are distinct. Unallocated is not inherently a lifecycle state. |
+| Separation | Task lifecycle, allocation status, deadline, schedule, actual work and completion are distinct. Unallocated is an ongoing allocation status in Phase 1.4. |
 | Capture | Fast inbox entry; future mobile voice capture independent of speech provider. |
 | Long term | Someday/long-term work stays available without cluttering daily planning. |
-| Current iteration | Phase 1.3 formally accepted on Linux and native Windows on 2026-12-04. See the [milestone](milestones/Phase1.3.md) for evidence and deferred cases. Phase 1.4 has not begun. |
+| Current iteration | Phase 1.3 was formally accepted on 2026-12-04 on Linux and native Windows. Phase 1.4 Stage A preparation is tracked in the [milestone](milestones/Phase1.4.md). |
 
 ## Proposed behavior needing review
 

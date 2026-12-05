@@ -1,5 +1,13 @@
 # Preliminary relational model
 
+## Phase 1.4 approved data model
+
+The [schema 4 contract](phase1.4/Migration.md) supersedes the preliminary
+allocation and TaskContext model for this milestone. Task owns the deadline;
+Allocation owns scheduling, context, priority and order. The implementation does
+not require PlanningPeriod rows. The legacy representation below explains
+schema 3 and migration input. The diagram continues to describe cumulative SQL.
+
 For the cumulative migration 001–003 source schema, see the
 [database ER diagram and constraint reference](diagrams/DatabaseSchema.md) or
 [open its standalone SVG](diagrams/DatabaseSchema.svg). Those artifacts derive

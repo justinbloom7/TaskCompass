@@ -6,7 +6,8 @@ and 34/34 on Windows, four integrated GUI checkpoints per platform and
 accepted primary Stage F database validation on both. The
 [Phase 1.3 record](milestones/Phase1.3.md#2026-12-04--formal-phase-13-acceptance)
 preserves the original failed runs, recovery evidence and seven deferred
-database scenarios. Phase 1.4 has not begun.
+database scenarios. [Phase 1.4 Stage A](milestones/Phase1.4.md) is
+ready for owner acceptance before functional implementation.
 
 Historical status (2026-11-22): **Phase1.2 FORMALLY ACCEPTED by the owner on Linux
 and Windows**, including completed B7.1–B7.9 and B7.10 reconciliation. E1's accepted
@@ -79,6 +80,9 @@ overview and requirements/architecture as the shared design baseline.
   review, proposed incremental migration, staged implementation/testing plan and
   source-only implementation progress, pause/resume checkpoints and live approval requests. No live database changes authorized.
 
+- [Phase 1.4 — Dates, Scheduling, Filtering and Task Presentation](milestones/Phase1.4.md)
+  records stage status, evidence and authorization.
+
 | Phase | Intended delivery | Dependencies / principal exit gate |
 | --- | --- | --- |
 | 0 | Initial architecture/organization review | Recorded requirements and single-parent ownership decisions. |
@@ -87,7 +91,7 @@ overview and requirements/architecture as the shared design baseline.
 | 1.1 (accepted 2026-11-14) | Persistent task foundation with undo from its first edits | Owner accepted Linux/Windows validation, GUI restart/persistence, transaction/history and backup/restore evidence. |
 | 1.2 (source review / validation pending) | Organizational management | B1–B5 source/B6 offline tools delivered; Linux 10.5 isolated integration passed (owner-reported). Windows 13 isolated integration also passed (owner-reported); development migration, narrow privilege validation, GUI and backup/restore remain separate pending gates. |
 | 1.3 | Everyday progress, contexts, numeric priority and drag ordering | 1.1/1.2; context order first, then grouped insertion/atomic moves and undo. |
-| 1.4 | Due/scheduled dates, presentation and basic filters | 1.3; shared calendar logic, minimal persisted day allocations; due/allocation separation. |
+| 1.4 | Dates, scheduling, filtering and task presentation | Accepted 1.3; schema 4, unified allocations, shared calendar and preferences, native validation and recovery. |
 | 2 | Recurrence, dependencies, related/next actions | 1.x; stable occurrence identity and preserved instance history. |
 | 3 | Quarter/sprint/week/day planning and period filters | 1.4/2; persisted period ranges and independent objective selections. |
 | 3.1 | Custom task fields | 3 and shared commands/typed filtering; no Task column per custom field. |
@@ -280,29 +284,26 @@ supports undo/redo. Preserve work history.
 Validate context and priority ordering, drag/keyboard parity, atomic moves,
 calendar boundaries, date restoration, completion eligibility and restart
 persistence. Basic due-date entry, editing and clearing are included in Phase 1.3.
-The planning wizard and broader date features remain in Phase 1.4.
+Broader date features are approved for Phase 1.4. The planning wizard remains future work.
 Advanced recurrence, independent occurrence history and schedule rules remain
-in Phase 2. Multiple primary-context assignments and per-day ordering stay
-out of scope.
+in Phase 2. Multiple commitments are outside Phase 1.3. Phase 1.4 assigns context and
+manual order to each allocation.
 
-### Phase 1.4 — dates, presentation and filters
+### Phase 1.4 — dates, scheduling, filtering and task presentation
 
-Prerequisite: 1.3 and approved calendar-zone/week-start policy. Build on the existing due-date editor. Deliver
-explicit date scheduling/rescheduling with minimal daily PlanningPeriod/Allocation
-rows, advisory daily workload, theme-aware due colors/text, basic status/date/
-context/priority/organizational filters and other sorts. Minimal daily persistence
-is deliberately introduced here; broad planning-period management waits for 3.
-Design how Done for Today interacts with daily allocations. Work history can be
-recorded independently of allocation.
+The [approved specification](phase1.4/Specification.md) and
+[milestone record](milestones/Phase1.4.md) define the Stage A–L sequence
+and verification gates. Deliver a shared calendar and timed deadlines,
+one task/allocation list, scheduling and work history with atomic
+undo/redo, advisory workload, database-backed preferences, filtering,
+sorting and customizable presentation. Schema 4 introduces allocations
+without requiring PlanningPeriod rows. Done for Now replaces the
+schema 3 due-date mutation. Period management, planning wizards and
+automated recurrence remain future work.
 
-Tests: inclusive editor/half-open storage, overdue/by-today/by-tomorrow/week end,
-missing due date, leap days/DST/week starts, zone changes without history rewriting,
-completion default filters, due-vs-scheduled distinction, explicit rescheduling with
-history/undo and retained unfinished work. Manual: light/dark/high-contrast selection,
-non-color labels, filter clarity and warnings without hard capacity restrictions.
-Exit when date views use shared calculations and planned dates never masquerade as
-due dates. Defer sprint/quarter filters until persisted periods in 3; saved-filter
-editors and custom visual-rule builders remain later enhancements.
+The exit gates require native Linux and Windows acceptance, isolated
+migration, restoration and interrupted-operation recovery, cross-device
+preferences and separately authorized final migration per target.
 
 ### Phase 2 — advanced task management
 

@@ -1,5 +1,13 @@
 # Desktop interaction design — Phase 0.2
 
+## Phase 1.4 approved desktop behavior
+
+The [Phase 1.4 specification](phase1.4/Specification.md) governs new interaction
+work. Its unified allocation rows, Done for Now, deadline and allocation editors,
+Calendar Preferences, filtering, sorting and configurable presentation supersede
+the corresponding earlier proposals below. Organizational navigation continues
+from the accepted desktop. Planning periods and wizard interactions remain future.
+
 Requirements explicitly requested by the owner are confirmed. Policies labeled
 **recommendation** are reviewable design choices. None of the controls described
 here is implemented by this design phase. The Phase 0.1 sample status combo, text

@@ -54,8 +54,8 @@ preferences, and remaining implementation decisions.
 The persistent desktop supports user-defined contexts, numeric priorities,
 grouped drag-and-drop and keyboard ordering, task types, editable due dates,
 Done for Today, work history, and undo/redo. The original
-`TaskCompassPrototype` remains an in-memory demonstration. Phase 1.4 remains
-outside the accepted milestone.
+`TaskCompassPrototype` remains an in-memory demonstration. Phase 1.4 Stage A preparation is tracked in the
+[Phase 1.4 milestone](docs/milestones/Phase1.4.md).
 
 TaskCompass project-owned code and documentation are free software: you may
 redistribute and/or modify them under the GNU General Public License as published
