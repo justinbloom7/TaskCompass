@@ -5,7 +5,7 @@
 Each row is a mandatory behavior. IDs are permanent. A requirement may have
 multiple verification rows and one parameterized test may cover several IDs.
 Stage A baseline tests establish pre-change regression evidence only. New
-coverage is **NOT RUN** at Stage A. Existing anchors below denote suites to
+coverage starts **NOT RUN**; see the milestone for results. Existing anchors below denote suites to
 retain or extend, with isolated probes explicitly gated. Record real
 file/case names and results against the IDs as implementation lands.
 Requirement definitions are in the [specification](Specification.md) and
@@ -34,6 +34,16 @@ passes. Integrity, deadline, allocation, transaction, recovery, isolation and
 required-platform failures block acceptance. A deferral requires explicit
 approval, impact and follow-up, including minor cosmetic deferrals.
 
+## Stage A register reconciliation before Stage B
+
+Reviewed every specification and migration section against T01–T13 and the
+manual checklists. The initial register referenced all requirement IDs, but
+some consolidated rows were too broad to make the expected behavior explicit.
+Added coverage at the end of each affected group; existing IDs retain their
+original meanings. The additions clarify review expectations without changing
+the approved behavior. Scope exclusions and protected-operation approvals
+remain release and review gates in the specification and milestone.
+
 ## T01 — Calendar
 
 Stage coverage: B; H/J refresh. Existing regression anchors: DailyWorkTests, PersistentDesktopTests.
@@ -53,6 +63,9 @@ Stage coverage: B; H/J refresh. Existing regression anchors: DailyWorkTests, Per
 | T01.11 | R01.2 | Inclusive UI and half-open intervals |
 | T01.12 | R01.3 | Nonworking actions remain allowed |
 | T01.13 | R01.3 | Zone changes preserve historical and explicit dates |
+| T01.14 | R01.1 | Relative filters, scheduling, workload and work capture share injected dataset evaluation |
+| T01.15 | R01.2 | Sunday and Monday–Friday defaults, Monday at bit zero, reject bits outside the mask |
+| T01.16 | R01.1 | First valid day boundary across midnight gap, midnight fold or skipped day |
 
 ## T02 — Deadlines
 
@@ -79,6 +92,12 @@ Stage coverage: B; E/H/I integration. Existing regression anchors: DailyWorkTest
 | T02.17 | R02.3 | Deadline clearing |
 | T02.18 | R02.3 | Time clearing |
 | T02.19 | R02.3 | Unrelated edit preservation |
+| T02.20 | R02.3 | Fixed default, choose the zone before interpreting the local input and recompute UTC on date edit |
+| T02.21 | R02.3 | Region/location, recent zones, date-specific offset and DST detail, floating explanation and original-zone tooltip |
+| T02.22 | R02.2 | Date-only actual-sort expiration and safe range edges |
+| T02.23 | R02.1 | Fixed UTC authoritative even when conversion changes the displayed date |
+| T02.24 | R02.2 | Explicit occurrence required for fixed folds and fixed gaps rejected |
+| T02.25 | R02.2 | Floating fold chooses earliest and gap advances instant without altering displayed wall time |
 
 ## T03 — Allocation integrity
 
@@ -103,6 +122,12 @@ Stage coverage: C/D; E integration. Existing regression anchors: TaskCoreTests, 
 | T03.15 | R03.3 | Unallocated deadline override |
 | T03.16 | R03.3 | Implicit invalidation and no reactivation |
 | T03.17 | R03.4 | Effective Time only on matching date |
+| T03.18 | R03.1 | Separate creation, revision, tombstone and replacement identities |
+| T03.19 | R03.2 | Positive numeric priority with 1 highest and 5 default |
+| T03.20 | R03.3 | Explicit schedule precedence and invalid undated Allocated state |
+| T03.21 | R03.3 | Derived relative conditions and no explicit date for implicit scheduling |
+| T03.22 | R03.3 | Resolved Effective Date fixed and may be absent |
+| T03.23 | R03.4 | No independent Scheduled Time authority |
 
 ## T04 — Allocation lifecycle
 
@@ -134,6 +159,10 @@ Stage coverage: E1/E2/E5. Existing regression anchors: ContextStageTests, DailyW
 | T04.22 | R04.4 | Historical date preservation |
 | T04.23 | R04.4 | Audit only for automatic Missed |
 | T04.24 | R04.4 | Nonmutating view |
+| T04.25 | R04.1 | New defaults for dated, undated, explicitly scheduled and override cases |
+| T04.26 | R04.1 | Adding a deadline does not allocate and implicit unallocation can update in place |
+| T04.27 | R04.4 | Rollover, resume and before-command reconciliation |
+| T04.28 | R04.4 | No automatic work, successor or deadline changes and no reversal after later removal |
 
 ## T05 — Work and completion
 
@@ -159,6 +188,11 @@ Stage coverage: E3/E4; H integration. Existing regression anchors: DailyWorkTest
 | T05.16 | R05.4 | Repeatable completion restriction |
 | T05.17 | R05.4 | Reopen and inherited defaults |
 | T05.18 | R05.4 | Deterministic completed representative |
+| T05.19 | R05.1 | Replace old primary actions and preserve Record Work entry points |
+| T05.20 | R05.2 | No task-wide suppression, recurrence generation or midnight reactivation |
+| T05.21 | R05.2 | Future strictly after today, same-context only |
+| T05.22 | R05.4 | Record completion work and timestamp, preserve prior history, reopen as a distinct command without old dates |
+| T05.23 | R05.3 | Legacy nullable allocation linkage |
 
 ## T06 — Transactions and undo/redo
 
@@ -183,6 +217,9 @@ Stage coverage: E6/E7; C/K compatibility. Existing regression anchors: CommandSe
 | T06.15 | R06.3 | Legacy command history |
 | T06.16 | R06.3 | Migration undo boundary |
 | T06.17 | R06.3 | Independent modification metadata |
+| T06.18 | R06.1 | Receipt lineage, before/after state and affected/dependency identities in one atomic command |
+| T06.19 | R06.2 | GUI acknowledges only confirmed commit and a failed conflict leaves history position intact |
+| T06.20 | R06.3 | Last modified shows task metadata, session-scoped undo and readable old records |
 
 ## T07 — Preferences
 
@@ -206,6 +243,10 @@ Stage coverage: F; C/J/K integration. Existing regression anchors: PersistentDes
 | T07.14 | R07.4 | Prevent silent second-device overwrite |
 | T07.15 | R07.4 | Preserve local settings |
 | T07.16 | R07.4 | Backup and restore |
+| T07.17 | R07.1 | Dataset planning separated from personal preferences and application overrides do not leak |
+| T07.18 | R07.2 | Invalid, NULL and positive capacities for dataset and context |
+| T07.19 | R07.3 | Versioned stable keys, preserved unknown compatible values and device-local geometry |
+| T07.20 | R07.4 | Conflicting source/import values handled explicitly with evidence |
 
 ## T08 — Workload
 
@@ -230,6 +271,9 @@ Stage coverage: G; J summary. Existing regression anchors: New calculation fixtu
 | T08.15 | R08.2 | Filter independence |
 | T08.16 | R08.2 | Advisory-only |
 | T08.17 | R08.2 | Accessible summary |
+| T08.18 | R08.1 | Both schedule sources contribute equally and remain distinguishable |
+| T08.19 | R08.2 | Capacity never confirms, blocks, moves or reprioritizes |
+| T08.20 | R08.2 | Summary optional in status bar without mandatory pane |
 
 ## T09 — Desktop model
 
@@ -254,6 +298,9 @@ Stage coverage: H. Existing regression anchors: PersistentDesktopTests, Organiza
 | T09.15 | R09.2 | Calendar Preferences |
 | T09.16 | R09.2 | Completed representatives |
 | T09.17 | R09.2 | Schema gates |
+| T09.18 | R09.1 | Organizational count remains task-deduplicated when rows multiply |
+| T09.19 | R09.2 | Unallocation and additional commitments available from appropriate task/allocation actions |
+| T09.20 | R09.1 | Preserve archive, inbox and independent capture conventions |
 
 ## T10 — Filters and ordering
 
@@ -292,6 +339,13 @@ Stage coverage: I; J integration. Existing regression anchors: PersistentDesktop
 | T10.29 | R10.4 | Duplicate drag conflict |
 | T10.30 | R10.4 | Shared manual key |
 | T10.31 | R10.4 | Normalization |
+| T10.32 | R10.1 | Independent cumulative defaults and retention when nonapplicable |
+| T10.33 | R10.1 | Retain period and hidden range start after cumulative toggle |
+| T10.34 | R10.1 | Active-filter indication and date/source-specific wording |
+| T10.35 | R10.1 | Undated exclusion in ordinary predicates and converted fixed due dates |
+| T10.36 | R10.2 | AND categories, OR selections including no context, status override and priority ranges |
+| T10.37 | R10.3 | Typed field coverage includes organization, type, allocation status and each timestamp |
+| T10.38 | R10.4 | Dragging explains disabled state, retains keyboard controls and does not alter deadlines or dates |
 
 ## T11 — Columns and appearance
 
@@ -325,6 +379,11 @@ Stage coverage: J. Existing regression anchors: PersistentDesktopTests, Organiza
 | T11.24 | R11.4 | Time-dependent refresh |
 | T11.25 | R11.4 | Nonmutating presentation |
 | T11.26 | R11.4 | Workload summary persistence |
+| T11.27 | R11.1 | Status visible for development and explicitly reviewed at acceptance |
+| T11.28 | R11.2 | Lock preserves resizing and dialog movement, header-click setting preserves indicator and row drag |
+| T11.29 | R11.2 | No continuous autofit and horizontal scrolling supports clipped layouts |
+| T11.30 | R11.3 | Deadline/scheduling defaults, field-specific roles, colors and independent customization |
+| T11.31 | R11.4 | Refresh at deadline, midnight, clock, zone, resume, theme and data changes without mutations |
 
 ## T12 — Migration
 
@@ -354,6 +413,12 @@ Stage coverage: C/K/L. Existing regression anchors: DatabaseSchemaTests, Migrati
 | T12.20 | R12.4 | Duplicate invocation |
 | T12.21 | R12.5 | Native Linux and Windows |
 | T12.22 | R12.6 | Authorized migration and postcondition smoke |
+| T12.23 | R12.1 | Allocation lookup and ordering indexes, safe sentinel exclusions and same-task WorkEntry/replacement keys |
+| T12.24 | R12.1 | Retire superseded editable authority only after preservation |
+| T12.25 | R12.2 | Legacy timed fields NULL and no synthetic schedules, work or completion |
+| T12.26 | R12.2 | Task identity, ownership, name, description, type/lifecycle and deadline preservation |
+| T12.27 | R12.3 | Mermaid/SVG, resource and manifest parity with unmodified 001–003 |
+| T12.28 | R12.6 | Preference-import authorization and native restart read verification |
 
 ## T13 — Recovery
 
@@ -378,3 +443,8 @@ Stage coverage: C/K/L. Existing regression anchors: Phase12Schema2BackupTests, P
 | T13.15 | R12.5 | Least privilege |
 | T13.16 | R12.5 | Applicable Phase 1.3 rehearsals |
 | T13.17 | R12.6 | Authorized target and restorable backup binding |
+| T13.18 | R12.4 | Preflight rejects wrong target, schema, SQL modes or unexpected journal before writes |
+| T13.19 | R12.4 | DDL before journal acknowledgment and uncertain data/metadata commit evidence |
+| T13.20 | R12.4 | Capture actual catalog, identity and fingerprints before any reviewed recovery |
+| T13.21 | R12.5 | Native versions and evidence provenance |
+| T13.22 | R12.6 | K approval does not authorize L, and live write verification requires named records and authorization |

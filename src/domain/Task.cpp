@@ -1,4 +1,5 @@
 #include "Task.h"
+#include "Calendar.h"
 #include "FractionalRank.h"
 
 #include <algorithm>
@@ -104,7 +105,7 @@ bool validWorkDate(std::string_view date) {
       if (i != 4 && i != 7 && (date[i] < '0' || date[i] > '9')) { return false; }
    }
    const auto yyyy = digits(date.substr(0, 4));
-   return yyyy >= 1000 && year_month_day(year(yyyy), month(digits(date.substr(5, 2))), day(digits(date.substr(8, 2)))).ok();
+   return validCivilDate(year_month_day(year(yyyy), month(digits(date.substr(5, 2))), day(digits(date.substr(8, 2)))));
 }
 
 std::string nextDailyDate(std::string_view date) {

@@ -8,7 +8,7 @@ influence the design; they need not ship in the first usable release.
 
 The [Phase 1.4 specification](phase1.4/Specification.md) governs the approved
 changes to calendar, deadlines, allocations, workflow, preferences and desktop
-presentation. [Phase 1.4 Stage A](milestones/Phase1.4.md) records delivery;
+presentation. The [Phase 1.4 milestone](milestones/Phase1.4.md) records delivery;
 schema 3 remains the implemented Phase 1.3 baseline. Historical proposals
 and ordering decisions below describe their original phases. Sprint/quarter
 filters and guided planning remain future work.
@@ -48,7 +48,7 @@ filters and guided planning remain future work.
 | Separation | Task lifecycle, allocation status, deadline, schedule, actual work and completion are distinct. Unallocated is an ongoing allocation status in Phase 1.4. |
 | Capture | Fast inbox entry; future mobile voice capture independent of speech provider. |
 | Long term | Someday/long-term work stays available without cluttering daily planning. |
-| Current iteration | Phase 1.3 was formally accepted on 2026-12-04 on Linux and native Windows. Phase 1.4 Stage A preparation is tracked in the [milestone](milestones/Phase1.4.md). |
+| Current iteration | Phase 1.3 was formally accepted on 2026-12-04 on Linux and native Windows. Phase 1.4 implementation and acceptance are tracked in the [milestone](milestones/Phase1.4.md). |
 
 ## Proposed behavior needing review
 

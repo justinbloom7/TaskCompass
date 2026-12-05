@@ -7,7 +7,7 @@ accepted primary Stage F database validation on both. The
 [Phase 1.3 record](milestones/Phase1.3.md#2026-12-04--formal-phase-13-acceptance)
 preserves the original failed runs, recovery evidence and seven deferred
 database scenarios. [Phase 1.4 Stage A](milestones/Phase1.4.md) is
-ready for owner acceptance before functional implementation.
+formally accepted. Stage B is implemented and has passed focused Linux verification.
 
 Historical status (2026-11-22): **Phase1.2 FORMALLY ACCEPTED by the owner on Linux
 and Windows**, including completed B7.1–B7.9 and B7.10 reconciliation. E1's accepted

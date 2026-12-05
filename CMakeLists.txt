@@ -132,9 +132,14 @@ endif()
 
 # Phase 1.1: standard-C++ core, Qt SQL adapter and separate persistent desktop.
 add_library(TaskCore STATIC src/domain/Task.cpp src/domain/OrganizationRules.cpp src/domain/FractionalRank.cpp src/domain/Context.cpp
+            src/domain/Calendar.cpp src/domain/Deadline.cpp src/domain/AllocationDates.cpp
             src/application/CommandService.cpp src/application/ContextCommands.cpp src/application/DailyWork.cpp src/application/TaskService.cpp)
 set_target_properties(TaskCore PROPERTIES AUTOMOC OFF)
 target_include_directories(TaskCore PUBLIC src)
+
+add_library(TaskCalendarQt STATIC src/infrastructure/calendar/QtTimeZoneRules.cpp)
+set_target_properties(TaskCalendarQt PROPERTIES AUTOMOC OFF)
+target_link_libraries(TaskCalendarQt PUBLIC TaskCore PRIVATE Qt6::Core)
 
 set(CMAKE_AUTORCC ON)
 add_library(TaskStorage STATIC
@@ -156,6 +161,14 @@ add_executable(TaskCompassSchema3Probe EXCLUDE_FROM_ALL tests/Schema3NativeProbe
 target_link_libraries(TaskCompassSchema3Probe PRIVATE TaskStorage)
 
 if(BUILD_TESTING)
+   add_executable(CalendarTests tests/CalendarTests.cpp)
+   set_target_properties(CalendarTests PROPERTIES AUTOMOC OFF)
+   target_link_libraries(CalendarTests PRIVATE TaskCore)
+   add_test(NAME CalendarTests COMMAND CalendarTests)
+   add_executable(QtTimeZoneRulesTests tests/QtTimeZoneRulesTests.cpp)
+   set_target_properties(QtTimeZoneRulesTests PROPERTIES AUTOMOC OFF)
+   target_link_libraries(QtTimeZoneRulesTests PRIVATE TaskCalendarQt)
+   add_test(NAME QtTimeZoneRulesTests COMMAND QtTimeZoneRulesTests)
    add_executable(TaskCoreTests tests/TaskCoreTests.cpp)
    set_target_properties(TaskCoreTests PROPERTIES AUTOMOC OFF)
    target_link_libraries(TaskCoreTests PRIVATE TaskCore)

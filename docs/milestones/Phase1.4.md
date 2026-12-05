@@ -4,12 +4,13 @@
 
 ## Current status
 
-Stage A documentation and baseline validation are complete and **await owner
-approval**. **Accepted progress is 0%**. Stage A carries 3%; subsequent stages are NOT RUN. The approved
-design is frozen in the [specification](../phase1.4/Specification.md) and
-[schema 4 contract](../phase1.4/Migration.md). Only this preparation stage is
-authorized. The [automated matrix](../phase1.4/Verification.md) and
-[manual checklists](../phase1.4/Acceptance.md) define the verification scope.
+**Stage A formally accepted. Accepted weighted progress is 3%.** Stage B is
+implemented and passed its focused Linux verification. Its 9% remains
+separate from accepted progress. Stages C–L are NOT RUN. The approved design
+is frozen in the [specification](../phase1.4/Specification.md) and
+[schema 4 contract](../phase1.4/Migration.md). Authorization covers Stage B
+source and offline checks. The [automated matrix](../phase1.4/Verification.md)
+and [manual checklists](../phase1.4/Acceptance.md) define verification scope.
 
 ## Repository and prior milestone baseline
 
@@ -29,7 +30,7 @@ Windows 34/34 offline tests, eight manual GUI passes, and primary native
 migration, runtime, restart and restore evidence. Those are prior recorded
 results and cover the revision pins and limitations in that report. Stage A
 does a fresh Linux build and offline run. Native Windows, manual GUI and live
-database checks are NOT RUN for this Stage A session.
+database checks were NOT RUN in Stage A.
 
 Reviewed repository instructions, requirements, architecture, data model,
 interactions, roadmap, building/installation and testing guidance, schema and
@@ -50,8 +51,8 @@ absent. Protected operations require their own explicit approval.
 
 | Stage | Weight | Scope and dependencies | Exit evidence | Status |
 | --- | ---: | --- | --- | --- |
-| A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Awaiting approval |
-| B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | NOT RUN |
+| A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
+| B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Implemented, focused Linux PASS |
 | C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | NOT RUN |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused T03 | NOT RUN |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
@@ -62,7 +63,7 @@ absent. Protected operations require their own explicit approval.
 | J | 7% | R07, R08, R11 on G/H/I. Layout, appearance and workload summary | Desktop regression T07–T11 and J-01–J-12 on Linux and Windows, desktop acceptance | NOT RUN |
 | K | 7% | All requirements, including native integrated checks, cross-device preferences, isolated migration and recovery | Full applicable native regression, K-01–K-10 both platforms, recovery, formal acceptance | NOT RUN |
 | L | 3% | R12.6 and applicable preservation/persistence after K | Per-target protected approvals, verified migration/restore/smoke, L-01–L-06 both platforms, final acceptance | NOT RUN |
-| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **0% accepted** |
+| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **3% accepted** |
 
 ## Decision register
 
@@ -78,8 +79,7 @@ absent. Protected operations require their own explicit approval.
 | D-08 | Some approved rules require precise implementation decisions, including how an eligible replacement is distinguished from a duplicate, and how historical explicit/implicit workload classification survives when a planned date is absent. | Resolve against R03–R05/R08 in C/E/G. Keep resolved history, reject conflicting duplicates and record any owner clarification where the source and approved design leave ambiguity. |
 
 These items identify superseded behavior and later-stage decisions. Stage A
-makes no schema, lifecycle or architecture deviation. Stage B may proceed
-after owner approval. Unresolved migration policy and lifecycle edges are
+makes no schema, lifecycle or architecture deviation. The dated acceptance entry below authorizes Stage B. Unresolved migration policy and lifecycle edges are
 review gates for their dependent stages.
 
 ## Phase 1.3 recovery obligations
@@ -104,8 +104,8 @@ requirements is implied by the accepted Phase 1.3 deferrals.
 
 ## Authorization and final criteria
 
-Current authorization covers Stage A source documentation and offline
-validation. Routine builds and authorized isolated tests may proceed within
+Stage A authorization covered documentation and baseline validation. The
+owner subsequently authorized Stage B source and focused offline checks. Routine builds and authorized isolated tests may proceed within
 later approved stages. Obtain specific approval for actual migration,
 database accounts/grants, destructive actions, evidence overwrite/deletion,
 unexpected recovery, material deviations or expansion, and Git commit,
@@ -218,3 +218,138 @@ and offline tests, with review of the native zone dependency boundary and no
 database operation, version bump, package installation or Git publication.
 Changes are reviewable in the working tree and can be reverted as a scoped
 source patch if needed. Stage B has not begun.
+
+
+## 2026-12-04 — Stage A formal acceptance and Stage B authorization
+
+The owner formally accepted Stage A and authorized Stage B. Accepted weighted
+progress is 3%. No authorization was extended to schema changes, database
+operations, package changes or Git publication. The preceding approval request
+is closed.
+
+Before writing functional code, reviewed R01–R12 and the detailed migration
+contract against the automated matrix and manual checklists. Stage A had IDs
+for all requirement clauses, but consolidated assertions left several distinct
+behaviors implicit. Added stable IDs within T01–T13 for those behaviors,
+including calendar defaults/midnight transitions, fixed editor decisions and
+floating DST policies, allocation state precedence, command receipt and GUI
+commit boundaries, preference/device isolation, filter toggling, header
+behavior, data preservation and interrupted publication. Existing IDs and
+approved semantics were preserved. See the [reconciled register](../phase1.4/Verification.md).
+
+## 2026-12-04 — Stage B implementation and focused verification
+
+### Source and design
+
+Stage B started from the owner's intervening planning commit
+`9b559b0d9ba5f2488772fa02c59556c0dbf7e4c9` on `jb_20261204_ms1p4`.
+The Stage A build evidence retains its original pin. The working tree holds
+the Stage B source and documentation.
+
+- `src/domain/Calendar.{h,cpp}` provides civil-day arithmetic, all seven
+  week starts, independent working-day masks, half-open weeks/months/ranges,
+  explicit-instant relative days and local-time resolution. One policy engine
+  enumerates UTC candidates from zone transition intervals and finds the
+  first valid instant after a gap. The first occurrence is chronological.
+  Re-evaluating after resume takes a new explicit instant. Calendar preferences,
+  event wiring and shared caller adoption occur in their planned stages.
+- `src/domain/Deadline.{h,cpp}` represents all four states and validates
+  field combinations. Fixed capture validates the chosen zone through the
+  provider and stores UTC date/time plus the original identifier. Reading a
+  fixed deadline depends on the dataset zone and stored UTC components, so an
+  unavailable original zone on another device does not change its instant.
+  Floating gap/fold resolution uses the approved policies and preserves the
+  displayed wall time. Date-only resolution gives the first valid boundary
+  of the next civil date, including a skipped day. Millisecond time values
+  represent midnight naturally and retain precision. Stored dates follow the
+  existing 1000–9999 range and internal boundary arithmetic permits adjacent
+  dates. Schema 4 field encoding, task ownership wiring and editors are later
+  stages. Schema 3 still uses its existing date field and workflow.
+- `src/domain/AllocationDates.{h,cpp}` computes Effective Date/Time from
+  explicit schedules, eligible implicit deadlines or frozen historical dates.
+  It reports invalid implicit input and leaves transaction-level conversion
+  and uniqueness to the lifecycle/persistence stages. Effective Time is
+  calculated only when displayed deadline date matches Effective Date.
+  `src/domain/Task.cpp` reuses the same civil-date validation while keeping
+  the schema 3 string interface.
+- `src/infrastructure/calendar/QtTimeZoneRules.{h,cpp}` provides date-specific
+  offsets, DST offsets and transition instants via Qt Core. `CMakeLists.txt`
+  keeps `TaskCore` independent of Qt, Widgets and SQL, and registers the two
+  tests. The adapter uses the existing Qt Core dependency and the Qt 6.2
+  minimum remains unchanged. The adapter avoids the Qt 6.7
+  `QDateTime::TransitionResolution` API. API use was reviewed against Qt
+  references; the build used Qt 6.10.3. Qt 6.2 itself was NOT RUN. The native
+  Windows backend can differ in IANA mappings and historical data, so its
+  tests must run at the native checkpoint before claiming platform parity.
+  [Qt QTimeZone reference](https://doc.qt.io/qt-6/qtimezone.html) ·
+  [Qt QDateTime reference](https://doc.qt.io/qt-6/qdatetime.html)
+
+### Automated evidence
+
+`tests/CalendarTests.cpp` covers T01.01–T01.11 and T01.15–T01.16 at the
+calculation boundary using explicit instants, fixed offsets and synthetic
+fractional DST transitions. It exercises T02.01–T02.14 and T02.22–T02.25
+where they are core behaviors (including chronological deadline instants,
+rather than UI sorting), and T03.13, T03.15, T03.17, T03.20, T03.22 and T03.23
+for effective planning. `tests/QtTimeZoneRulesTests.cpp` additionally covers
+native DST gap/fold, midnight transitions, Samoa's skipped date, fractional
+offset, date-specific fixed time conversion and invalid zones. T02.15 passed
+on Linux and remains NOT RUN on native Windows. Runtime resume hooks, command
+atomicity, editor details, task-list sorting and persistence are still
+NOT RUN and are assigned to later stages in the register. No manual GUI
+checkpoint is required at B.
+
+Agent-executed on CentOS Stream 9 with GCC 11.5.0, CMake 3.31.8, Ninja and
+Qt 6.10.3. The initial configure and focused build passed, and the initial
+five-test run passed. Added explicit synthetic half-hour transitions and
+tightened rejection of Qt's non-IANA UTC-offset aliases after source review.
+The follow-up compiled the production desktop entry point as well and reran
+both new suites and three adjacent existing suites. Final result **5/5 PASS**
+in 0.10 seconds, with no skips. No full Stage A rerun. No database process
+was contacted and no server version was queried.
+
+Initial run from the repository root:
+
+```bash
+set -eo pipefail
+buildDir=$(mktemp -d "$PWD/build-phase14-stage-b.XXXXXXXX")
+cmake -S . -B "$buildDir/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON 2>&1 | tee "$buildDir/configure.log"
+cmake --build "$buildDir/build" --parallel 2 --target CalendarTests QtTimeZoneRulesTests TaskCoreTests DailyWorkTests ContextStageTests 2>&1 | tee "$buildDir/build.log"
+bash scripts/environment-report.sh --build-dir "$buildDir/build" --output-dir "$buildDir/environment" --context phase14-stage-b-linux
+ctest --test-dir "$buildDir/build" -R '^(CalendarTests|QtTimeZoneRulesTests|TaskCoreTests|DailyWorkTests|ContextStageTests)$' --output-on-failure --output-log "$buildDir/ctest.log" --output-junit "$buildDir/ctest.xml"
+```
+
+Final run:
+
+```bash
+set -eo pipefail
+buildDir="$PWD/build-phase14-stage-b.EWu8FWlT"
+evidenceDir="$buildDir/final"
+mkdir "$evidenceDir"
+for key in ${!TASKCOMPASS_@} ${!MYSQL_@} ${!MARIADB_@}; do unset "$key"; done
+unset MSYS2_ARG_CONV_EXCL MSYS2_ENV_CONV_EXCL
+cmake --build "$buildDir/build" --parallel 2 --target TaskCompass CalendarTests QtTimeZoneRulesTests TaskCoreTests DailyWorkTests ContextStageTests 2>&1 | tee "$evidenceDir/build.log"
+bash scripts/environment-report.sh --build-dir "$buildDir/build" --output-dir "$evidenceDir/environment" --context phase14-stage-b-linux-final
+ctest --test-dir "$buildDir/build" -R '^(CalendarTests|QtTimeZoneRulesTests|TaskCoreTests|DailyWorkTests|ContextStageTests)$' --output-on-failure --output-log "$evidenceDir/ctest.log" --output-junit "$evidenceDir/ctest.xml"
+git diff --check
+```
+
+Evidence root `build-phase14-stage-b.EWu8FWlT/` retains both runs' logs,
+JUnit and timestamped environment reports. The report timestamps are
+2026-12-05 UTC (2026-12-04 Mountain time). The final Markdown and traceability
+check used `python3 build-phase14-stage-a.kS0AfwfB/check-stage-a-docs.py`
+and `git diff --check`. The register now contains 314 coverage IDs across
+43 requirement IDs. The Stage A inventory is recorded above unchanged.
+
+### Approval Requested — Stage C source scope
+
+Stage B routine implementation and focused Linux checks are complete. No
+separate B approval gate is required. Stage C source work is outside the
+Stage B authorization. To proceed, authorize schema 4 and migration 004 source
+work, manifest/diagram updates and offline fixture development. Stage C will
+prepare exact native rehearsal targets, SQL, backup and recovery steps before
+requesting separate approval for protected database actions. Schema changes
+carry preservation and interrupted-DDL risks addressed by R12 and the
+recorded preflight/recovery contract. No migration, schema version change,
+package installation, database account operation or Git publication occurred
+during Stage B.
