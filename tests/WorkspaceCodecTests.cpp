@@ -54,7 +54,7 @@ int main(int argc, char **argv) {
       check(MigrationRunner::migrationStatements(1).size() == 5);
       for (const auto &statement : MigrationRunner::migrationStatements(2)) { check(!statement.trimmed().isEmpty()); }
       check(sql2.count(';') == 9 && sql2.contains("commandTargetV2") && sql2.contains("taskOwnerChoice"));
-      rejects([&]() { MigrationRunner::migrationSql(4); });
+      rejects([&]() { MigrationRunner::migrationSql(5); });
       rejects([&]() { MigrationRunner::tableNamesForVersion(0); });
       DatabaseConfig test{"127.0.0.1", 3306, "taskcompass_phase12_test", "taskcompass_phase12_test", "not-a-secret"};
       test.validate(); test.validateIdentity("taskcompass_phase12_test", "taskcompass_phase12_test@127.0.0.1");
@@ -95,11 +95,14 @@ int main(int argc, char **argv) {
          check(output.contains(message) && !output.contains("not-a-secret"));
       };
       const auto migrate = application.arguments()[2], integration = application.arguments()[3];
-      for (const auto &target : {"0", "4", "garbage", "-1"}) {
+      for (const auto &target : {"0", "5", "garbage", "-1"}) {
          runGuard(migrate, {"--verify", "--to-version", target}, 1, "Unsupported migration target");
       }
       runGuard(migrate, {"--to-version", "2"}, 1, "Use --apply or --verify");
       runGuard(migrate, {"--print-migration", "2"}, 0, "CREATE TABLE Pillar");
+      runGuard(migrate, {"--print-migration", "4"}, 0, "CREATE TABLE Allocation");
+      runGuard(migrate, {"--verify", "--to-version", "4"}, 1, "requires the isolated Phase 1.4");
+      runGuard(migrate, {"--plan-004"}, 1, "requires the isolated Phase 1.4");
       runGuard(migrate, {"--apply", "--phase12-test"}, 1, "Explicit isolated Phase 1.2");
       environment.insert("TASKCOMPASS_DB_HOST", "127.0.0.1"); environment.insert("TASKCOMPASS_DB_NAME", "taskcompass_dev");
       environment.insert("TASKCOMPASS_DB_USER", "taskcompass_app"); environment.insert("TASKCOMPASS_DB_ISOLATED", "1");

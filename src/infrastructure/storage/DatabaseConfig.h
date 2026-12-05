@@ -15,6 +15,7 @@ struct DatabaseConfig {
    static DatabaseConfig fromEnvironment(bool integration = false);
    static DatabaseConfig fromPhase12Environment();
    static DatabaseConfig fromPhase13Environment();
+   static DatabaseConfig fromPhase14Environment();
 };
 
 }

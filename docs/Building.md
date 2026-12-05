@@ -10,6 +10,12 @@ on startup. Phase 1.3 features require schema 3. See the
 [Phase 1.3 milestone](milestones/Phase1.3.md) for the current build and
 validation record. The older validation procedures below are historical.
 
+Phase 1.4 Stage C adds the schema 4 migration-tool candidate and an
+offline SQL preview (`TaskCompassMigrate --print-migration 4`). The desktop
+still requires schema 2 or 3 until the schema 4 workspace adapter is
+implemented. See the [isolated rehearsal runbook](phase1.4/NativeRehearsal.md)
+for authorization and native validation.
+
 The Phase 0.1 prototype is accepted (owner-reported Linux/Windows builds, launches
 and CLI/Qt connectivity). Historical observations below remain dated evidence.
 Phase 1.1 adds separate executables. The owner reports the isolated integration

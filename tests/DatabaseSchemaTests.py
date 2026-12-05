@@ -19,12 +19,10 @@ class DatabaseSchemaTests(unittest.TestCase):
       self.tables = SCHEMA.parseMigrations(self.sources)
 
    def testCumulativeKeysAndNullability(self):
-      self.assertEqual(len(self.tables), 12)
-      self.assertEqual(sum(len(t['columns']) for t in self.tables.values()), 123)
-      self.assertEqual(sum(len(t['foreignKeys']) for t in self.tables.values()), 29)
+      self.assertEqual(len(self.tables), 16)
       for name in ['CommandRecord', 'LocalChange']:
          columns = {c['name']: c for c in self.tables[name]['columns']}
-         for field in ['taskId', 'pillarId', 'projectId', 'objectiveId', 'contextId']:
+         for field in ['taskId', 'pillarId', 'projectId', 'objectiveId', 'contextId', 'allocationId']:
             self.assertTrue(columns[field]['nullable'])
             self.assertIn('FK', columns[field]['keys'])
       self.assertNotIn('commandTask', [k[0] for k in self.tables['CommandRecord']['foreignKeys']])
@@ -32,7 +30,7 @@ class DatabaseSchemaTests(unittest.TestCase):
       self.assertNotIn('commandPayload', [k[0] for k in self.tables['CommandRecord']['checks']])
 
    def testUnsupportedSyntaxFails(self):
-      for statement in ['TRUNCATE Task;', 'ALTER TABLE Task DROP COLUMN title;', 'SELECT 1;']:
+      for statement in ['TRUNCATE Task;', 'ALTER TABLE Task DROP COLUMN nonexistent;', 'SELECT 1;']:
          with self.assertRaises(ValueError):
             SCHEMA.parseMigrations(self.sources + [statement])
       with self.assertRaises(ValueError):
@@ -45,16 +43,51 @@ class DatabaseSchemaTests(unittest.TestCase):
 
    def testSchema3SpecificKeys(self):
       registry = json.loads((SCHEMA.MIGRATIONS[2].parent / 'Schema3Manifest.json').read_text(encoding="utf-8"))
-      self.assertEqual(registry, json.loads(json.dumps({'3': self.tables})))
-      self.assertNotIn('TaskDayDisposition', self.tables)
-      columns = {item['name']: item for item in self.tables['Task']['columns']}
+      legacy = SCHEMA.parseMigrations(self.sources[:3])
+      self.assertEqual(registry, json.loads(json.dumps({'3': legacy})))
+      self.assertNotIn('TaskDayDisposition', legacy)
+      columns = {item['name']: item for item in legacy['Task']['columns']}
       self.assertFalse(columns['taskType']['nullable'])
       self.assertIn("DEFAULT 'consumable'", columns['taskType']['modifiers'])
       self.assertTrue(columns['dueDate']['nullable'])
       self.assertEqual(columns['dueDate']['type'], 'DATE')
-      self.assertIn(('taskContextOneLive', ['datasetId', 'liveTaskId']), self.tables['TaskContext']['uniqueKeys'])
+      self.assertIn(('taskContextOneLive', ['datasetId', 'liveTaskId']), legacy['TaskContext']['uniqueKeys'])
       self.assertIn(('workCorrection', ['datasetId', 'taskId', 'correctsEntryId'], 'WorkEntry', ['datasetId', 'taskId', 'id']),
                     self.tables['WorkEntry']['foreignKeys'])
+
+   def testSchema4RetirementAndCompositeRelationships(self):
+      manifest = SCHEMA.MIGRATIONS[3].parent / 'Schema4Manifest.json'
+      self.assertEqual(json.loads(manifest.read_text(encoding="utf-8")), json.loads(json.dumps({'4': self.tables})))
+      legacy = SCHEMA.parseMigrations(self.sources[:3])
+      self.assertEqual(self.tables['LegacyTaskContext'], legacy['TaskContext'])
+      self.assertNotIn('TaskContext', self.tables)
+      columns = {column['name']: column for column in self.tables['Task']['columns']}
+      self.assertNotIn('priority', columns)
+      self.assertNotIn('manualOrderKey', columns)
+      self.assertEqual(columns['dueTime']['type'], 'TIME(3)')
+      for name in ['dueTime', 'dueTimeMode', 'dueTimeZone']:
+         self.assertTrue(columns[name]['nullable'])
+      for table, key, source in [('Allocation', 'allocationReplacement', 'replacesAllocationId'),
+                                 ('WorkEntry', 'workAllocation', 'allocationId')]:
+         self.assertIn((key, ['datasetId', 'taskId', source], 'Allocation', ['datasetId', 'taskId', 'id']),
+                       self.tables[table]['foreignKeys'])
+
+   def testSchema4GeneratedAndHistoricalStateContract(self):
+      allocation = self.tables['Allocation']
+      self.assertIn(('allocationOngoing', ['datasetId', 'ongoingTaskId', 'normalizedContextId', 'scheduledDayNumber']),
+                    allocation['uniqueKeys'])
+      generated = {column['name']: column['modifiers'] for column in allocation['columns']}
+      self.assertIn("allocationStatus IN ('allocated','unallocated')", generated['ongoingTaskId'])
+      self.assertIn('deletedAt IS NULL', generated['ongoingTaskId'])
+      self.assertIn("contextId IS NULL THEN ''", generated['normalizedContextId'])
+      self.assertIn('scheduledDate IS NULL THEN 0', generated['scheduledDayNumber'])
+      checks = dict(allocation['checks'])
+      self.assertIn("resolvedDateSource IN ('none','unknown')", checks['allocationState'])
+      self.assertIn(('preferenceActiveScope', ['userId', 'activeScope', 'preferenceKey']),
+                    self.tables['UserPreference']['uniqueKeys'])
+      field = next(column for column in self.tables['UserPreference']['columns'] if column['name'] == 'activeScope')
+      self.assertTrue(field['nullable'])
+      self.assertIn('Dataset ||--o| DatasetPlanning : "FK planningDataset"', SCHEMA.mermaidDiagram(self.tables))
 
    def testCheckIsIndependentOfWindowsDefaultEncoding(self):
       readText = Path.read_text

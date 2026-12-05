@@ -4,12 +4,12 @@
 
 ## Current status
 
-**Stage A formally accepted. Accepted weighted progress is 3%.** Stage B is
-implemented and passed its focused Linux verification. Its 9% remains
-separate from accepted progress. Stages C–L are NOT RUN. The approved design
-is frozen in the [specification](../phase1.4/Specification.md) and
-[schema 4 contract](../phase1.4/Migration.md). Authorization covers Stage B
-source and offline checks. The [automated matrix](../phase1.4/Verification.md)
+**Stages A and B formally accepted. Accepted weighted progress is 12%.**
+Stage C has a tested offline source candidate. Legacy policy decisions and
+protected native rehearsals are pending. Stages D–L are NOT RUN. The approved design is frozen in the
+[specification](../phase1.4/Specification.md) and
+[schema 4 contract](../phase1.4/Migration.md). Database operations need
+separate authorization. The [automated matrix](../phase1.4/Verification.md)
 and [manual checklists](../phase1.4/Acceptance.md) define verification scope.
 
 ## Repository and prior milestone baseline
@@ -52,8 +52,8 @@ absent. Protected operations require their own explicit approval.
 | Stage | Weight | Scope and dependencies | Exit evidence | Status |
 | --- | ---: | --- | --- | --- |
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
-| B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Implemented, focused Linux PASS |
-| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | NOT RUN |
+| B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
+| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Offline candidate tested; policy and native rehearsals pending |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused T03 | NOT RUN |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
@@ -63,7 +63,7 @@ absent. Protected operations require their own explicit approval.
 | J | 7% | R07, R08, R11 on G/H/I. Layout, appearance and workload summary | Desktop regression T07–T11 and J-01–J-12 on Linux and Windows, desktop acceptance | NOT RUN |
 | K | 7% | All requirements, including native integrated checks, cross-device preferences, isolated migration and recovery | Full applicable native regression, K-01–K-10 both platforms, recovery, formal acceptance | NOT RUN |
 | L | 3% | R12.6 and applicable preservation/persistence after K | Per-target protected approvals, verified migration/restore/smoke, L-01–L-06 both platforms, final acceptance | NOT RUN |
-| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **3% accepted** |
+| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **12% accepted** |
 
 ## Decision register
 
@@ -353,3 +353,167 @@ carry preservation and interrupted-DDL risks addressed by R12 and the
 recorded preflight/recovery contract. No migration, schema version change,
 package installation, database account operation or Git publication occurred
 during Stage B.
+
+
+## 2026-12-04 — Stage B formal acceptance and Stage C authorization
+
+The owner formally accepted Stage B and focused Linux evidence. Weighted
+accepted progress is 12%. The owner authorized Stage C source, manifests,
+diagrams, offline fixtures and preparation of protected native procedures.
+No database access, provisioning, grants, actual migration, destructive
+operations, package installation or Git publication are authorized by this
+decision. The Stage C source approval request is closed.
+
+Stage C review identified two linked migration-policy questions. A no-op
+Done for Today click and an absent audit trail cannot prove that a dated
+task was handled. Also, the workstation's captured civil day and the
+authoritative dataset day may differ for the same instant. Requested owner
+decisions before implementing those branches. Schema and other independent
+work can proceed while those decisions are pending.
+
+## 2026-12-04 — Stage C schema candidate and offline verification
+
+### Implemented source (R03, R06.3, R07, R12)
+
+Stage C began at `228fb37ca2cca22bddaa16610185930e491e7581` on
+`jb_20261204_ms1p4`. Accepted weighted progress remains 12%.
+
+- Added [004 SQL](../../migrations/mariadb/004_AllocationsAndPreferences.sql)
+  and [Schema4Manifest.json](../../migrations/mariadb/Schema4Manifest.json).
+  The unchanged 001–003 SQL and manifests remain the schema 3 authority.
+  Allocation owns context, priority and the original binary ordering value.
+  Its normalized ongoing uniqueness uses NULL for inactive task keys, an empty
+  context token and numeric day zero. Require status, resolution, timestamp,
+  UUID, rank and date constraints and task/dataset-scoped replacement and
+  WorkEntry relationships. Historical `resolvedDateSource` records explicit,
+  implicit, none or unknown provenance with the frozen planning date. WorkEntry
+  and legacy CommandRecord/LocalChange references start NULL. Version 4 audit
+  targets can reference an Allocation; application writes and codecs follow
+  in D/E. DatasetPlanning uses ISO weekday numbering, Sunday 7, mask 31,
+  approved calendar zone and nullable allocation-count capacity. The seeded
+  ApplicationUser UUID is `bdd1dce9-b6b7-4d56-a8fe-273912d3515c`. UserPreference
+  supports scoped, revisioned, versioned JSON; Stage F owns preference values,
+  inheritance, updates and authorized legacy import.
+- Added `Migration4.cpp` and `LegacyScheduleEvidence.{h,cpp}`. QMYSQL fixture
+  identity/port guards, explicit plan generation, audit/outbox pair matching,
+  before/after and undo/redo evidence, canonical file hashing and projection
+  checks precede DDL. Migration persists the approved dataset zone independently
+  of later preference import. One deterministic UUIDv5 allocation per legacy
+  task retains context, rank, priority, task timestamps and tombstone state.
+  Completed representatives use Satisfied and the actual completion timestamp,
+  unknown date source and NULL planning date; no work or completion is invented.
+  TaskContext is retired by renaming it LegacyTaskContext after validation,
+  retaining all link IDs and tombstones as evidence outside runtime writes.
+  Task rank/priority are retired only after verifying the original projection.
+  The runner rechecks a reconstructed schema 3 projection after retirement.
+- Extended `DatabaseConfig`, `MigrationRunner`, `MigrateMain.cpp`,
+  `Migrations.qrc` and `CMakeLists.txt` for source preview, guarded fixture
+  planning and apply, explicit schema 4 verification and fault checkpoints.
+  Journal checkpoints distinguish the 9 expansion DDL statements, transactional
+  data transformation, preservation validation, 2 retirement statements and
+  atomic metadata publication. Unknown commits require fresh inspection; no
+  blind resume. Current desktop and schema 2/3 workspace repository explicitly
+  refuse schema 4 until D adds workspace support. The migrated reference schema
+  already rejects incompatible legacy payload targets; Stage E owns the
+  application-level undo boundary and constraint-safe write ordering.
+- Updated diagram reader, manifest, Mermaid and SVG for cumulative 001–004,
+  with LegacyTaskContext and every FK/index/CHECK documented. Verified both
+  rendered and structural outputs contain 16 tables, 172 columns, 38 SQL FKs
+  and two logical references. The visual pass found that SQL `IS NOT NULL`
+  inside a generated expression had been mistaken for column nullability.
+  Fixed the reader and also corrected one-to-one cardinality for a child FK
+  equal to its primary key. Regenerated and inspected the Chromium rendering
+  with the sandbox enabled. Existing XHTML labels require a compatible
+  browser and the 6,927 × 3,361 diagram needs zoom for detail. No dependency
+  installation. Artifacts are in [DatabaseSchema](../diagrams/DatabaseSchema.md).
+- Added `tests/Migration4Tests.cpp`, `tests/ReviewBackupTests.py`, and focused
+  schema/codec assertions in existing suites. Prepared `scripts/phase14/`
+  provisioning with inherited native identity/private-directory guards,
+  synthetic schema 3 seed, offline backup seal comparison and 24 exact
+  rollback-scoped native SQL probe cases. Updated the DataModel, Building and
+  Roadmap references. The [native runbook](../phase1.4/NativeRehearsal.md)
+  identifies targets and grants, describes native backup/restore, specifies
+  interruption points and defines fail-closed recovery. The scripts'
+  protected native paths are NOT RUN.
+
+### Chronological validation
+
+- The first diagram render in the workspace sandbox exited with a Mermaid
+  subprocess error. Enabled stderr reporting in the generator and reran the
+  installed Mermaid CLI with sandbox escalation approval. The generator and
+  Chromium visual snapshots succeeded. No browser-sandbox flags were disabled.
+  The full diagram and layout inspections are retained in the Stage C evidence
+  root as `schema4-first-overview.png` and `schema4-final-overview.png`.
+- An early direct `python3 tests/DatabaseSchemaTests.py` run failed because its
+  old unsupported-syntax assertion used DROP COLUMN, a required operation for
+  R12.1. Updated the case to an invalid column name and retained unsupported
+  TRUNCATE and SELECT checks. New tests assert the exact permitted drops,
+  generated key nullability and migration shape. Direct rerun passed (8 cases).
+- Linux configure/build passed in `build-phase14-stage-c.6MgOYMsS/`
+  (CentOS Stream 9, GCC 11.5.0, CMake 3.31.8, Qt 6.10.3). The first focused
+  run passed 6/7. WorkspaceCodecTests expected version 4 preview to fail.
+  Updated the unsupported version to 5 per R12.3 and added offline guards
+  for 004 without the dedicated fixture. Retained `focused-01/` logs and JUnit.
+- Focused rerun passed **8/8**. The CLI preview matched migration 004 byte
+  for byte. The schema checker and Python compilation passed. No complete
+  offline regression was repeated. Linux MariaDB 10.5.29 and Windows MariaDB
+  13.0.2 SQL behavior, native Windows Qt, actual backup/restoration, grants,
+  compatibility and interrupted migration fixtures are NOT RUN.
+  No actual database connection, account/grant mutation, migration, package
+  installation or Git publication occurred.
+
+Commands from repository root:
+
+```bash
+stageDir="$PWD/build-phase14-stage-c.6MgOYMsS"
+cmake -S . -B "$stageDir/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+python3 docs/diagrams/GenerateDatabaseSchema.py --manifest-only
+python3 docs/diagrams/GenerateDatabaseSchema.py
+python3 docs/diagrams/GenerateDatabaseSchema.py --check
+python3 tests/DatabaseSchemaTests.py
+python3 tests/ReviewBackupTests.py
+python3 scripts/phase14/ProvisionFixture.py --help
+python3 scripts/phase14/Schema4ProbePlan.py
+python3 scripts/phase14/Schema4ProbePlan.py history-exclusion
+testDir="$stageDir/focused-01"
+cmake --build "$stageDir/build" --parallel 2 --target TaskCompassMigrate TaskCompass Migration4Tests StorageSafetyTests WorkspaceCodecTests SchemaConstraintsTests QtTimeZoneRulesTests
+bash scripts/environment-report.sh --build-dir "$stageDir/build" --output-dir "$testDir/environment" --context phase14-stage-c-source-linux
+ctest --test-dir "$stageDir/build" -R '^(Migration4Tests|DatabaseSchemaTests|MigrationSqlPreview|StorageSafetyTests|WorkspaceCodecTests|SchemaConstraintsTests|QtTimeZoneRulesTests)$' --output-on-failure --output-log "$testDir/ctest.log" --output-junit "$testDir/ctest.xml"
+testDir="$stageDir/focused-02"
+cmake --build "$stageDir/build" --parallel 2 --target TaskCompassMigrate TaskCompass Migration4Tests StorageSafetyTests WorkspaceCodecTests SchemaConstraintsTests QtTimeZoneRulesTests
+bash scripts/environment-report.sh --build-dir "$stageDir/build" --output-dir "$testDir/environment" --context phase14-stage-c-source-linux-retest
+ctest --test-dir "$stageDir/build" -R '^(Migration4Tests|DatabaseSchemaTests|ReviewBackupTests|MigrationSqlPreview|StorageSafetyTests|WorkspaceCodecTests|SchemaConstraintsTests|QtTimeZoneRulesTests)$' --output-on-failure --output-log "$testDir/ctest.log" --output-junit "$testDir/ctest.xml"
+"$stageDir/build/TaskCompassMigrate" --print-migration 4 > "$testDir/004-preview.sql"
+cmp migrations/mariadb/004_AllocationsAndPreferences.sql "$testDir/004-preview.sql"
+python3 -m py_compile scripts/phase14/{ReviewBackup,ProvisionFixture,Schema4ProbePlan}.py
+python3 build-phase14-stage-a.kS0AfwfB/check-stage-a-docs.py
+git diff --check
+```
+
+### Pending migration policy decisions
+
+Malformed or contradictory evidence fails preflight. A surviving recorded
+action whose captured and converted dates agree about migration-day
+applicability receives the corresponding state. The remaining two cases
+are marked `review` in a dated task's plan and block execution before DDL:
+
+1. Dated task lacking provable applicable evidence, including unrecoverable
+   no-op clicks. Decide whether to use ordinary dated/undated defaults with
+   a documented reason, or require an owner-reviewed disposition.
+2. Captured civil date and dataset date converted from the recorded instant
+   disagree about applicability. Decide whether to use the instant in the
+   approved dataset zone or require reviewed disposition of each mismatch.
+
+### Approval Requested — protected native rehearsals (pending policy resolution)
+
+After resolving those policies and updating the populated fixture expectations,
+approve the named Linux and Windows isolated targets and operations in the
+[native runbook](../phase1.4/NativeRehearsal.md#targets-and-requested-permissions).
+The request covers fresh fixture provisioning and scoped account/grant
+creation, synthetic bootstrap, backup and verification, isolated 004 execution,
+rollback fault/constraint probes and protected independent restorations.
+The runbook specifies exact server/target identities, SQL, grant scope,
+fault stages and recovery procedure. System or development database
+changes remain outside the request. Preserve all failed targets and backups.
+Stage C schema acceptance is separate from rehearsal approval and requires
+reconciled native results.

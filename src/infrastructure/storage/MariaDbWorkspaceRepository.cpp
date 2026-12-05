@@ -126,7 +126,8 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
 WorkspaceSnapshot MariaDbWorkspaceRepository::read() {
    MutationLease lease(database);
    MigrationRunner runner(database);
-   require(runner.verify() == datasetId && runner.verifiedVersion() >= 2, "Workspace schema or dataset differs from configured session.");
+   require(runner.verify() == datasetId && runner.verifiedVersion() >= 2 && runner.verifiedVersion() <= 3,
+           "Workspace schema or dataset differs from configured session.");
    require(database.transaction(), "Cannot start coherent workspace read.");
    try {
       auto snapshot = load(runner.verifiedVersion());
@@ -161,7 +162,8 @@ bool MariaDbWorkspaceRepository::operationCommitted(const std::string &operation
 WorkspaceReceipt MariaDbWorkspaceRepository::transact(const Prepare &prepare) {
    MutationLease lease(database);
    MigrationRunner runner(database);
-   require(runner.verify() == datasetId && runner.verifiedVersion() >= 2, "Workspace schema or dataset differs from configured session.");
+   require(runner.verify() == datasetId && runner.verifiedVersion() >= 2 && runner.verifiedVersion() <= 3,
+           "Workspace schema or dataset differs from configured session.");
    require(database.transaction(), "Cannot start workspace transaction; no writes submitted.");
    try {
       const auto snapshot = load(runner.verifiedVersion());

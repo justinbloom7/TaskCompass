@@ -35,6 +35,7 @@ if(BUILD_TESTING)
    find_package(Python3 QUIET COMPONENTS Interpreter)
    if(Python3_Interpreter_FOUND)
       add_test(NAME DatabaseSchemaTests COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/DatabaseSchemaTests.py")
+      add_test(NAME ReviewBackupTests COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/ReviewBackupTests.py")
    endif()
 endif()
 
@@ -146,13 +147,15 @@ add_library(TaskStorage STATIC
             src/infrastructure/storage/DatabaseConnection.cpp
             src/infrastructure/storage/DatabaseConfig.cpp
             src/infrastructure/storage/MigrationRunner.cpp
+            src/infrastructure/storage/Migration4.cpp
+            src/infrastructure/storage/LegacyScheduleEvidence.cpp
             src/infrastructure/storage/SchemaConstraints.cpp
             src/infrastructure/storage/MutationLease.cpp
             src/infrastructure/storage/MariaDbTaskRepository.cpp
             src/infrastructure/storage/MariaDbWorkspaceRepository.cpp
             src/infrastructure/storage/WorkspaceCodec.cpp
             src/infrastructure/storage/Migrations.qrc)
-target_link_libraries(TaskStorage PUBLIC TaskCore Qt6::Sql)
+target_link_libraries(TaskStorage PUBLIC TaskCore Qt6::Sql PRIVATE TaskCalendarQt)
 add_executable(TaskCompassMigrate src/infrastructure/storage/MigrateMain.cpp)
 target_link_libraries(TaskCompassMigrate PRIVATE TaskStorage)
 
@@ -161,6 +164,9 @@ add_executable(TaskCompassSchema3Probe EXCLUDE_FROM_ALL tests/Schema3NativeProbe
 target_link_libraries(TaskCompassSchema3Probe PRIVATE TaskStorage)
 
 if(BUILD_TESTING)
+   add_executable(Migration4Tests tests/Migration4Tests.cpp)
+   target_link_libraries(Migration4Tests PRIVATE TaskStorage)
+   add_test(NAME Migration4Tests COMMAND Migration4Tests)
    add_executable(CalendarTests tests/CalendarTests.cpp)
    set_target_properties(CalendarTests PROPERTIES AUTOMOC OFF)
    target_link_libraries(CalendarTests PRIVATE TaskCore)

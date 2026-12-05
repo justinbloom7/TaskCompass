@@ -2,10 +2,11 @@
 
 # Schema 4 migration and recovery contract
 
-The [cumulative schema 3 diagrams](../diagrams/DatabaseSchema.md) describe
-the current SQL. This document specifies migration 004 requirements.
-Concrete SQL, manifest, native evidence and recovery procedure belong to
-Stage C and subsequent authorized rehearsals.
+The [cumulative schema diagrams](../diagrams/DatabaseSchema.md) reflect the
+migration SQL, including the Stage C schema 4 candidate. This document specifies
+migration 004 requirements. The [isolated rehearsal procedure](NativeRehearsal.md)
+defines native validation and recovery. The Stage C desktop still requires
+schema 2 or 3 pending schema 4 workspace support.
 
 ## R12.1 — Physical model and constraints
 

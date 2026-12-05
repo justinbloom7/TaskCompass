@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Apply the reviewed CREATE/ALTER subset of actual migrations 001–003 for docs.
+"""Apply the reviewed CREATE/ALTER/RENAME subset of migrations 001–004 for docs.
 
 No SQL engine, database access, shell SQL execution, or software installation.
 Unknown migrations or syntax fail closed; this is not a general SQL interpreter.
@@ -19,9 +19,10 @@ DIRECTORY = Path(__file__).resolve().parent
 REPOSITORY = DIRECTORY.parent.parent
 MIGRATIONS = [REPOSITORY / 'migrations/mariadb/001_PersistentTaskFoundation.sql',
               REPOSITORY / 'migrations/mariadb/002_OrganizationalManagement.sql',
-              REPOSITORY / 'migrations/mariadb/003_ContextsAndDailyWork.sql']
+              REPOSITORY / 'migrations/mariadb/003_ContextsAndDailyWork.sql',
+              REPOSITORY / 'migrations/mariadb/004_AllocationsAndPreferences.sql']
 CONFIG = DIRECTORY / 'MermaidConfig.json'
-TABLE_ORDER = ['Dataset', 'Pillar', 'Project', 'Objective', 'Task', 'Context', 'TaskContext', 'WorkEntry', 'CommandRecord', 'LocalChange', 'SchemaMigration', 'MigrationAttempt']
+TABLE_ORDER = ['Dataset', 'Pillar', 'Project', 'Objective', 'Task', 'Context', 'Allocation', 'LegacyTaskContext', 'DatasetPlanning', 'ApplicationUser', 'UserPreference', 'WorkEntry', 'CommandRecord', 'LocalChange', 'SchemaMigration', 'MigrationAttempt']
 LOGICAL_LINKS = ['compensatesCommandId', 'reappliesCommandId']
 
 
@@ -60,7 +61,7 @@ def definition(table, source, modify=False):
    unique = re.fullmatch(r'UNIQUE KEY (\w+) \(([^)]+)\)', line)
    index = re.fullmatch(r'INDEX (\w+) \(([^)]+)\)', line)
    primary = re.fullmatch(r'PRIMARY KEY \(([^)]+)\)', line)
-   column = re.fullmatch(r'(\w+) (INT|BIGINT|MEDIUMTEXT|DATE|VARBINARY\(\d+\)|CHAR\(\d+\)|VARCHAR\(\d+\)) (.+)', line)
+   column = re.fullmatch(r'(\w+) (INT|BIGINT|MEDIUMTEXT|DATE|TIME\(\d+\)|VARBINARY\(\d+\)|CHAR\(\d+\)|VARCHAR\(\d+\)) (.+)', line)
    if foreign:
       table['foreignKeys'].append((foreign[1], [x.strip() for x in foreign[2].split(',')], foreign[3], [x.strip() for x in foreign[4].split(',')]))
    elif check:
@@ -75,8 +76,9 @@ def definition(table, source, modify=False):
       table['primaryKey'] = [part.strip() for part in primary[1].split(',')]
    elif column:
       name, dataType, modifiers = column.groups()
+      declaration = modifiers.split('GENERATED ALWAYS AS', 1)[0]
       value = {'name': name, 'type': dataType, 'modifiers': modifiers,
-               'nullable': 'NOT NULL' not in modifiers and 'PRIMARY KEY' not in modifiers, 'keys': []}
+               'nullable': 'NOT NULL' not in declaration and 'PRIMARY KEY' not in declaration, 'keys': []}
       existing = [i for i, item in enumerate(table['columns']) if item['name'] == name]
       if modify:
          if len(existing) != 1:
@@ -98,7 +100,16 @@ def parseMigrations(sources):
       for statement in splitSql(source, ';'):
          created = re.fullmatch(r'CREATE TABLE (\w+) \((.*)\) ENGINE=(.*)', statement, re.S)
          altered = re.fullmatch(r'ALTER TABLE (\w+)\s+(.*)', statement, re.S)
-         if created:
+         renamed = re.fullmatch(r'RENAME TABLE (\w+) TO (\w+)', statement)
+         if renamed:
+            old, new = renamed.groups()
+            if old not in tables or new in tables:
+               raise ValueError('Invalid table rename')
+            tables[new] = tables.pop(old)
+            for table in tables.values():
+               table['foreignKeys'] = [(key, child, new if parent == old else parent, columns)
+                                       for key, child, parent, columns in table['foreignKeys']]
+         elif created:
             name, body, options = created.groups()
             if name in tables:
                raise ValueError('Duplicate table')
@@ -117,6 +128,14 @@ def parseMigrations(sources):
                   table[collection] = [item for item in old if item[0] != dropped[2]]
                   if len(old) != len(table[collection]) + 1:
                      raise ValueError('Unknown dropped constraint')
+               elif part.startswith(('DROP COLUMN ', 'DROP INDEX ')):
+                  field = part.split()[2]
+                  collection = 'columns' if part.startswith('DROP COLUMN') else 'indexes'
+                  entries = table[collection]
+                  table[collection] = [entry for entry in entries
+                                       if (entry['name'] if collection == 'columns' else entry[0]) != field]
+                  if len(entries) != len(table[collection]) + 1:
+                     raise ValueError('Unknown dropped column or index')
                elif part.startswith('ADD COLUMN '):
                   definition(table, part[len('ADD COLUMN '):])
                elif part.startswith('MODIFY COLUMN '):
@@ -134,6 +153,8 @@ def parseMigrations(sources):
             column['keys'].append('FK')
          if any(column['name'] in key[1] for key in table['uniqueKeys']):
             column['keys'].append('UK')
+      for _, columns in table['indexes'] + table['uniqueKeys']:
+         assert set(columns) <= {column['name'] for column in table['columns']}, columns
       for keyName, columns, parent, parentColumns in table['foreignKeys']:
          assert parent in tables and len(columns) == len(parentColumns), keyName
          assert set(columns) <= {column['name'] for column in table['columns']}, keyName
@@ -169,7 +190,10 @@ def mermaidDiagram(tables):
    for name in TABLE_ORDER:
       for keyName, columns, parent, parentColumns in tables[name]['foreignKeys']:
          parentCardinality = 'o|' if nullableForeign(tables[name], columns) else '||'
-         childCardinality = 'o|' if any(key[1] == columns for key in tables[name]['uniqueKeys']) else 'o{'
+         primary = tables[name].get('primaryKey', [column['name'] for column in tables[name]['columns']
+                                                  if 'PK' in column['keys']])
+         unique = set(primary) <= set(columns) or any(set(key[1]) <= set(columns) for key in tables[name]['uniqueKeys'])
+         childCardinality = 'o|' if unique else 'o{'
          lines.append('   ' + parent + ' ' + parentCardinality + '--' + childCardinality + ' ' + name + ' : "FK ' + keyName + '"')
    for column in LOGICAL_LINKS:
       lines.append('   CommandRecord o|..o{ CommandRecord : "LOGICAL ' + column + ' - no FK"')
@@ -185,16 +209,20 @@ def provenance(tables):
 def markdown(tables):
    text = '''<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# TaskCompass database schema — cumulative migrations 001–003
+# TaskCompass database schema — cumulative migrations 001–004
 
 Authority: [001_PersistentTaskFoundation.sql](../../migrations/mariadb/001_PersistentTaskFoundation.sql)
 [002_OrganizationalManagement.sql](../../migrations/mariadb/002_OrganizationalManagement.sql)
-and [003_ContextsAndDailyWork.sql](../../migrations/mariadb/003_ContextsAndDailyWork.sql).
+[003_ContextsAndDailyWork.sql](../../migrations/mariadb/003_ContextsAndDailyWork.sql)
+and [004_AllocationsAndPreferences.sql](../../migrations/mariadb/004_AllocationsAndPreferences.sql).
 This is the cumulative source schema. The corrected migration 003 passed primary
 isolated MariaDB validation on Linux and native Windows. See the
 [Phase 1.3 milestone](../milestones/Phase1.3.md) for acceptance and deferred cases.
 
 [Open the standalone SVG](DatabaseSchema.svg) in Firefox; zoom for individual fields.
+This is the proposed schema 4 shape during Stage C. Native validation and
+migration authorization are recorded in [Phase 1.4](../milestones/Phase1.4.md).
+
 Solid lines labeled FK represent actual SQL constraints; dashed LOGICAL links are
 unenforced references. PK/UK/FK annotate column membership, not individual uniqueness
 of composite-key members. NULL/NOT NULL and explicit defaults are included.
@@ -223,7 +251,7 @@ as XML metadata alongside the rendered ER diagram.
 A referenced parent may have zero children. Composite (datasetId, id) keys prevent
 cross-dataset references. Project/Objective each have exactly one organizational
 parent; Task has at most one objective or direct project; CommandRecord/LocalChange
-each target exactly one entity; Context is available to version 3 only. Audit target columns identify the
+each target exactly one entity; Context is available to versions 3 and 4; Allocation to version 4. Audit target columns identify the
 mutated entity, not redundant task ownership. MigrationAttempt and SchemaMigration
 are local metadata with no SQL FK between their version columns.
 
@@ -240,8 +268,13 @@ Ancestor cycles, live-parent availability, inherited archive, singleton dataset,
 revision ordering and snapshot shape/equality are application/migration rules.
 JSON_VALID alone checks JSON syntax. Version-1 payloads remain task-only; new
 version-2 payloads support four targets. Version 3 adds Context. Partial migrations
-require explicit review. TaskContext retains link history and allows one live primary
-assignment per task. Calendar disposition is independent of scheduling.
+require explicit review. LegacyTaskContext retains the archived schema 3 link
+evidence, including tombstones, and is outside runtime writes. Allocation is the
+authority for context, priority and rank. Ongoing uniqueness uses a NULL task
+key for resolved or tombstoned rows, an empty string for absent context, and
+day number zero for absent explicit date. ResolvedDateSource distinguishes
+explicit, implicit, no date, and unknown legacy source. Preference scope keys
+partition per-user, per-dataset and per-application values.
 
 ## CHECK constraints
 
@@ -269,13 +302,13 @@ engine-generated index names are not asserted as explicit migration declarations
 All tables use InnoDB and default utf8mb4/utf8mb4_unicode_ci. Identity/checksum/
 fingerprint and controlled status strings use explicit ascii/ascii_bin as in source.
 BIGINT timestamps are UTC epoch milliseconds by application convention. No physical
-SQL JSON columns, AUTO_INCREMENT, planning/schedule or sync tables are present. archivedAt is explicit; inherited
+SQL JSON columns, AUTO_INCREMENT or sync tables are present. archivedAt is explicit; inherited
 archive is derived and never stored on descendants as redundant flags.
 
 ## Regeneration and validation
 
 [GenerateDatabaseSchema.py](GenerateDatabaseSchema.py) interprets only the reviewed
-CREATE/ALTER subset from the three exact migration files, and fails on unknown syntax
+CREATE/ALTER/RENAME subset from the four exact migration files, and fails on unknown syntax
 or an additional migration. Extend/review the reader for every later migration;
 never substitute the preliminary logical model or assume all SQL is supported.
 No database is accessed. Dependencies remain Python 3.9+ standard library and
@@ -291,7 +324,7 @@ The SVG is a native Mermaid export with deterministic IDs/provenance and an oute
 foreignObject labels supported by Firefox/Chromium; librsvg does not render those
 labels correctly. Do not disable browser sandboxing or install dependencies to
 work around renderer restrictions without approval. A source schema change is not
-live migration approval. Render and inspection results are in [Phase 1.3](../milestones/Phase1.3.md).
+live migration approval. Render and inspection results are in [Phase 1.4](../milestones/Phase1.4.md).
 
 Migration SHA-256 values:\n\n'''
    for path in MIGRATIONS:
@@ -348,7 +381,9 @@ def renderMermaid(tables):
       output = Path(temporary) / 'schema.svg'
       result = subprocess.run(['mmdc', '-i', '-', '-o', str(output), '-c', str(CONFIG),
                                '-I', 'TaskCompassSchema', '-t', 'neutral', '-b', 'white'],
-                              input=mermaidDiagram(tables), text=True, encoding="utf-8", capture_output=True, check=True)
+                              input=mermaidDiagram(tables), text=True, encoding="utf-8", capture_output=True)
+      if result.returncode:
+         raise RuntimeError('Mermaid CLI failed: ' + result.stderr.strip())
       svg = output.read_text(encoding="utf-8")
       bounds = list(map(float, ET.fromstring(svg).attrib['viewBox'].split()))
       bounds = [bounds[0] - 80, bounds[1] - 80, bounds[2] + 160, bounds[3] + 160]
@@ -378,16 +413,19 @@ def main():
    expectedManifest = json.dumps({str(version): parseMigrations(sources[:version]) for version in [1, 2]}, indent=3, sort_keys=True) + '\n'
    assert manifestPath.read_text(encoding="utf-8") == expectedManifest, 'Historical schema registry differs'
    schema3Path = manifestPath.with_name('Schema3Manifest.json')
-   schema3 = json.dumps({'3': tables}, indent=3, sort_keys=True) + '\n'
+   schema3 = json.dumps({'3': parseMigrations(sources[:3])}, indent=3, sort_keys=True) + '\n'
+   assert schema3Path.read_text(encoding="utf-8") == schema3, 'Historical schema 3 registry differs'
+   schema4Path = manifestPath.with_name('Schema4Manifest.json')
+   schema4 = json.dumps({'4': tables}, indent=3, sort_keys=True) + '\n'
    if arguments.manifest_only:
       if arguments.check:
          raise ValueError('Choose check or manifest-only')
-      schema3Path.write_bytes(schema3.encode("utf-8"))
+      schema4Path.write_bytes(schema4.encode("utf-8"))
       print('Generated structural manifest only; no renderer or database accessed.')
       return
    expectedMarkdown = markdown(tables)
    if arguments.check:
-      assert schema3Path.read_text(encoding="utf-8") == schema3, 'Stale schema 3 registry JSON'
+      assert schema4Path.read_text(encoding="utf-8") == schema4, 'Stale schema 4 registry JSON'
       assert (DIRECTORY / 'DatabaseSchema.md').read_text(encoding="utf-8") == expectedMarkdown, 'Stale Markdown'
       svg = (DIRECTORY / 'DatabaseSchema.svg').read_text(encoding="utf-8")
    else:
@@ -396,7 +434,7 @@ def main():
    if not arguments.check:
       (DIRECTORY / 'DatabaseSchema.md').write_bytes(expectedMarkdown.encode("utf-8"))
       (DIRECTORY / 'DatabaseSchema.svg').write_bytes(svg.encode("utf-8"))
-      schema3Path.write_bytes(schema3.encode("utf-8"))
+      schema4Path.write_bytes(schema4.encode("utf-8"))
    print(('Verified' if arguments.check else 'Generated') + ': ' + str(len(tables)) + ' tables, '
          + str(sum(len(table['columns']) for table in tables.values())) + ' columns, '
          + str(sum(len(table['foreignKeys']) for table in tables.values())) + ' SQL FKs, 2 logical references.')

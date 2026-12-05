@@ -3,7 +3,9 @@
       <file alias="001.sql">../../../migrations/mariadb/001_PersistentTaskFoundation.sql</file>
       <file alias="002.sql">../../../migrations/mariadb/002_OrganizationalManagement.sql</file>
       <file alias="003.sql">../../../migrations/mariadb/003_ContextsAndDailyWork.sql</file>
+      <file alias="004.sql">../../../migrations/mariadb/004_AllocationsAndPreferences.sql</file>
       <file alias="schema.json">../../../migrations/mariadb/SchemaManifest.json</file>
       <file alias="schema3.json">../../../migrations/mariadb/Schema3Manifest.json</file>
+      <file alias="schema4.json">../../../migrations/mariadb/Schema4Manifest.json</file>
    </qresource>
 </RCC>

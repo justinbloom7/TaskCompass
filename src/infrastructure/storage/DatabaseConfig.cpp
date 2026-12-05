@@ -50,11 +50,28 @@ DatabaseConfig DatabaseConfig::fromPhase13Environment() {
    return config;
 }
 
+DatabaseConfig DatabaseConfig::fromPhase14Environment() {
+   const auto environment = QProcessEnvironment::systemEnvironment();
+   const QString prefix = "TASKCOMPASS_PHASE14_TEST_DB_";
+   bool validPort = false;
+   DatabaseConfig config{environment.value(prefix + "HOST"), environment.value(prefix + "PORT").toInt(&validPort),
+                         environment.value(prefix + "NAME"), environment.value(prefix + "USER"), environment.value(prefix + "PASSWORD")};
+   if (!validPort || environment.value(prefix + "ISOLATED") != "1"
+       || config.databaseName != "taskcompass_phase14_test") {
+      throw std::runtime_error("Explicit isolated Phase 1.4 fixture configuration is required.");
+   }
+   config.validate();
+   return config;
+}
+
 void DatabaseConfig::validate() const {
    const bool integration = databaseName == "taskcompass_integration";
    const bool phase12 = databaseName == "taskcompass_phase12_test";
    const bool phase13 = databaseName == "taskcompass_phase13_test";
-   const bool allowedAccount = phase13 ? (user == "taskcompass_phase13_test" || user == "taskcompass_phase13_app")
+   const bool phase14 = databaseName == "taskcompass_phase14_test";
+   const bool allowedAccount = phase14 ? (port >= 34140 && port <= 34159
+      && (user == "taskcompass_phase14_migrate" || user == "taskcompass_phase14_read"))
+      : phase13 ? (user == "taskcompass_phase13_test" || user == "taskcompass_phase13_app")
       : phase12 ? (user == "taskcompass_phase12_test" && port == 3306)
       : integration ? user == "taskcompass_test"
       : databaseName == "taskcompass_dev" && (user == "taskcompass_app" || user == "taskcompass_migrate");

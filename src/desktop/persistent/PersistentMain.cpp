@@ -25,7 +25,9 @@ int main(int argc, char *argv[]) {
       auto connection = std::make_shared<taskcompass::DatabaseConnection>(config);
       taskcompass::MigrationRunner migration(connection->database());
       const auto datasetId = migration.verify();
-      if (migration.verifiedVersion() < 2) { throw std::runtime_error("The desktop requires a verified schema 2 or 3."); }
+      if (migration.verifiedVersion() < 2 || migration.verifiedVersion() > 3) {
+         throw std::runtime_error("This desktop requires schema 2 or 3. Schema 4 workspace support is pending.");
+      }
       session->connectionLifetime = connection;
       session->workspaceRepository = std::make_unique<taskcompass::MariaDbWorkspaceRepository>(connection->database(), datasetId);
       session->commands = std::make_unique<taskcompass::CommandService>(*session->workspaceRepository, datasetId,

@@ -55,7 +55,8 @@ void MigrationRunner::requireIdentity(bool writing) {
    DatabaseConfig config{database.hostName(), database.port(), database.databaseName(), database.userName(), database.password()};
    config.validate();
    if (writing) {
-      require(config.user == (config.databaseName == "taskcompass_phase13_test" ? "taskcompass_phase13_test"
+      require(config.user == (config.databaseName == "taskcompass_phase14_test" ? "taskcompass_phase14_migrate"
+                             : config.databaseName == "taskcompass_phase13_test" ? "taskcompass_phase13_test"
                              : config.databaseName == "taskcompass_phase12_test" ? "taskcompass_phase12_test"
                              : config.databaseName == "taskcompass_integration" ? "taskcompass_test" : "taskcompass_migrate"),
               "Migration writes require the dedicated migration/test account, never runtime or administrator credentials.");
@@ -69,7 +70,7 @@ void MigrationRunner::requireIdentity(bool writing) {
 
 QByteArray MigrationRunner::migrationSql(int version) {
    initializeMigrations();
-   require(version >= 1 && version <= 3, "Unknown migration version.");
+   require(version >= 1 && version <= 4, "Unknown migration version.");
    QFile file(QString(":/migrations/00%1.sql").arg(version));
    require(file.open(QIODevice::ReadOnly), "Embedded migration SQL is unavailable.");
    return file.readAll();
@@ -87,10 +88,14 @@ QStringList MigrationRunner::migrationStatements(int version) {
 }
 
 QStringList MigrationRunner::tableNamesForVersion(int version) {
-   require(version >= 1 && version <= 3, "Unsupported schema version.");
+   require(version >= 1 && version <= 4, "Unsupported schema version.");
    auto result = TABLES;
    if (version >= 2) { result.append({"MigrationAttempt", "Pillar", "Project", "Objective"}); }
    if (version == 3) { result.append({"Context", "TaskContext", "WorkEntry"}); }
+   if (version == 4) {
+      result.append({"Context", "LegacyTaskContext", "WorkEntry", "Allocation", "DatasetPlanning",
+                     "ApplicationUser", "UserPreference"});
+   }
    return result;
 }
 
@@ -128,7 +133,7 @@ void MigrationRunner::requireShape(int version) {
               && objects.next() && objects.value(0).toInt() == 0, "Unexpected/inaccessible stored code; operator review required.");
    }
    initializeMigrations();
-   QFile manifest(version == 3 ? ":/migrations/schema3.json" : ":/migrations/schema.json");
+   QFile manifest(version >= 3 ? QString(":/migrations/schema%1.json").arg(version) : ":/migrations/schema.json");
    require(manifest.open(QIODevice::ReadOnly), "Missing structural migration registry.");
    const auto expectedTables = QJsonDocument::fromJson(manifest.readAll()).object()[QString::number(version)].toObject();
    require(expectedTables.size() == expected.size(), "Invalid structural migration registry.");
@@ -137,7 +142,7 @@ void MigrationRunner::requireShape(int version) {
       const auto descriptor = entry.value().toObject();
       const auto expectedColumns = descriptor["columns"].toArray();
       QSqlQuery columns(database);
-      const QString generatedMetadata = version == 3 ? ",EXTRA,GENERATION_EXPRESSION" : "";
+      const QString generatedMetadata = version >= 3 ? ",EXTRA,GENERATION_EXPRESSION" : "";
       columns.prepare("SELECT COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,CHARACTER_SET_NAME,COLLATION_NAME"
                       + generatedMetadata + " FROM information_schema.COLUMNS"
                       " WHERE TABLE_SCHEMA=DATABASE() AND LOWER(TABLE_NAME)=LOWER(?) ORDER BY ORDINAL_POSITION");
@@ -150,17 +155,17 @@ void MigrationRunner::requireShape(int version) {
          actualType.replace(QRegularExpression("^(bigint|int)\\([0-9]+\\)$"), "\\1");
          require(actualType == column["type"].toString().toLower()
                  && (columns.value(2).toString() == "YES") == column["nullable"].toBool(), "Schema type/nullability differs from registered migration.");
-         if (version == 3 && column["modifiers"].toString().contains("GENERATED ALWAYS AS")) {
+         if (version >= 3 && column["modifiers"].toString().contains("GENERATED ALWAYS AS")) {
             require(columns.value(5).toString().contains("STORED GENERATED", Qt::CaseInsensitive)
                     || columns.value(5).toString().contains("PERSISTENT", Qt::CaseInsensitive),
                     "Expected a persistent generated uniqueness key.");
             auto expression = columns.value(6).toString().toLower();
             expression.remove(QRegularExpression("[`\\s()]"));
-            auto reviewed = column["modifiers"].toString().toLower().section("case", 1).section("persistent", 0, 0);
-            reviewed.prepend("case");
+            auto reviewed = column["modifiers"].toString().toLower().section("always as", 1).section("persistent", 0, 0);
             reviewed.remove(QRegularExpression("[`\\s()]"));
             // SHOW CREATE can qualify literal character sets in the generated expression.
             expression.remove("_ascii");
+            if (version == 4) { expression.remove("_utf8mb4"); }
             require(expression == reviewed, "Generated uniqueness expression differs.");
          }
          const auto type = column["type"].toString();
@@ -224,6 +229,7 @@ void MigrationRunner::requireShape(int version) {
 }
 
 std::string MigrationRunner::verify(int requiredVersion) {
+   currentVersion = 0;
    requireIdentity(false);
    QSqlQuery history(database);
    require(history.exec("SELECT version,checksum,schemaFingerprint,appliedAt FROM SchemaMigration ORDER BY version"), "No completed migration recorded. Partial initialization requires operator recovery.");
@@ -231,15 +237,16 @@ std::string MigrationRunner::verify(int requiredVersion) {
    QStringList fingerprints;
    while (history.next()) {
       ++current;
-      require(current <= 3 && history.value(0).toInt() == current, "Unsupported/gapped/newer schema history; use a compatible TaskCompass build.");
+      require(current <= 4 && history.value(0).toInt() == current, "Unsupported/gapped/newer schema history; use a compatible TaskCompass build.");
       require(history.value(1).toByteArray() == QCryptographicHash::hash(migrationSql(current), QCryptographicHash::Sha256).toHex(), "Migration checksum mismatch; do not edit applied migrations.");
       require(history.value(3).toLongLong() > 0, "Invalid migration timestamp.");
       fingerprints.append(history.value(2).toString());
    }
-   require(current > 0 && (requiredVersion == 0 || current == requiredVersion), "Required schema version is unavailable; request the reviewed migration, never auto-upgrade.");
+   require(!history.lastError().isValid() && current > 0 && (requiredVersion == 0 || current == requiredVersion),
+           "Required schema version is unavailable; request the reviewed migration, never auto-upgrade.");
    requireShape(current);
    require(fingerprints.back() == fingerprint(current), "Schema fingerprint changed; operator review required.");
-   if (current == 3) { requireSchema3Modes(); }
+   if (current >= 3) { requireSchema3Modes(); }
    if (current >= 2) {
       QSqlQuery attempt(database);
       require(attempt.exec("SELECT version,checksum,baselineFingerprint,startedAt,completedAt,lastCompletedStep,attemptState FROM MigrationAttempt ORDER BY version"), "Cannot inspect migration attempts.");
@@ -249,10 +256,10 @@ std::string MigrationRunner::verify(int requiredVersion) {
                  && attempt.value(2).toString() == fingerprints[version - 2]
                  && attempt.value(3).toLongLong() > 0 && !attempt.value(4).isNull()
                  && attempt.value(4).toLongLong() >= attempt.value(3).toLongLong()
-                 && attempt.value(5).toInt() == (version == 2 ? 9 : 10)
+                 && attempt.value(5).toInt() == (version == 2 ? 9 : (version == 3 ? 10 : SCHEMA_4_FINAL_STEP))
                  && attempt.value(6).toString() == "completed", "Interrupted/inconsistent migration attempt; explicit review required, no resume/repair.");
       }
-      require(!attempt.next(), "Unexpected migration attempt; explicit review required.");
+      require(!attempt.next() && !attempt.lastError().isValid(), "Unexpected migration attempt; explicit review required.");
    }
    QSqlQuery dataset(database);
    require(dataset.exec("SELECT id FROM Dataset") && dataset.next(), "Dataset is missing.");
@@ -463,9 +470,13 @@ QByteArray MigrationRunner::schema2DataDigest() {
 
 void MigrationRunner::applyContexts(const std::string &expectedDataset, const QString &expectedFingerprint) {
    static const QRegularExpression SHA256("^[0-9a-f]{64}$");
+   const bool phase13 = database.databaseName() == "taskcompass_phase13_test"
+                     && database.userName() == "taskcompass_phase13_test";
+   const bool phase14 = database.databaseName() == "taskcompass_phase14_test"
+                     && database.userName() == "taskcompass_phase14_migrate";
    require(isUuid(expectedDataset) && SHA256.match(expectedFingerprint).hasMatch()
-           && database.databaseName() == "taskcompass_phase13_test" && database.userName() == "taskcompass_phase13_test",
-           "Schema 3 application requires the dedicated Phase 1.3 fixture with reviewed dataset and fingerprint.");
+           && (phase13 || phase14),
+           "Schema 3 application requires a dedicated fixture with reviewed dataset and fingerprint.");
    requireIdentity(true);
    requireSchema3Modes();
    QSqlQuery lock(database);

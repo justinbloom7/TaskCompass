@@ -8,10 +8,10 @@ Allocation owns scheduling, context, priority and order. The implementation does
 not require PlanningPeriod rows. The legacy representation below explains
 schema 3 and migration input. The diagram continues to describe cumulative SQL.
 
-For the cumulative migration 001–003 source schema, see the
+For the cumulative migration 001–004 source schema candidate, see the
 [database ER diagram and constraint reference](diagrams/DatabaseSchema.md) or
 [open its standalone SVG](diagrams/DatabaseSchema.svg). Those artifacts derive
-from migration SQL. The corrected migration 003 passed primary isolated
+from migration SQL. Schema 4 awaits native rehearsal and acceptance. The corrected migration 003 passed primary isolated
 validation on Linux and native Windows. See the accepted
 [Phase 1.3 milestone](milestones/Phase1.3.md) for evidence and deferred cases.
 
