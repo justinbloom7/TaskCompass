@@ -1486,3 +1486,42 @@ reader DDL check and legacy desktop checkpoint, preserved backup/restoration
 and interruption evidence, and formal owner acceptance. No Stage D work has
 started. Accepted weighted Phase 1.4 progress remains **12%**. Source files
 remain uncommitted for owner review; Git publication was not performed.
+
+## 2026-12-05 — Windows Stage 01 startup path correction
+
+The owner reported that the first native Windows invocation of
+`01-windows-build.sh` stopped in `WindowsRehearsal.stage_path()` with
+`AttributeError: 'WindowsRehearsal' object has no attribute 'BASE'`. The
+traceback reaches `begin()` after initialization and before creating the Stage
+01 evidence directory or acquiring its stage lock. By code path, initialization
+has created the protected evidence root and NOT RUN state; preserve that root
+and continue from that checkpoint after the corrected source is reviewed.
+This was an execution-package defect, not a Windows/database result. No native
+database operation was reached or run.
+
+Review found five mistaken `self.BASE` references where `BASE` is a module
+constant. Corrected command journaling, installation metadata lookup, stage
+evidence path/reporting and schema 3 metadata path. Added a focused regression
+that constructs the runner, resolves the Stage 01 evidence directory and
+asserts there are no remaining `self.BASE` references.
+
+Focused Linux offline verification after correction:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 7 tests — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 4 tests — PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py scripts/phase14/WindowsSecretVault.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/0*-windows-*.sh
+PASS
+git diff --check
+PASS
+```
+
+The corrected package remains uncommitted and native Windows execution is
+untested by the agent. Once the owner reviews and publishes the correction to a
+clean checkout, rerun Stage 01 using the existing protected root; do not delete
+or recreate it. Stage C remains unaccepted and accepted weighted progress
+remains **12%**.

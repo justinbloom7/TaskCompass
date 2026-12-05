@@ -39,6 +39,12 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(execution.status_summary({"stages": {"1": {"status": "RUNNING"}}})["01"], "BLOCKED")
       self.assertEqual(execution.status_summary({})["08"], "NOT RUN")
 
+   def testRunnerUsesTheModuleEvidenceRoot(self):
+      runner = execution.WindowsRehearsal()
+      self.assertEqual(runner.stage_path(1), execution.BASE / "evidence" / "01")
+      source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
+      self.assertNotIn("self.BASE", source)
+
    def testGeneratedColumnGateCoversBothModesAndAllFocusedCases(self):
       sql = (ROOT / "migrations/mariadb/004_AllocationsAndPreferences.sql").read_text(encoding="utf-8")
       statements = [item.strip() for item in sql.split(";") if item.strip()]

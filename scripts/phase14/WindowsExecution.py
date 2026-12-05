@@ -129,7 +129,7 @@ class WindowsRehearsal:
                    "The numbered Bash launcher must disable MSYS argument conversion.")
 
    def record_command(self, args):
-      with (self.BASE / "commands.jsonl").open("a", encoding="utf-8", newline="\n") as stream:
+      with (BASE / "commands.jsonl").open("a", encoding="utf-8", newline="\n") as stream:
          stream.write(json.dumps([str(value) for value in args], ensure_ascii=False) + "\n")
 
    def capture(self, tag, args, *, env=None, expected=0, contains=None, cwd=REPO):
@@ -163,7 +163,7 @@ class WindowsRehearsal:
       if initial:
          self.adapter.discover()
          return
-      installation = self.db.load(self.BASE / "installation.json")
+      installation = self.db.load(BASE / "installation.json")
       for key in ("server", "init", "sql", "dump"):
          path = Path(installation[key]["path"])
          self.require(path.is_absolute() and path.is_file(), f"Recorded MariaDB {key} binary is missing.")
@@ -205,7 +205,7 @@ class WindowsRehearsal:
       return secrets
 
    def stage_path(self, number):
-      return self.BASE / "evidence" / f"{number:02d}"
+      return BASE / "evidence" / f"{number:02d}"
 
    def status(self, number):
       return self.load_state().get("stages", {}).get(str(number), {"status": "NOT RUN"})
@@ -215,7 +215,7 @@ class WindowsRehearsal:
       print("Windows Stage C results")
       for label, result in status_summary(state).items():
          print(f"{label} {result}")
-      print(f"Evidence root: {self.BASE}")
+      print(f"Evidence root: {BASE}")
       summaryPath = self.stage_path(8) / "summary.json"
       if summaryPath.is_file() and not summaryPath.is_symlink():
          print(f"Automated summary: {summaryPath}")
@@ -664,7 +664,7 @@ class WindowsRehearsal:
          restoredPlan = self.plan(restorePort, f"restored-plan-{restorePort}")
          sourceSeal = self.seal(sourcePlan, restoredPlan, backup,
                                 self.evidence / f"seal-{port}.json")
-         self.db.save(self.BASE / f"schema3-{port}.json", {
+         self.db.save(BASE / f"schema3-{port}.json", {
             "sourcePort": port, "restorePort": restorePort, "backup": str(backup),
             "backupSha256": sourceSeal["backupSha256"], "sourcePlan": str(sourcePlan),
             "restoredPlan": str(restoredPlan), "planSha256": sourceSeal["planSha256"],
