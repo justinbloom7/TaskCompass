@@ -379,178 +379,109 @@ invariants before transactional write sequencing.
 
 ## Native Windows preparation and execution handoff
 
-Windows execution is authorized for the isolated procedure below. Use a native
-MSYS2 UCRT64 console, a reviewed clean source tree and the installed MariaDB
-13.0.2 tools.
-The tested Linux pin is `89f958e31f19472ad9cd37fe5ec89fb4d0a4b178`.
-The tested 004 SHA-256 is
-`0dc7a20e581e7cc4109c3562d3b06d9e4ceea60fc2b51dbe4d861bcf749fc5d0`.
-Use that pin or review and record the differences before running Windows.
-Verify native server/client versions and the Qt time-zone prerequisite before
-executing migration SQL. The schema 3 compatibility binary comes
-from the accepted pre-Stage-C source pin `228fb37ca2cca22bddaa16610185930e491e7581`.
+Windows execution is authorized for the automated package below. The package
+uses shared Python verification logic, the existing Phase 1.3 native Windows
+process/ACL adapter, and eight numbered MSYS2 Bash entry points. It does not
+install packages. No database credentials are written to logs or evidence.
+Stage 02 asks once for an isolated administrator password and once for the
+fixture-account password. It reuses them only among these disposable fixtures
+and stores them in a current-user DPAPI-protected file under an ACL-protected
+root. Continue all stages as the same Windows user.
 
-From the repository root in UCRT64 Bash, use fresh build and fixture paths:
+The Linux tested pin is
+`89f958e31f19472ad9cd37fe5ec89fb4d0a4b178`, and the corrected 004 SHA-256 is
+`0dc7a20e581e7cc4109c3562d3b06d9e4ceea60fc2b51dbe4d861bcf749fc5d0`. The
+package requires a clean source tree descended from that pin, checks the
+committed changes against the reviewed Phase 1.4 set, verifies the embedded
+004 bytes, and builds the legacy compatibility desktop from
+`228fb37ca2cca22bddaa16610185930e491e7581`. It requires native MSYS2 UCRT64,
+native Qt/QMYSQL, and MariaDB 13.0.2. A different source or environment stops
+before protected database work.
 
-```bash
-set -euo pipefail
-[[ $MSYSTEM == UCRT64 && $(uname -s) == *_NT-* && -x /ucrt64/bin/python.exe ]]
-[[ -z $(git status --porcelain) ]]
-git rev-parse HEAD
-mkdir build-phase14-native-windows
-buildRoot=$(cygpath -am build-phase14-native-windows)
-repoRoot=$(cygpath -am .)
-nativePython=/ucrt64/bin/python.exe
-export CMAKE_PREFIX_PATH
-CMAKE_PREFIX_PATH=$(cygpath -am /ucrt64)
-export MSYS2_ARG_CONV_EXCL='*'
-mkdir "$buildRoot/legacy-source" "$buildRoot/f" "$buildRoot/evidence"
-git archive 228fb37ca2cca22bddaa16610185930e491e7581 | tar -x -C "$buildRoot/legacy-source"
-cmake -S "$repoRoot" -B "$buildRoot/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-cmake --build "$buildRoot/build" --parallel 2 --target TaskCompassMigrate TaskCompass QtTimeZoneRulesTests
-cmake -S "$buildRoot/legacy-source" -B "$buildRoot/legacy-build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=OFF
-cmake --build "$buildRoot/legacy-build" --parallel 2 --target TaskCompassMigrate TaskCompass
-ctest --test-dir "$buildRoot/build" -R '^(QtTimeZoneRulesTests|MigrationSqlPreview)$' --output-on-failure
-bash scripts/environment-report.sh --build-dir "$buildRoot/build" --output-dir "$buildRoot/evidence" --context phase14-native-windows-build
-"$buildRoot/build/TaskCompassMigrate.exe" --print-migration 4 > "$buildRoot/evidence/004-preview.sql"
-cmp migrations/mariadb/004_AllocationsAndPreferences.sql "$buildRoot/evidence/004-preview.sql"
-```
+### Windows operator checklist
 
-Use `$(cygpath -am "$SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe")`
-to invoke the existing ACL guard with
-`-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`, the native path to
-`scripts/phase13/windows-db-guard.ps1`, and `-Action protect -Path "$buildRoot/f"`.
-Verify with `-Action acl`; the expected response is `OK`. Keep the fixture
-root under that ACL and put private backup copies and operator evidence there,
-using separate files or child directories. Under the same native console
-set the following for the runbook commands:
+1. In native MSYS2 UCRT64 Bash, open the reviewed clean checkout and verify its
+   branch and revision. `git status --porcelain --untracked-files=all` must be
+   empty. If MariaDB 13.0.2 is installed outside the default
+   `%ProgramFiles%/MariaDB 13.0/bin`, set
+   `TASKCOMPASS_WINDOWS_MARIADB_BIN` to that native bin path. Do not set
+   application database variables. The scripts create a new
+   `build-phase14-native-windows` root and refuse to reuse an existing path;
+   preserve any existing root for review.
 
-```bash
-platform=windows
-fixtureRoot="$buildRoot/f"
-reviewRoot="$fixtureRoot/evidence"
-buildDir="$buildRoot/build"
-mkdir "$reviewRoot"
-oldMigrate="$buildRoot/legacy-build/TaskCompassMigrate.exe"
-if [[ -n ${TASKCOMPASS_WINDOWS_MARIADB_BIN:-} ]]; then
-   mariaBin=$(cygpath -am "$TASKCOMPASS_WINDOWS_MARIADB_BIN")
-else
-   mariaBin="$(cygpath -am "$ProgramFiles")/MariaDB 13.0/bin"
-fi
-export TASKCOMPASS_WINDOWS_MARIADB_BIN="$mariaBin"
-sqlClient="$mariaBin/mariadb.exe"
-dumpClient="$mariaBin/mariadb-dump.exe"
-"$sqlClient" --no-defaults --version
-"$dumpClient" --no-defaults --version
-```
+   ```bash
+   cd /c/path/to/TaskCompass
+   git status --short --branch
+   git rev-parse HEAD
+   test -z "$(git status --porcelain --untracked-files=all)"
+   [[ $MSYSTEM == UCRT64 && $(uname -s) == *_NT-* && -x /ucrt64/bin/python.exe ]]
+   export CMAKE_PREFIX_PATH="$(cygpath -m /ucrt64)"
+   # Optional only when MariaDB uses a non-default installation directory:
+   # export TASKCOMPASS_WINDOWS_MARIADB_BIN="$(cygpath -am '/c/Program Files/MariaDB 13.0/bin')"
+   ```
 
-The Windows provisioning helper checks the installed server version and exact
-process path, owner, listener and inherited ACL. Its 34153 compatibility target
-now provisions `taskcompass_phase13_app` with only SELECT on
-`taskcompass_phase13_test`, in addition to the historical migrator control
-account. This narrowly scoped runtime identity is needed to exercise the old
-desktop's schema guard; it cannot write to the compatibility schema. Grant
-verification must pass before proceeding. Use the approved procedure above in
-numbered order:
+2. Run the numbered scripts in order. Each script prints its result summary
+   and stops on the first unexpected outcome.
 
-1. Pin build, version, embedded SQL bytes and native Qt results.
-2. Provision only ports 34140–34154, capturing each account's authenticated
-   identity and grants. Parse the grant scope/privilege set independently of
-   account identifier quoting or privilege order. Redact authentication
-   material. Missing or additional privileges fail.
-3. Bootstrap 34140 and 34142 through schema 3. Seed only 34142.
-4. Capture format 2 plans and native dumps, restore to 34141 and 34143,
-   compare logical evidence and seal.
-5. Apply 004 to 34140 and 34142, verify with the reader, and reject repeat
-   application. Compare the ordered deadline/representative results.
-6. Restore the checked schema 4 dump to 34144, 34152 and 34153. Compare
-   ordered bytes within the same platform and verify that the archived
-   pre-Stage-C migrator rejects schema 4 on the 34153 compatibility account.
-   Then launch the archived pre-Stage-C `TaskCompass.exe` against 34153 using
-   the read-only `taskcompass_phase13_app` identity. The database/validation
-   error must identify the unsupported schema and no task workspace may open.
-   Capture the visible error, process exit after dismissal, and before/after
-   logical data hashes. Do not use the schema 3 migration account for this
-   check. This directly verifies legacy desktop refusal; the migrator check
-   alone is not a substitute.
-7. Run the rollback-scoped constraint probes on 34152. Compare ordered rows
-   before and after to verify no durable change. In addition, connect as the
-   reader and execute a single raw `CREATE TABLE ReaderDdlDenied (id INT)`
-   statement against the isolated schema. Require MariaDB error 1142 (or
-   1044 if that server reports database-scope denial), confirm the table is
-   absent, and retain stdout/stderr. A successful CREATE is an unexpected
-   privilege grant: stop and preserve the fixture rather than dropping the
-   table. This directly verifies DDL rejection rather than inferring it from
-   `SHOW GRANTS`.
-8. Exercise the isolated invalid-source and interruption matrix on 34145–34151
-   and 34154. Verify both refusal and committed-publication outcomes. Retain
-   failed targets and evidence.
+   ```bash
+   ./scripts/phase14/01-windows-build.sh
+   ./scripts/phase14/02-windows-provision.sh
+   ./scripts/phase14/03-windows-schema3.sh
+   ./scripts/phase14/04-windows-backup-restore.sh
+   ./scripts/phase14/05-windows-migrate.sh
+   ./scripts/phase14/06-windows-compatibility.sh
+   ./scripts/phase14/07-windows-constraints.sh
+   ./scripts/phase14/08-windows-recovery.sh
+   ```
 
-Save the actual observed server row using the documented metadata format,
-then rerun the environment reporter with `--server-evidence`. Capture current
-native Qt, MariaDB, revision, manifest and binary hashes, each numbered result,
-checksums and installed-path differences. Stop at the first unexpected result.
-Keep the Windows run separate from the Linux evidence.
+3. Stage 06 is the only planned manual GUI checkpoint. The script prepares the
+   schema 4 compatibility fixture, verifies the historical migrator refusal,
+   hashes the database rows, and launches the Phase 1.3 desktop using a
+   SELECT-only compatibility identity. Observe these three items, close the
+   window, then enter `P` or `F` when prompted:
 
-For Stage 06's direct desktop compatibility check, first save an ordered
-logical export of schema 4 on 34153. In the same native console, set only the
-documented isolated Phase 1.3 connection variables for the read-only
-`taskcompass_phase13_app` account and port 34153. The desktop reads the
-`TASKCOMPASS_DB_*` prefix. Set host `127.0.0.1`, port `34153`, database
-`taskcompass_phase13_test`, user `taskcompass_phase13_app`, and isolated `1`.
-Use the separate compatibility account for the before/after dump because the
-Phase 1.4 reader is scoped to the Phase 1.4 schema:
+   - The legacy desktop displays a database/validation error for unsupported
+     schema history.
+   - No task workspace or editable task list opens.
+   - After dismissing the error, close the still-running empty window.
 
-```bash
-compat=taskcompass_phase13_test
-compatUser=taskcompass_phase13_test
-read -rs -p 'Compatibility dump password: ' compatPassword; printf '\n'
-guard 34153
-MYSQL_PWD="$compatPassword" "$dumpClient" --no-defaults --protocol=TCP --host=127.0.0.1 --port=34153 \
-   --user="$compatUser" --single-transaction --skip-lock-tables --skip-add-locks --skip-disable-keys \
-   --skip-add-drop-table --skip-triggers --order-by-primary --hex-blob --skip-dump-date "$compat" \
-   > "$reviewRoot/34153-before-desktop.sql"
-sha256sum "$reviewRoot/34153-before-desktop.sql" > "$reviewRoot/34153-before-desktop.sha256"
-```
+   The script then captures the database again and requires identical row
+   hashes. This one-character result is the manual observation record; no
+   confirmation phrase is required.
 
-Read the app password without echo. Launch the historical desktop from the
-native GUI-capable UCRT64 shell; the credential is supplied by environment
-assignment and is not a command argument:
+4. Stage 05 runs the nine tested expansion DDL statements on two independent
+   schema 3 clones: normal strict SQL mode on 34144 and strict mode plus
+   `PAD_CHAR_TO_FULL_LENGTH` on 34145. It runs all eleven focused generated
+   column/uniqueness probes in each mode and verifies rollback. After retaining
+   those DDL-only datadirs, Stage 06 and Stage 08 perform identity-checked
+   graceful shutdowns and provision fresh replacements for 34144 and 34145.
+   The prior datadirs and logs remain preserved.
 
-```bash
-read -rs -p 'Legacy desktop read-only password: ' legacyAppPassword; printf '\n'
-TASKCOMPASS_DB_HOST=127.0.0.1 TASKCOMPASS_DB_PORT=34153 TASKCOMPASS_DB_NAME="$compat" \
-TASKCOMPASS_DB_USER=taskcompass_phase13_app TASKCOMPASS_DB_PASSWORD="$legacyAppPassword" \
-TASKCOMPASS_DB_ISOLATED=1 "$buildRoot/legacy-build/TaskCompass.exe"
-```
+5. The scripts use only loopback ports 34140–34154. They capture exact fixture
+   process identity, version, datadir, SQL mode, schema, grants, migration
+   journal, backup hashes and ordered logical rows. Stage 07 directly tests
+   reader DDL denial, requires MariaDB error 1142 or 1044, confirms the table
+   is absent, and never attempts cleanup if CREATE unexpectedly succeeds.
+   Stage 08 verifies source-integrity refusal and all seven interruption
+   boundaries, including the committed publication case.
 
-Confirm the database/validation dialog reports unsupported/newer schema and
-the task list does not open. Dismiss the dialog and close the still-running
-empty window. Then run the guarded dump again to a new `34153-after-desktop.sql`
-file and hash it. The before/after dump hashes must match exactly. Preserve
-screenshots or a timestamped operator observation. Unset the two password
-variables immediately; do not put them in command history or evidence.
+6. Successful checkpoints are verified and skipped if their numbered script
+   is run again. A failed, interrupted, evidence-changed, or identity-mismatched
+   checkpoint blocks continuation. Do not delete the active-stage guard, reset
+   a fixture, replace a failed datadir, or replay an uncertain operation.
+   Preserve the full root and request review for any recovery outside the
+   documented successful sequence.
 
-For Stage 07's direct DDL permission check, use the guarded identity for 34152
-and the reader password already entered for this run. Run exactly one
-`CREATE TABLE ReaderDdlDenied (id INT)` statement through the native MariaDB
-client, recording stdout and stderr separately. Require error 1142 or 1044 and
-verify through the reader that `information_schema.TABLES` has no such row.
-Do not try a DROP if CREATE unexpectedly succeeds; retain the fixture and
-stop for review.
+7. The eighth script prints PASS, FAIL, BLOCKED or NOT RUN for all stages and,
+   after Stage 08, saves `build-phase14-native-windows/evidence/08/summary.json`.
+   Preserve and return the complete `build-phase14-native-windows` evidence
+   root, including backups, failed fixtures, logs, checksums and the encrypted
+   credential vault. All fifteen isolated server instances remain available
+   for inspection after normal completion.
 
-```bash
-set +e
-nativeSql 34152 "$reader" "$fixtureReadPassword" -e 'CREATE TABLE ReaderDdlDenied (id INT)' \
-   > "$reviewRoot/reader-ddl.stdout" 2> "$reviewRoot/reader-ddl.stderr"
-ddlStatus=$?
-set -e
-[[ $ddlStatus -ne 0 ]]
-rg 'ERROR (1142|1044) ' "$reviewRoot/reader-ddl.stderr"
-nativeSql 34152 "$reader" "$fixtureReadPassword" -e \
-   "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ReaderDdlDenied';" \
-   > "$reviewRoot/reader-ddl-table-count.tsv"
-[[ $(<"$reviewRoot/reader-ddl-table-count.tsv") == 0 ]]
-```
-
-If the expected error or absent-table check fails, stop and retain all evidence.
+The tracked package is `scripts/phase14/01-windows-build.sh` through
+`08-windows-recovery.sh`, `windows-execution.sh`, `WindowsExecution.py` and
+`WindowsSecretVault.py`. Offline Linux package tests do not establish native
+Windows compatibility. Keep the Windows run separate from the successful
+Linux evidence and stop on version, identity, permission, data-integrity or
+recovery deviations.

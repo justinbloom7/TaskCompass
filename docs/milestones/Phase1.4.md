@@ -8,8 +8,9 @@
 Stage C Linux native rehearsal **passed through Stage 08** on
 MariaDB 10.5.29. Prior failures remain recorded. Native Windows has not
 been run; the owner has authorized the Windows rehearsal, pending access to
-the native MSYS2 UCRT64/MariaDB 13.0.2 environment. Stage C formal acceptance
-and Stages D–L remain pending.
+the native MSYS2 UCRT64/MariaDB 13.0.2 environment. An automated eight-stage
+Windows package is prepared and offline-checked. Stage C formal acceptance and
+Stages D–L remain pending.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -1377,3 +1378,111 @@ includes the additional Stage 06 desktop refusal and Stage 07 raw reader DDL
 checks. Keep the Linux evidence and fixtures untouched. Stage C acceptance is
 pending all Windows stage results, these two direct checks, review of recovery
 evidence, and owner acceptance. Weighted accepted progress remains 12%.
+
+## 2026-12-05 — Automated Windows Stage C package prepared
+
+The owner requested an automated eight-stage native Windows execution package
+with only the legacy desktop GUI inspection left manual. Work was limited to
+the authorized Phase 1.4 Stage C scripts, validation helpers, focused offline
+tests and documentation. No native database command, Windows command, account
+operation, development/user database, package installation or Git publication
+was performed.
+
+### Source reconciliation and implementation
+
+The clean starting checkout was branch `jb_20261204_ms1p4` at
+`b0891df21d9f5a3990af4b4e21a4baec1dc7c42d`. Against the Linux-tested pin
+`89f958e31f19472ad9cd37fe5ec89fb4d0a4b178`, the prior committed differences
+were the milestone/runbook updates, the isolated compatibility runtime grant,
+and its grant-verifier regression. The migration SQL remains the Linux-tested
+byte sequence. The new Stage 01 gate checks clean source ancestry and limits
+the intervening paths to the reviewed Phase 1.4 documentation, helper, tests,
+and Windows execution package; it verifies current and legacy embedded build
+inputs and hashes the binaries before database work.
+
+Created eight numbered MSYS2 Bash entry points backed by shared native Windows
+Python execution logic. The package retains exact loopback target and process
+identity checks, inherited ACL checks, scoped grants, backup seals, migration
+journal checks, deterministic synthetic data, raw output evidence, and stop
+on failure behavior. A user-bound DPAPI vault stores only encrypted fixture
+credentials under the ACL-protected evidence root. PASS checkpoints are
+hash-verified and skipped on continuation. Interrupted, failed, tampered, or
+identity-mismatched checkpoints block automatic replay. A single execution
+lock prevents concurrent numbered stage runs.
+
+The existing Windows ACL guard originally allowed initialized-data ACL
+repair only under its Phase 1.3 fixture path. Reuse by the Phase 1.4 adapter
+would therefore fail closed before provisioning. Extended that guard to accept
+only Phase 1.4 generation directories `f`, `g06`, or `g08` and ports
+34140–34154; its Phase 1.3 path remains accepted. Added a focused static
+regression for the added path boundary. This is a required Stage C fixture
+infrastructure adjustment, not a change to MariaDB or application behavior.
+
+Windows execution maps to these scripts:
+
+| Script | Stage | Automated work |
+| --- | --- | --- |
+| `01-windows-build.sh` | 01 | Native version/source checks, current and historical builds, Qt/QMYSQL and focused prerequisite checks, 004 byte comparison, environment report |
+| `02-windows-provision.sh` | 02 | Private ACL root, ports 34140–34154, exact process/server identity, isolated schemas/accounts/grants, encrypted credentials |
+| `03-windows-schema3.sh` | 03 | Empty schema 3 bootstrap at 34140, populated synthetic schema 3 at 34142, source verification |
+| `04-windows-backup-restore.sh` | 04 | Native schema 3 backups, format 2 plan capture, independent restores at 34141/34143, logical equality and seals |
+| `05-windows-migrate.sh` | 05 | Nine DDL expansion statements and eleven rollback probes under normal strict mode and `PAD_CHAR_TO_FULL_LENGTH`; then migration 004, repeat refusal and R12.2 outcome checks |
+| `06-windows-compatibility.sh` | 06 | Schema 4 backup/restore, historical migrator refusal, legacy desktop launch, manual GUI observation, automatic before/after row hash check |
+| `07-windows-constraints.sh` | 07 | Schema 4 constraints, all approved permission and uniqueness probes, direct reader `CREATE TABLE` denial and unchanged-row verification |
+| `08-windows-recovery.sh` | 08 | Invalid-source refusal and seven interruption/publication cases, refusal integrity checks and final status summary |
+
+The focused two-mode gate occupies only 34144 and 34145 after restoration of
+the empty schema 3 backup. Their DDL-only datadirs are retained. Stage 06 and
+Stage 08 perform identity-checked graceful shutdown and provision new
+generation directories `g06` and `g08` for those ports; original datadirs,
+logs and probe evidence remain untouched. Stage 06's GUI checklist records a
+single P/F observation. The runner then compares ordered rows before and after
+the desktop exits. No typed confirmation phrase is required.
+
+The detailed operator checklist, exact commands, stage behavior, continuation
+policy, manual checkpoint, target boundaries and evidence path are in the
+[Windows handoff](../phase1.4/NativeRehearsal.md#native-windows-preparation-and-execution-handoff).
+The automatic final report is written to
+`build-phase14-native-windows/evidence/08/summary.json` after Stage 08. The
+DPAPI file and all fixtures remain under the same protected root for review.
+
+### Offline verification
+
+The first package-test run found an incorrect fake-vault test double: a
+`cipher:` marker did not actually obscure the secret bytes. The at-rest test
+correctly failed. The fake protector was replaced with a reversible byte
+transform; the production Windows implementation uses DPAPI. No SQL or native
+Windows tests were run.
+
+Final focused commands and results:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 6 tests — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 4 tests — PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py scripts/phase14/WindowsSecretVault.py scripts/phase14/ProvisionFixture.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/0*-windows-*.sh
+PASS
+git diff --check
+PASS
+```
+
+These checks cover the numbered launcher set, stage order and checkpoint
+transitions, evidence status vocabulary, two-mode DDL gate inputs, vault
+at-rest behavior through the test double, compatibility grants, PowerShell
+path-scope assertion and existing rehearsal grant/error parsing. They do not
+establish native UCRT64, Qt/QMYSQL, DPAPI, MariaDB 13.0.2, ACL, SQL, backup,
+restoration, GUI or interruption behavior.
+
+### Current acceptance state and remaining work
+
+All Windows Stages 01–08 remain NOT RUN. The Windows package is implemented
+and focused-offline-tested, not natively validated or accepted. Stage C
+acceptance still requires clean source review/publication by the owner, native
+Windows execution of all eight scripts, PASS results including the direct
+reader DDL check and legacy desktop checkpoint, preserved backup/restoration
+and interruption evidence, and formal owner acceptance. No Stage D work has
+started. Accepted weighted Phase 1.4 progress remains **12%**. Source files
+remain uncommitted for owner review; Git publication was not performed.

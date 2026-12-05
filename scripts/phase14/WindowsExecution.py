@@ -1,0 +1,918 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Checkpointed native Windows Stage C automation for MSYS2 UCRT64."""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+BASE = REPO / "build-phase14-native-windows"
+VAULT_PATH = BASE / "credential-vault.dpapi"
+STATE_PATH = BASE / "results.json"
+LINUX_PIN = "89f958e31f19472ad9cd37fe5ec89fb4d0a4b178"
+LEGACY_PIN = "228fb37ca2cca22bddaa16610185930e491e7581"
+READER = "taskcompass_phase14_read"
+WRITER = "taskcompass_phase14_migrate"
+LEGACY_USER = "taskcompass_phase13_test"
+LEGACY_APP = "taskcompass_phase13_app"
+SCHEMA = "taskcompass_phase14_test"
+LEGACY_SCHEMA = "taskcompass_phase13_test"
+PORTS = tuple(range(34140, 34155))
+ZONE = "America/Denver"
+EVALUATION_MS = "1713736800000"
+STRICT_MODE = "STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,NO_ENGINE_SUBSTITUTION"
+GRANTS = {WRITER: "SELECT, CREATE, ALTER, INDEX, DROP, INSERT, UPDATE", READER: "SELECT",
+          LEGACY_USER: "SELECT, CREATE, INSERT", LEGACY_APP: "SELECT"}
+FOCUSED_CASES = ("duplicate-scheduled", "duplicate-unallocated", "duplicate-context-scheduled",
+                 "different-contexts", "sentinel", "history-exclusion", "tombstone-exclusion",
+                 "preference-overlap", "preference-duplicate", "preference-duplicate-dataset",
+                 "preference-duplicate-application")
+FAULTS = {34145: (-3, 3), 34146: (17, 10), 34147: (11, 11), 34148: (12, 12),
+          34149: (-10, 12), 34150: (15, 14), 34151: (16, 14)}
+STAGES = {
+   1: ("Build and prerequisites", ()),
+   2: ("Isolated fixture provisioning", (1,)),
+   3: ("Schema 3 preparation", (2,)),
+   4: ("Backup and independent restoration", (3,)),
+   5: ("Two-mode DDL gate and migration 004", (4,)),
+   6: ("Schema 4 restoration and compatibility", (5,)),
+   7: ("Database constraints and reader DDL denial", (6,)),
+   8: ("Interruption, recovery, and final summary", (7,)),
+}
+
+
+def load(name, path):
+   spec = importlib.util.spec_from_file_location(name, path)
+   module = importlib.util.module_from_spec(spec)
+   spec.loader.exec_module(module)
+   return module
+
+
+def digest(path):
+   if path.is_symlink() or not path.is_file():
+      raise RuntimeError(f"Missing or unsafe evidence file: {path}")
+   value = hashlib.sha256()
+   with path.open("rb") as stream:
+      for block in iter(lambda: stream.read(1024 * 1024), b""):
+         value.update(block)
+   return value.hexdigest()
+
+
+def status_summary(state):
+   result = {}
+   for number in STAGES:
+      status = state.get("stages", {}).get(str(number), {}).get("status", "NOT RUN")
+      result[f"{number:02d}"] = "BLOCKED" if status == "RUNNING" else status
+   return result
+
+
+def next_status(current, requested, dependencies):
+   """Pure status transition used by the runners and offline package tests."""
+   status = current.get("status", "NOT RUN")
+   if status == "PASS":
+      return "PASS"
+   if status in {"RUNNING", "FAIL", "BLOCKED"}:
+      return "BLOCKED"
+   if requested != "RUNNING":
+      raise ValueError("A new stage may only transition to RUNNING.")
+   return "RUNNING" if all(value == "PASS" for value in dependencies) else "BLOCKED"
+
+
+def atomic_json(path, value):
+   temporary = path.with_name(path.name + ".new")
+   if temporary.exists() or temporary.is_symlink():
+      raise RuntimeError(f"Interrupted state update exists; inspect and preserve it: {temporary}")
+   with temporary.open("x", encoding="utf-8", newline="\n") as stream:
+      json.dump(value, stream, indent=3, sort_keys=True)
+      stream.write("\n")
+   temporary.replace(path)
+
+
+class WindowsRehearsal:
+   def __init__(self):
+      self.adapter = None
+      self.db = None
+      self.review = load("phase14_review", HERE / "ReviewBackup.py")
+      self.provision = load("phase14_provision", HERE / "ProvisionFixture.py")
+      self.probes = load("phase14_probes", HERE / "Schema4ProbePlan.py")
+      self.vaultModule = load("phase14_vault", HERE / "WindowsSecretVault.py")
+      self.vault = None
+      self.adminPassword = None
+      self.fixturePassword = None
+      self.binary = BASE / "build" / "TaskCompassMigrate.exe"
+      self.legacyBinary = BASE / "legacy-build" / "TaskCompassMigrate.exe"
+      self.legacyDesktop = BASE / "legacy-build" / "TaskCompass.exe"
+      self.state = None
+      self.stage = 0
+      self.evidence = None
+      self.lockPath = BASE / "active-stage"
+      self._rawDbRun = None
+      self._rawInstanceStart = None
+
+   def require(self, condition, message):
+      if not condition:
+         raise RuntimeError(message)
+
+   def check_platform(self):
+      self.require(sys.platform == "win32" and os.environ.get("MSYSTEM") == "UCRT64",
+                   "Use native MSYS2 UCRT64 and /ucrt64/bin/python.exe.")
+      self.require(os.environ.get("MSYS2_ARG_CONV_EXCL") == "*",
+                   "The numbered Bash launcher must disable MSYS argument conversion.")
+
+   def record_command(self, args):
+      with (self.BASE / "commands.jsonl").open("a", encoding="utf-8", newline="\n") as stream:
+         stream.write(json.dumps([str(value) for value in args], ensure_ascii=False) + "\n")
+
+   def capture(self, tag, args, *, env=None, expected=0, contains=None, cwd=REPO):
+      self.record_command(args)
+      result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+      self.save(tag + ".out", result.stdout)
+      self.save(tag + ".err", result.stderr)
+      output = result.stdout + result.stderr
+      if result.returncode != expected or (contains is not None and contains not in output):
+         detail = output.decode("utf-8", errors="replace").strip()
+         raise RuntimeError(f"{tag} exited {result.returncode}, expected {expected}: {detail}")
+      return result
+
+   def save(self, name, value):
+      path = self.evidence / name
+      path.parent.mkdir(parents=True, exist_ok=True)
+      if isinstance(value, str):
+         value = value.encode("utf-8")
+      with path.open("xb") as stream:
+         stream.write(value)
+      return path
+
+   def setup_adapter(self, *, initial=False):
+      if self.adapter is not None:
+         return
+      self.adapter = load("phase14_windows_backend", HERE.parent / "phase13" / "windows-db-validation.py")
+      self.db = self.adapter.db
+      self.adapter.OWNER = self.adapter.ps("identity")
+      self.require(re.fullmatch(r"S-1(?:-\d+)+", self.adapter.OWNER) is not None,
+                   "Could not establish the Windows owner SID.")
+      if initial:
+         self.adapter.discover()
+         return
+      installation = self.db.load(self.BASE / "installation.json")
+      for key in ("server", "init", "sql", "dump"):
+         path = Path(installation[key]["path"])
+         self.require(path.is_absolute() and path.is_file(), f"Recorded MariaDB {key} binary is missing.")
+         self.adapter.BINS[key] = path
+      self.install_backend_log()
+
+   def install_backend_log(self):
+      if self._rawDbRun is not None or not BASE.exists():
+         return
+      self._rawDbRun = self.db.run
+      def logged_run(args, **kwargs):
+         self.record_command(args)
+         return self._rawDbRun(args, **kwargs)
+      self.db.run = logged_run
+      self._rawInstanceStart = self.adapter.WindowsInstance.start
+      def logged_start(instance):
+         self.record_command([self.adapter.BINS["server"], *instance.server_arguments()])
+         return self._rawInstanceStart(instance)
+      self.adapter.WindowsInstance.start = logged_start
+
+   def load_state(self):
+      if self.state is None:
+         self.state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+      return self.state
+
+   def save_state(self):
+      atomic_json(STATE_PATH, self.state)
+
+   def load_secrets(self):
+      self.adapter.private(BASE)
+      self.require(digest(VAULT_PATH) == self.state.get("credentialVaultSha256"),
+                   "Encrypted credential vault changed since fixture provisioning.")
+      self.vault = self.vaultModule.SecretVault(VAULT_PATH)
+      secrets = self.vault.read()
+      self.adminPassword = secrets["isolatedAdministrator"]
+      self.fixturePassword = secrets["fixtureAccounts"]
+      self.setup_adapter()
+      self.adapter.account_secret = lambda _purpose: self.adminPassword
+      return secrets
+
+   def stage_path(self, number):
+      return self.BASE / "evidence" / f"{number:02d}"
+
+   def status(self, number):
+      return self.load_state().get("stages", {}).get(str(number), {"status": "NOT RUN"})
+
+   def print_summary(self):
+      state = self.load_state() if STATE_PATH.exists() else {"stages": {}}
+      print("Windows Stage C results")
+      for label, result in status_summary(state).items():
+         print(f"{label} {result}")
+      print(f"Evidence root: {self.BASE}")
+      summaryPath = self.stage_path(8) / "summary.json"
+      if summaryPath.is_file() and not summaryPath.is_symlink():
+         print(f"Automated summary: {summaryPath}")
+
+   def verify_completed_stage(self, number):
+      record = self.status(number)
+      if record.get("status") != "PASS":
+         return False
+      directory = self.stage_path(number)
+      recorded = record.get("evidenceSha256", {})
+      actual = {path.relative_to(directory).as_posix(): digest(path)
+                for path in sorted(directory.rglob("*")) if path.is_file()}
+      self.require(recorded == actual, f"Stage {number:02d} evidence changed after PASS; preserve and inspect.")
+      return True
+
+   def assert_run_pin(self):
+      result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, check=True)
+      pin = result.stdout.decode("ascii").strip()
+      status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+      self.require(not status.stdout, "Use a clean reviewed checkout so the execution pin is reproducible.")
+      self.require(subprocess.run(["git", "merge-base", "--is-ancestor", LINUX_PIN, pin], cwd=REPO).returncode == 0,
+                   "Checkout does not contain the tested Linux migration source pin.")
+      changed = subprocess.run(["git", "diff", "--name-only", LINUX_PIN, pin], cwd=REPO,
+                               stdout=subprocess.PIPE, check=True).stdout.decode("utf-8").splitlines()
+      approvedChanges = {
+         "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
+         "scripts/phase13/windows-db-guard.ps1", "scripts/phase14/ProvisionFixture.py",
+         "scripts/phase14/WindowsExecution.py", "scripts/phase14/WindowsSecretVault.py",
+         "scripts/phase14/windows-execution.sh",
+         "scripts/phase14/01-windows-build.sh", "scripts/phase14/02-windows-provision.sh",
+         "scripts/phase14/03-windows-schema3.sh", "scripts/phase14/04-windows-backup-restore.sh",
+         "scripts/phase14/05-windows-migrate.sh", "scripts/phase14/06-windows-compatibility.sh",
+         "scripts/phase14/07-windows-constraints.sh", "scripts/phase14/08-windows-recovery.sh",
+         "tests/Phase14RehearsalChecks.py", "tests/Phase14WindowsPackageTests.py",
+      }
+      self.require(set(changed) <= approvedChanges,
+                   f"Unreviewed source changes since Linux test pin: {changed}")
+      return pin
+
+   def begin(self, number):
+      self.stage = number
+      if self.lockPath.exists() or self.lockPath.is_symlink():
+         raise RuntimeError("Another or interrupted stage holds the execution lock. Preserve it and inspect state.")
+      for previous in range(1, number):
+         if self.status(previous).get("status") == "PASS":
+            try:
+               self.verify_completed_stage(previous)
+            except (OSError, RuntimeError) as error:
+               self.state["stages"][str(previous)] = self.status(previous) | {
+                  "status": "BLOCKED", "reason": str(error)}
+               self.save_state()
+               self.print_summary()
+               raise
+      record = self.status(number)
+      dependencies = STAGES[number][1]
+      if record.get("status") == "PASS" and any(self.status(item).get("status") != "PASS" for item in dependencies):
+         reason = "completed stage depends on a checkpoint that is no longer PASS"
+         self.state["stages"][str(number)] = record | {"status": "BLOCKED", "reason": reason}
+         self.save_state()
+         self.print_summary()
+         raise RuntimeError(f"Stage {number:02d} BLOCKED: {reason}.")
+      if record.get("status") == "PASS":
+         try:
+            self.verify_completed_stage(number)
+         except (OSError, RuntimeError) as error:
+            self.state["stages"][str(number)] = record | {"status": "BLOCKED", "reason": str(error)}
+            self.save_state()
+            self.print_summary()
+            raise
+         print(f"Stage {number:02d} already PASS; verified its evidence and skipped execution.")
+         self.print_summary()
+         return False
+      transition = next_status(record, "RUNNING",
+                               [self.status(item).get("status", "NOT RUN")
+                                for item in STAGES[number][1]])
+      if transition == "BLOCKED":
+         if record.get("status") in {"RUNNING", "FAIL", "BLOCKED"}:
+            reason = "prior run did not reach a verified checkpoint; inspect evidence and request recovery review"
+            self.state["stages"][str(number)] = record | {"status": "BLOCKED", "reason": reason}
+            self.save_state()
+         else:
+            reason = "one or more preceding stages are not PASS"
+         self.print_summary()
+         raise RuntimeError(f"Stage {number:02d} BLOCKED: {reason}.")
+      self.evidence = self.stage_path(number)
+      self.evidence.mkdir(parents=True, exist_ok=False)
+      self.lockPath.mkdir()
+      with (self.lockPath / "owner.json").open("x", encoding="utf-8", newline="\n") as stream:
+         json.dump({"stage": number, "processId": os.getpid(),
+                    "sourceRevision": self.state["sourceRevision"]}, stream, sort_keys=True)
+         stream.write("\n")
+      self.state["stages"][str(number)] = {"status": "RUNNING", "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+      self.save_state()
+      print(f"Stage {number:02d}: {STAGES[number][0]} — {self.evidence}", flush=True)
+      return True
+
+   def finish(self, number, status, reason=None):
+      record = self.state["stages"].setdefault(str(number), {})
+      record["status"] = status
+      record["finishedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+      if reason:
+         record["reason"] = str(reason)
+      if number == 8:
+         summary = {"platform": "windows-ucrt64", "sourceRevision": self.state.get("sourceRevision"),
+                    "stages": status_summary(self.state), "generatedAt": record["finishedAt"]}
+         self.save("summary.json", json.dumps(summary, indent=3, sort_keys=True) + "\n")
+      if status == "PASS":
+         record["evidenceSha256"] = {
+            path.relative_to(self.evidence).as_posix(): digest(path)
+            for path in sorted(self.evidence.rglob("*")) if path.is_file()}
+      self.save_state()
+      if status in {"PASS", "FAIL"} and self.lockPath.is_dir() and not self.lockPath.is_symlink():
+         owner = json.loads((self.lockPath / "owner.json").read_text(encoding="utf-8"))
+         self.require(owner.get("stage") == number and owner.get("processId") == os.getpid(),
+                      "Execution lock identity changed; preserve it.")
+         (self.lockPath / "owner.json").unlink()
+         self.lockPath.rmdir()
+
+   def run(self, number):
+      self.check_platform()
+      if number == 1:
+         if STATE_PATH.exists():
+            self.load_state()
+         else:
+            self.initialize()
+      else:
+         self.load_state()
+      if not self.begin(number):
+         return
+      try:
+         getattr(self, f"stage{number:02d}")()
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+         self.finish(number, "FAIL", error)
+         self.print_summary()
+         raise
+      else:
+         self.finish(number, "PASS")
+         self.print_summary()
+
+   def initialize(self):
+      self.require(not BASE.exists() and not BASE.is_symlink(),
+                   f"Evidence root already exists. Preserve it and inspect before continuing: {BASE}")
+      self.setup_adapter(initial=True)
+      sourceRevision = self.assert_run_pin()
+      self.adapter.protected_new(BASE)
+      (BASE / "evidence").mkdir()
+      self.adapter.private(BASE)
+      self.install_backend_log()
+      self.state = {"format": 1, "platform": "windows-ucrt64", "stages": {}, "fixtures": {}}
+      for number in STAGES:
+         self.state["stages"][str(number)] = {"status": "NOT RUN"}
+      self.state["sourceRevision"] = sourceRevision
+      self.save_state()
+
+   def stage01(self):
+      self.setup_adapter()
+      installation = self.adapter.discover()
+      self.require(self.adapter.VERSION == "13.0.2-MariaDB", "Native MariaDB must be 13.0.2.")
+      self.save("installation.json", json.dumps(installation, indent=3, sort_keys=True) + "\n")
+      self.db.save(BASE / "installation.json", installation)
+      build = BASE / "build"
+      self.db.require(not build.exists() and not build.is_symlink(), "Build folder exists; preserve and inspect it.")
+      buildLog = self.evidence / "build.log"
+      env = self.db.CLIENT_ENV.copy()
+      env["CMAKE_PREFIX_PATH"] = os.environ.get("CMAKE_PREFIX_PATH", "")
+      self.require(bool(env["CMAKE_PREFIX_PATH"]), "Set CMAKE_PREFIX_PATH to the native UCRT64 prefix.")
+      with buildLog.open("xb") as log:
+         for args in (["cmake", "-G", "Ninja", "-S", str(REPO), "-B", str(build),
+                       "-DCMAKE_BUILD_TYPE=Debug", "-DBUILD_TESTING=ON"],
+                      ["cmake", "--build", str(build), "--parallel", "2", "--target",
+                       "TaskCompassMigrate", "TaskCompass", "TaskCompassDbDiagnostic", "QtTimeZoneRulesTests"],
+                      [str(build / "TaskCompassDbDiagnostic.exe")],
+                      ["ctest", "--test-dir", str(build), "-R", "^(QtTimeZoneRulesTests|MigrationSqlPreview)$",
+                       "--output-on-failure"]):
+            self.record_command(args)
+            subprocess.run(args, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+      self.require("QMYSQL loadable: yes" in buildLog.read_text(encoding="utf-8"),
+                   "The build report does not confirm a loadable native QMYSQL plugin.")
+      archive = subprocess.run(["git", "archive", "--format=tar", LEGACY_PIN], cwd=REPO,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+      legacySource = BASE / "legacy-source"
+      legacySource.mkdir()
+      with tarfile.open(fileobj=__import__("io").BytesIO(archive), mode="r:") as bundle:
+         root = legacySource.resolve()
+         for member in bundle.getmembers():
+            target = (legacySource / member.name).resolve()
+            self.require(target == root or root in target.parents, "Legacy source archive contains an unsafe path.")
+            self.require(member.isfile() or member.isdir(), "Legacy source archive contains a non-regular entry.")
+            if member.isdir():
+               target.mkdir(parents=True, exist_ok=True)
+            else:
+               target.parent.mkdir(parents=True, exist_ok=True)
+               source = bundle.extractfile(member)
+               self.require(source is not None, "Cannot read the archived legacy source.")
+               with target.open("xb") as output:
+                  shutil.copyfileobj(source, output)
+      legacyBuild = BASE / "legacy-build"
+      with (self.evidence / "legacy-build.log").open("xb") as log:
+         for args in (["cmake", "-G", "Ninja", "-S", str(legacySource), "-B", str(legacyBuild),
+                       "-DCMAKE_BUILD_TYPE=Debug", "-DBUILD_TESTING=OFF"],
+                      ["cmake", "--build", str(legacyBuild), "--parallel", "2", "--target",
+                       "TaskCompassMigrate", "TaskCompass"]):
+            self.record_command(args)
+            subprocess.run(args, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+      preview = subprocess.run([self.binary, "--print-migration", "4"], cwd=REPO,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+      self.save("004-preview.sql", preview)
+      self.require(preview == (REPO / "migrations/mariadb/004_AllocationsAndPreferences.sql").read_bytes(),
+                   "Embedded migration 004 bytes differ from reviewed SQL.")
+      self.save("binary-hashes.json", json.dumps({
+         "TaskCompassMigrate.exe": digest(self.binary), "TaskCompass.exe": digest(BASE / "build/TaskCompass.exe"),
+         "legacy-TaskCompassMigrate.exe": digest(self.legacyBinary),
+         "legacy-TaskCompass.exe": digest(self.legacyDesktop),
+         "migration004": digest(REPO / "migrations/mariadb/004_AllocationsAndPreferences.sql")},
+         indent=3, sort_keys=True) + "\n")
+      report = ["bash", str(REPO / "scripts/environment-report.sh"), "--build-dir", str(build),
+                "--output-dir", str(self.evidence), "--context", "phase14-stage-c-windows-build"]
+      self.capture("environment-report", report, env=env)
+      self.state["buildRevision"] = self.state["sourceRevision"]
+      self.save_state()
+
+   def ready(self, expectedStage):
+      self.require(self.state.get("sourceRevision") == self.state.get("buildRevision"),
+                   "Current source revision differs from the built review pin.")
+      currentPin = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, check=True).stdout.decode("ascii").strip()
+      currentStatus = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+      self.require(currentPin == self.state["sourceRevision"] and not currentStatus,
+                   "Checkout changed after the reviewed native build; preserve evidence and stop.")
+      self.require(self.status(expectedStage).get("status") == "RUNNING", "Stage state is not RUNNING.")
+      self.setup_adapter()
+      self.load_secrets()
+
+   def stage02(self):
+      self.setup_adapter()
+      self.require(self.state["sourceRevision"] == self.state["buildRevision"],
+                   "Stage 01 source revision does not match this provisioning run.")
+      currentPin = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, check=True).stdout.decode("ascii").strip()
+      self.require(currentPin == self.state["sourceRevision"], "Source revision changed after Stage 01.")
+      currentStatus = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+      self.require(not currentStatus, "Checkout has uncommitted changes after Stage 01.")
+      stamp = self.adapter.discover()
+      self.require(stamp == self.db.load(BASE / "installation.json"), "MariaDB installation changed after Stage 01.")
+      for port in PORTS:
+         self.require(not self.adapter.listener(port), f"Approved port {port} is already occupied.")
+      self.require(not json.loads(self.adapter.ps("fixture-processes", BASE)),
+                   "A MariaDB process already references the new fixture root.")
+      admin = self.adapter.account_secret("one administrator password reused only by these isolated fixtures")
+      service = self.adapter.account_secret("one application password reused only by these isolated fixtures")
+      self.adminPassword = admin
+      self.fixturePassword = service
+      self.adapter.account_secret = lambda _purpose: self.adminPassword
+      self.vault = self.vaultModule.SecretVault(VAULT_PATH)
+      self.vault.create({"isolatedAdministrator": admin, "fixtureAccounts": service})
+      self.state["credentialVaultSha256"] = digest(VAULT_PATH)
+      self.save_state()
+      self.save("credential-vault-sha256.txt", self.state["credentialVaultSha256"] + "\n")
+      fixtureRoot = BASE / "f"
+      self.adapter.protected_new(fixtureRoot)
+      self.state["fixtureGenerations"] = {str(port): "f" for port in PORTS}
+      self.save_state()
+      for port in PORTS:
+         self.create_fixture(fixtureRoot, port)
+      representative = self.db.load(self.generation_root(34140) / "34140" / "phase14-provisioned.json")
+      self.save("server-evidence.tsv",
+                f"SERVER\t{representative['serverVersion']}\twindows\t34140\t{SCHEMA}\n")
+      report = ["bash", str(REPO / "scripts/environment-report.sh"), "--build-dir", str(BASE / "build"),
+                "--output-dir", str(self.evidence), "--context", "phase14-stage-c-windows-fixtures",
+                "--server-evidence", str(self.evidence / "server-evidence.tsv")]
+      self.capture("environment-report", report, env=self.db.CLIENT_ENV)
+
+   def create_fixture(self, generationRoot, port):
+      self.setup_adapter()
+      db = self.db
+      db.SCHEMA = LEGACY_SCHEMA if port == 34153 else SCHEMA
+      instance = self.adapter.WindowsInstance(generationRoot, port)
+      self.require(not instance.root.exists() and not instance.root.is_symlink(),
+                   f"Fixture directory already exists for {port}; preserve it.")
+      instance.provision()
+      instance.admin_secret = self.adminPassword
+      adminIdentity = instance.identify(admin=True)
+      accounts = [(LEGACY_USER, GRANTS[LEGACY_USER]), (LEGACY_APP, GRANTS[LEGACY_APP])] \
+         if port == 34153 else [(WRITER, GRANTS[WRITER]), (READER, GRANTS[READER])]
+      secrets = {account: self.fixturePassword for account, _ in accounts}
+      statements = ["SET SESSION sql_mode='NO_BACKSLASH_ESCAPES';",
+                    f"CREATE DATABASE {db.SCHEMA} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;"]
+      for account, grants in accounts:
+         statements.extend((f"CREATE USER '{account}'@'127.0.0.1' IDENTIFIED BY '<redacted>';",
+                            f"GRANT {grants} ON {db.SCHEMA}.* TO '{account}'@'127.0.0.1';"))
+      self.save(f"provision-{port}-redacted.sql", "\n".join(statements) + "\n")
+      db.create_accounts(instance, accounts, secrets)
+      identities = {}
+      observedServerVersion = None
+      for account, grants in accounts:
+         identity = instance.identify(account, self.fixturePassword)
+         identities[account] = identity
+         observedServerVersion = identity[4]
+         self.require(observedServerVersion.startswith("13.0.2-MariaDB"),
+                      f"Native fixture {port} runs an unexpected MariaDB version.")
+         db.save(instance.root / f"{account}-identity.json", identity)
+         grantText = instance.sql("SHOW GRANTS;", account, self.fixturePassword)
+         normalized = self.provision.verifyGrants(grantText, account, db.SCHEMA, grants)
+         db.new_file(instance.root / f"{account}-grants.txt", normalized)
+      verifier = READER if port != 34153 else LEGACY_USER
+      emptyCounts = instance.sql(
+         "SELECT (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()),"
+         "(SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()),"
+         "(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE()),"
+         "(SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA=DATABASE());",
+         verifier, self.fixturePassword)
+      self.require(emptyCounts.strip() == "0\t0\t0\t0", f"New schema on port {port} is not empty.")
+      self.save(f"fixture-empty-{port}.tsv", emptyCounts + "\n")
+      db.save(instance.root / "phase14-provisioned.json", {
+         "port": port, "schema": db.SCHEMA, "datadir": str(instance.data), "generation": generationRoot.name,
+         "serverVersion": observedServerVersion, "adminIdentity": adminIdentity, "accounts": identities})
+      db.save(self.evidence / f"fixture-{port}.json", db.load(instance.root / "phase14-provisioned.json"))
+      print(f"Provisioned only isolated fixture {port} at {instance.data}", flush=True)
+
+   def generation_root(self, port):
+      generation = self.state.get("fixtureGenerations", {}).get(str(port))
+      self.require(generation, f"No recorded fixture generation for {port}.")
+      root = BASE / generation
+      self.adapter.private(root)
+      return root
+
+   def fixture(self, port, account=None):
+      self.require(port in PORTS, "Port escaped the approved Stage C range.")
+      db = self.db
+      db.SCHEMA = LEGACY_SCHEMA if port == 34153 else SCHEMA
+      instance = self.adapter.WindowsInstance(self.generation_root(port), port)
+      instance.admin_secret = self.adminPassword
+      instance.guard()
+      marker = db.load(instance.root / "phase14-provisioned.json")
+      self.require(marker["port"] == port and marker["schema"] == db.SCHEMA
+                   and marker["datadir"] == str(instance.data)
+                   and marker["generation"] == instance.root.parent.name,
+                   "Fixture marker identity differs.")
+      if account:
+         expected = marker["accounts"].get(account)
+         actual = instance.identify(account, self.fixturePassword)
+         self.require(actual == expected, f"Authenticated identity changed for {account} on {port}.")
+         grantText = instance.sql("SHOW GRANTS;", account, self.fixturePassword)
+         self.provision.verifyGrants(grantText, account, db.SCHEMA, GRANTS[account])
+      return instance
+
+   def sql(self, port, account, statement, tag, *, expected=None, schema=None):
+      instance = self.fixture(port, account)
+      if schema is not None:
+         self.db.SCHEMA = schema
+      data = statement.encode("utf-8") if isinstance(statement, str) else statement
+      self.save(tag + ".sql", data)
+      args = instance.args(account) + ["--batch", "--raw", "--skip-column-names", "--binary-mode",
+                                      "--default-character-set=utf8mb4", self.db.SCHEMA]
+      env = self.db.CLIENT_ENV | {"MYSQL_PWD": self.fixturePassword}
+      self.record_command(args)
+      result = subprocess.run(args, input=data, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+      self.save(tag + ".out", result.stdout)
+      self.save(tag + ".err", result.stderr)
+      if expected is None:
+         self.require(result.returncode == 0,
+                      f"{tag}: SQL exit {result.returncode}: {result.stderr.decode('utf-8', errors='replace').strip()}")
+      else:
+         codes = expected if isinstance(expected, tuple) else (expected,)
+         matches = re.findall(rb"(?m)^ERROR (\d+) \(", result.stderr)
+         self.require(result.returncode == 1 and matches == [str(code).encode("ascii") for code in codes],
+                      f"{tag}: expected SQL errors {codes}, received {matches}.")
+      return result.stdout
+
+   def cli(self, port, account, tag, *args, expected=0, contains=None, legacy=False):
+      instance = self.fixture(port, account)
+      prefix = "TASKCOMPASS_PHASE13_TEST_DB_" if legacy else "TASKCOMPASS_PHASE14_TEST_DB_"
+      environment = self.db.CLIENT_ENV | {prefix + key: value for key, value in {
+         "ISOLATED": "1", "HOST": "127.0.0.1", "PORT": str(port),
+         "NAME": self.db.SCHEMA, "USER": account, "PASSWORD": self.fixturePassword}.items()}
+      executable = self.legacyBinary if legacy else self.binary
+      invocation = [executable, "--phase13-test" if legacy else "--phase14-test", *args]
+      self.record_command(invocation)
+      result = subprocess.run(invocation, cwd=REPO, env=environment,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+      self.save(tag + ".out", result.stdout)
+      self.save(tag + ".err", result.stderr)
+      output = result.stdout + result.stderr
+      self.require(result.returncode == expected and (contains is None or contains in output),
+                   f"{tag}: exit {result.returncode}, expected {expected}: "
+                   f"{output.decode('utf-8', errors='replace').strip()}")
+      return self.evidence / f"{tag}.out"
+
+   def dump(self, port, account, tag, *, rowsOnly=False):
+      instance = self.fixture(port, account)
+      path = self.evidence / f"{tag}.sql"
+      instance.dump(account, self.fixturePassword, path, rows_only=rowsOnly)
+      self.save(tag + ".sha256", f"{digest(path)}  {path.name}\n")
+      return path
+
+   def empty(self, port, tag):
+      account = LEGACY_USER if port == 34153 else READER
+      result = self.sql(port, account,
+         "SELECT (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()),"
+         "(SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()),"
+         "(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE()),"
+         "(SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA=DATABASE());", tag)
+      self.require(result.strip() == b"0\t0\t0\t0", f"Restore target {port} is not empty.")
+
+   def restore(self, port, backup, checksum, tag):
+      self.require(digest(backup) == checksum, f"Reviewed backup changed before restore to {port}.")
+      self.empty(port, "empty-before-" + tag)
+      account = LEGACY_USER if port == 34153 else WRITER
+      self.sql(port, account, backup.read_bytes(), "restore-" + tag)
+
+   def plan(self, port, tag):
+      return self.cli(port, READER, tag, "--plan-004", "--calendar-zone", ZONE,
+                      "--evaluation-ms", EVALUATION_MS)
+
+   def seal(self, source, restored, backup, path):
+      return self.review.seal(source, restored, backup, path)
+
+   def stage03(self):
+      self.ready(3)
+      for port in (34140, 34142):
+         self.empty(port, f"schema3-empty-{port}")
+         self.cli(port, WRITER, f"bootstrap-schema2-{port}", "--apply", "--to-version", "2")
+         self.cli(port, READER, f"verify-schema2-{port}", "--verify", "--to-version", "2")
+         self.cli(port, WRITER, f"bootstrap-schema3-{port}", "--apply", "--to-version", "3")
+         self.cli(port, READER, f"verify-schema3-{port}", "--verify", "--to-version", "3")
+         if port == 34142:
+            self.sql(port, WRITER, (REPO / "scripts/phase14/SeedSchema3.sql").read_bytes(), "seed-populated-34142")
+         count = self.sql(port, READER, "SELECT COUNT(*) FROM Task; SELECT COUNT(*) FROM Context;",
+                           f"schema3-row-counts-{port}")
+         expectedCounts = b"0\n0\n" if port == 34140 else b"9\n1\n"
+         self.require(count == expectedCounts, f"Unexpected schema 3 counts on {port}: {count!r}.")
+
+   def stage04(self):
+      self.ready(4)
+      for port, restorePort in ((34140, 34141), (34142, 34143)):
+         self.cli(port, READER, f"verify-schema3-source-{port}", "--verify", "--to-version", "3")
+         sourcePlan = self.plan(port, f"source-plan-{port}")
+         backup = self.dump(port, READER, f"schema3-{port}")
+         checksum = digest(backup)
+         self.restore(restorePort, backup, checksum, f"schema3-{restorePort}")
+         self.cli(restorePort, READER, f"verify-schema3-restore-{restorePort}", "--verify", "--to-version", "3")
+         restoredPlan = self.plan(restorePort, f"restored-plan-{restorePort}")
+         sourceSeal = self.seal(sourcePlan, restoredPlan, backup,
+                                self.evidence / f"seal-{port}.json")
+         self.db.save(self.BASE / f"schema3-{port}.json", {
+            "sourcePort": port, "restorePort": restorePort, "backup": str(backup),
+            "backupSha256": sourceSeal["backupSha256"], "sourcePlan": str(sourcePlan),
+            "restoredPlan": str(restoredPlan), "planSha256": sourceSeal["planSha256"],
+            "restoredPlanSha256": sourceSeal["restoredPlanSha256"]})
+
+   def source_record(self, port):
+      record = self.db.load(BASE / f"schema3-{port}.json")
+      seal = self.db.load(self.stage_path(4) / f"seal-{port}.json")
+      self.require(record["sourcePort"] == port and record["restorePort"] == seal["restorePort"]
+                   and record["backupSha256"] == seal["backupSha256"]
+                   and record["planSha256"] == seal["planSha256"]
+                   and record["restoredPlanSha256"] == seal["restoredPlanSha256"],
+                   f"Saved schema 3 rehearsal record changed for {port}.")
+      self.require(digest(Path(record["backup"])) == seal["backupSha256"]
+                   and digest(Path(record["sourcePlan"])) == seal["planSha256"]
+                   and digest(Path(record["restoredPlan"])) == seal["restoredPlanSha256"],
+                   f"Sealed schema 3 source or restore evidence changed for {port}.")
+      return record
+
+   def migration_args(self, record):
+      return ["--apply", "--to-version", "4", "--reviewed-plan", record["sourcePlan"],
+              "--expected-plan-sha256", record["planSha256"], "--reviewed-backup", record["backup"],
+              "--expected-backup-sha256", record["backupSha256"]]
+
+   def run_focused_gate(self):
+      ddl = (REPO / "migrations/mariadb/004_AllocationsAndPreferences.sql").read_text(encoding="utf-8")
+      parts = [part.strip() + ";\n" for part in ddl.split(";") if part.strip()]
+      self.require(len(parts) == 11 and parts[2].startswith("CREATE TABLE Allocation ("),
+                   "Migration DDL expansion order differs from the tested 004.")
+      for port, pad in ((34144, False), (34145, True)):
+         source = self.source_record(34140)
+         backup = Path(source["backup"])
+         self.restore(port, backup, source["backupSha256"], f"ddl-gate-{port}")
+         self.cli(port, READER, f"ddl-gate-schema3-{port}", "--verify", "--to-version", "3")
+         sqlMode = STRICT_MODE + (",PAD_CHAR_TO_FULL_LENGTH" if pad else "")
+         for index, statement in enumerate(parts[:9], 1):
+            prefix = f"SET SESSION sql_mode='{sqlMode}';\nSELECT @@SESSION.sql_mode;\n"
+            output = self.sql(port, WRITER, prefix + statement, f"ddl-gate-{port}-{index:02d}")
+            observed = output.replace(b"\r\n", b"\n").decode("ascii").strip().split(",")
+            self.require(set(observed) == set(sqlMode.split(",")),
+                         f"SQL mode changed before DDL {index} on {port}: {observed}.")
+         for case in FOCUSED_CASES:
+            prefix = f"SET SESSION sql_mode='{sqlMode}';\n"
+            statement = prefix + self.probes.PREFIX + self.probes.CASES[case][1] + self.probes.SUFFIX
+            output = self.sql(port, WRITER, statement, f"ddl-gate-probe-{port}-{case}",
+                              expected=self.probes.CASES[case][0] or None)
+            self.probes.verifyResult(case, 1 if self.probes.CASES[case][0] else 0,
+                                     output, (self.evidence / f"ddl-gate-probe-{port}-{case}.err").read_bytes())
+         emptyCounts = self.sql(port, READER,
+            "SELECT COUNT(*) FROM Task; SELECT COUNT(*) FROM Context; SELECT COUNT(*) FROM Allocation;"
+            "SELECT COUNT(*) FROM ApplicationUser; SELECT COUNT(*) FROM UserPreference;",
+            f"ddl-gate-rollback-counts-{port}")
+         self.require(emptyCounts == b"0\n0\n0\n0\n0\n", f"DDL probes left committed rows on {port}.")
+
+   def stage05(self):
+      self.ready(5)
+      self.run_focused_gate()
+      for port in (34140, 34142):
+         record = self.source_record(port)
+         self.cli(port, WRITER, f"apply-004-{port}", *self.migration_args(record),
+                  contains=b"Schema 4 verified")
+         self.cli(port, READER, f"verify-schema4-{port}", "--verify", "--to-version", "4",
+                  contains=b"Schema 4 verified")
+         self.cli(port, WRITER, f"refuse-repeat-004-{port}", *self.migration_args(record),
+                  expected=1, contains=b"Required schema version is unavailable")
+      outcomes = self.sql(34142, READER,
+         "SELECT RIGHT(t.id,3),DATE_FORMAT(t.dueDate,'%Y-%m-%d'),a.allocationStatus,a.scheduledDate "
+         "FROM Task t JOIN Allocation a ON a.datasetId=t.datasetId AND a.taskId=t.id "
+         "WHERE RIGHT(t.id,3) IN ('003','004','005','008','017','018','019') ORDER BY BINARY t.id;",
+         "persisted-deadline-outcomes")
+      expected = ("003\t2024-04-26\tallocated\tNULL\n004\tNULL\tunallocated\tNULL\n"
+                  "005\t2024-04-22\tallocated\tNULL\n008\t2024-04-23\tallocated\tNULL\n"
+                  "017\t2024-04-22\tallocated\tNULL\n018\tNULL\tunallocated\tNULL\n"
+                  "019\tNULL\tunallocated\tNULL\n").encode("utf-8")
+      self.require(outcomes == expected, "Persisted legacy deadline migration outcomes differ.")
+      completed = self.sql(34142, READER,
+         "SELECT allocationStatus,resolvedAt,resolvedEffectiveDate,resolvedDateSource "
+         "FROM Allocation WHERE RIGHT(taskId,3)='006';", "completed-representative")
+      self.require(completed == b"satisfied\t1713735000000\tNULL\tunknown\n",
+                   "Completed representative contains an unexpected date or work event.")
+
+   def shutdown_and_replace(self, port, generationName):
+      old = self.fixture(port)
+      old.guard()
+      self.adapter.closed_clients(port)
+      marker = self.db.load(old.root / "phase14-provisioned.json")
+      self.require(old.identify(admin=True) == marker["adminIdentity"],
+                   f"Administrator identity changed on fixture {port}.")
+      self.db.new_file(self.evidence / f"shutdown-{port}.sql", "SHUTDOWN;\n")
+      self.record_command(old.args("", admin=True) + ["--batch", "--binary-mode", "<stdin: shutdown"])
+      old.sql("SHUTDOWN;", admin=True, schema=False)
+      for _ in range(120):
+         if not self.adapter.listener(port) and not old.pid.exists() \
+               and not json.loads(self.adapter.ps("fixture-processes", old.root)):
+            break
+         time.sleep(0.25)
+      else:
+         raise RuntimeError(f"Fixture {port} did not shut down cleanly; preserve its datadir.")
+      log = (old.root / "server.log").read_text(encoding="utf-8").splitlines()
+      self.require(log and "Shutdown complete" in log[-1], f"Fixture {port} shutdown was not confirmed.")
+      self.save(f"shutdown-{port}.txt", log[-1] + "\n")
+      newRoot = BASE / generationName
+      self.require(not newRoot.exists() and not newRoot.is_symlink(), "Replacement root already exists; preserve it.")
+      self.adapter.protected_new(newRoot)
+      self.create_fixture(newRoot, port)
+      self.state["fixtureGenerations"][str(port)] = generationName
+      self.save_state()
+      return self.fixture(port)
+
+   def stage06(self):
+      self.ready(6)
+      schema4 = self.dump(34142, READER, "schema4-34142")
+      checksum = digest(schema4)
+      self.save("schema4.sha256", f"{checksum}  {schema4.name}\n")
+      self.shutdown_and_replace(34144, "g06")
+      # Port 34144 has the focused DDL-only clone. The old datadir remains intact.
+      self.restore(34144, schema4, checksum, "schema4-34144")
+      self.restore(34152, schema4, checksum, "schema4-34152")
+      self.restore(34153, schema4, checksum, "schema4-34153")
+      self.cli(34144, READER, "verify-schema4-independent-restore", "--verify", "--to-version", "4")
+      sourceRows = self.dump(34142, READER, "schema4-source-rows", rowsOnly=True)
+      restoredRows = self.dump(34144, READER, "schema4-restored-rows", rowsOnly=True)
+      self.require(digest(sourceRows) == digest(restoredRows), "Independent schema 4 restore rows differ.")
+      self.cli(34153, LEGACY_USER, "legacy-migrator-refuses-schema4", "--verify", old=True,
+               expected=1, contains=b"Unsupported/gapped/newer schema history")
+      before = self.dump(34153, LEGACY_APP, "legacy-desktop-before", rowsOnly=True)
+      print("Stage 06 manual GUI checklist:")
+      print("  [ ] The historical TaskCompass window displays a database/validation error for schema 4.")
+      print("  [ ] No task workspace or editable task list opens.")
+      print("  [ ] After dismissing the error, close the still-running empty window.")
+      appEnv = self.db.CLIENT_ENV | {
+         "TASKCOMPASS_DB_HOST": "127.0.0.1", "TASKCOMPASS_DB_PORT": "34153",
+         "TASKCOMPASS_DB_NAME": LEGACY_SCHEMA, "TASKCOMPASS_DB_USER": LEGACY_APP,
+         "TASKCOMPASS_DB_PASSWORD": self.fixturePassword, "TASKCOMPASS_DB_ISOLATED": "1"}
+      self.record_command([self.legacyDesktop])
+      process = subprocess.Popen([self.legacyDesktop], cwd=BASE / "legacy-build", env=appEnv,
+                                 stdout=(self.evidence / "legacy-desktop.stdout").open("xb"),
+                                 stderr=subprocess.STDOUT)
+      status = process.wait()
+      self.save("legacy-desktop-exit.txt", f"exit={status}\n")
+      self.require(status == 0, f"Legacy desktop exited with failure code {status}.")
+      if not sys.stdin.isatty():
+         raise RuntimeError("Stage 06 GUI observation requires the interactive UCRT64 terminal.")
+      observation = input("Stage 06 GUI result: [P]ass or [F]ail? ").strip().upper()
+      self.save("legacy-desktop-observation.txt", observation + "\n")
+      self.require(observation == "P", "Operator reported Stage 06 GUI compatibility failure.")
+      after = self.dump(34153, LEGACY_APP, "legacy-desktop-after", rowsOnly=True)
+      self.require(digest(before) == digest(after), "Legacy desktop startup changed compatibility database rows.")
+      self.save("legacy-desktop-data-hash.txt", digest(before) + "\n")
+
+   def stage07(self):
+      self.ready(7)
+      self.cli(34152, READER, "verify-stage07-schema", "--verify", "--to-version", "4")
+      before = self.dump(34152, READER, "before-constraints", rowsOnly=True)
+      for name, (error, statement) in self.probes.CASES.items():
+         account = READER if name == "reader-cannot-write" else WRITER
+         output = self.sql(34152, account, self.probes.PREFIX + statement + self.probes.SUFFIX,
+                           "constraint-" + name, expected=error or None)
+         self.probes.verifyResult(name, 1 if error else 0, output,
+            (self.evidence / f"constraint-{name}.err").read_bytes())
+      ddl = self.sql(34152, READER, "CREATE TABLE ReaderDdlDenied (id INT);", "reader-ddl-denial",
+                     expected=(1142, 1044))
+      self.require(ddl == b"", "Reader DDL denial unexpectedly produced output.")
+      count = self.sql(34152, READER,
+         "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() "
+         "AND TABLE_NAME='ReaderDdlDenied';", "reader-ddl-table-absence")
+      self.require(count == b"0\n", "Reader DDL test left a table; do not attempt cleanup.")
+      after = self.dump(34152, READER, "after-constraints", rowsOnly=True)
+      self.require(digest(before) == digest(after), "Constraint probes changed persistent rows.")
+
+   def stage08(self):
+      self.ready(8)
+      populated = self.source_record(34142)
+      backup = Path(populated["backup"])
+      backupHash = populated["backupSha256"]
+      self.restore(34154, backup, backupHash, "invalid-source-34154")
+      self.sql(34154, WRITER,
+         "UPDATE LocalChange SET immutablePayload='{}' "
+         "WHERE id='43140000-0000-4000-8000-000000000009';", "inject-reviewed-source-corruption")
+      self.cli(34154, READER, "reject-corrupt-source", "--plan-004", "--calendar-zone", ZONE,
+               "--evaluation-ms", EVALUATION_MS, expected=1, contains=b"matching change record")
+      attempts = self.sql(34154, READER, "SELECT COUNT(*) FROM MigrationAttempt WHERE version=4;",
+                          "corrupt-source-no-attempt")
+      self.require(attempts == b"0\n", "Corrupt source reserved a schema 4 attempt.")
+      restoredPlan = Path(populated["restoredPlan"])
+      for port, (fault, expectedStep) in FAULTS.items():
+         if port == 34145:
+            self.shutdown_and_replace(port, "g08")
+         self.restore(port, backup, backupHash, f"fault-{port}")
+         sourcePlan = self.plan(port, f"fault-plan-{port}")
+         seal = self.seal(sourcePlan, restoredPlan, backup, self.evidence / f"fault-seal-{port}.json")
+         args = ["--apply", "--to-version", "4", "--reviewed-plan", str(sourcePlan),
+                 "--expected-plan-sha256", seal["planSha256"], "--reviewed-backup", str(backup),
+                 "--expected-backup-sha256", seal["backupSha256"], "--interrupt-004-at", str(fault)]
+         self.cli(port, WRITER, f"interrupt-{port}", *args, expected=86,
+                  contains=f"checkpoint {fault}".encode("ascii"))
+         self.sql(port, READER,
+            "SELECT * FROM MigrationAttempt ORDER BY version; SELECT * FROM SchemaMigration ORDER BY version; "
+            "SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() "
+            "ORDER BY BINARY TABLE_NAME;", f"journal-catalog-{port}")
+         observed = self.sql(port, READER,
+            "SELECT lastCompletedStep,attemptState FROM MigrationAttempt WHERE version=4; "
+            "SELECT COUNT(*) FROM SchemaMigration WHERE version=4; SELECT COUNT(*) FROM Allocation;",
+            f"interrupt-state-{port}")
+         committed = fault == 16
+         allocationCount = 0 if fault in {-3, 17} else len(self.review.readPlan(sourcePlan)["tasks"])
+         expected = (f"{expectedStep}\t{'completed' if committed else 'running'}\n"
+                     f"{int(committed)}\n{allocationCount}\n").encode("ascii")
+         self.require(observed == expected, f"Unexpected interrupted state on {port}: {observed!r}")
+         before = self.dump(port, READER, f"interrupted-before-refusal-{port}")
+         if committed:
+            self.cli(port, READER, f"verify-committed-{port}", "--verify", "--to-version", "4")
+            refusalText = b"Required schema version is unavailable"
+         else:
+            refusalText = b"Unexpected migration attempt"
+            self.cli(port, READER, f"refuse-incomplete-{port}", "--verify", expected=1,
+                     contains=refusalText)
+         self.cli(port, WRITER, f"refuse-replay-{port}", *args[:-2], expected=1, contains=refusalText)
+         after = self.dump(port, READER, f"interrupted-after-refusal-{port}")
+         self.require(digest(before) == digest(after), f"Refusal changed interrupted fixture {port}.")
+
+   def execute(self, number):
+      self.run(number)
+
+
+def main():
+   if len(sys.argv) != 2 or sys.argv[1] not in {f"{value:02d}" for value in STAGES}:
+      raise ValueError("Provide exactly one two-digit stage number from 01 through 08.")
+   runner = WindowsRehearsal()
+   number = int(sys.argv[1])
+   runner.run(number)
+
+
+if __name__ == "__main__":
+   try:
+      main()
+   except KeyboardInterrupt:
+      print("Stage C Windows execution interrupted. Preserve the active-stage lock and all evidence.",
+            file=sys.stderr, flush=True)
+      WindowsRehearsal().print_summary()
+      sys.exit(130)
+   except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+      print(f"Stage C Windows execution stopped: {error}", file=sys.stderr, flush=True)
+      if STATE_PATH.exists():
+         try:
+            WindowsRehearsal().print_summary()
+         except (OSError, ValueError, KeyError):
+            pass
+      else:
+         WindowsRehearsal().print_summary()
+      sys.exit(1)
