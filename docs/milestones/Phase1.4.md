@@ -5,10 +5,10 @@
 ## Current status
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
-Stage C Linux native rehearsal is **paused** after the Stage 05 DDL
-failure and focused diagnostic stops. Stages 01–04 have retained passing
-evidence. The stabilization candidate passed offline checks and awaits
-native validation. Windows and Stages D–L are NOT RUN.
+Stage C Linux native rehearsal **passed through Stage 08** on
+MariaDB 10.5.29. Prior failures remain recorded. Native Windows has not
+been authorized or run. Stage C formal acceptance and Stages D–L remain
+pending.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -56,7 +56,7 @@ absent. Protected operations require their own explicit approval.
 | --- | ---: | --- | --- | --- |
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
-| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Linux stopped at 05; Windows NOT RUN |
+| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Linux PASS, Windows NOT RUN, acceptance pending |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused T03 | NOT RUN |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
@@ -1200,3 +1200,103 @@ scope stops the sequence. Leave existing directories intact, retain
 partial and completed evidence, and request approval for any unforeseen
 recovery. This approval does not cover Windows, a development/user database,
 Stage D, package changes or Git publication.
+
+## 2026-12-04 — Consolidated native Linux resume complete
+
+The owner accepted the stabilization review and numeric-key implementation
+for native verification and explicitly approved the guarded replacements,
+two-mode focused gate, and incremental Linux Stages 05–08. This closes the
+preceding Linux execution request. No Windows, development/user database,
+package, destructive recovery, Stage D or Git publication action was authorized.
+
+### Consolidated Linux results
+
+| Stage | Result | Observed evidence |
+| --- | --- | --- |
+| 01 | PASS retained | Original build/prerequisites remain attributable to their pin. The corrected binary and SQL were independently hash-checked. |
+| 02 | PASS retained | Earlier full provisioning passed. Each approved replacement was individually identified and authenticated, with exact scoped grants and an empty catalog before restore. |
+| 03 | PASS retained | Native schema 3 bootstrap and synthetic seed evidence retained. No bootstrap or reseed repeated. |
+| 04 | PASS retained and re-bound | Both sealed raw backups reused. Fresh sources and independent controls verified with matching schema 3 data and new format 2 plans for the corrected 004 checksum. |
+| Focused gate | PASS | All nine expansion statements and 11 rollback probes passed on each of 34144 and 34145, under normal strict mode and strict plus PAD_CHAR_TO_FULL_LENGTH respectively. Probe rows rolled back. No schema version published on these copies. |
+| 05 | PASS | Empty 34140 and populated 34142 migrated and verified as schema 4. Both rejected a repeat invocation. Verified persisted due-date outcomes and the completed representative with actual completion timestamp and unknown planning-date source. |
+| 06 | PASS | Schema 4 backup independently restored on 34144. Ordered logical exports were byte-identical. The archived pre-C migrator authenticated on 34153 and refused newer schema history. |
+| 07 | PASS | All 27 native rollback and permission cases matched exact positive output or expected error; duplicate cases matched the intended index. Ordered rows after probes were identical to the source clone. |
+| 08 | PASS | Invalid source failed preflight before schema 4 journal reservation. Seven independent interruption cases matched actual state and preserved the before/after refusal evidence. |
+
+Stage 07 tested the reader UPDATE denial directly. The reader was verified to
+have only SELECT and no DDL privilege; no separate raw reader DDL statement
+was issued. Stage 06 compatibility evidence is from the verified historical
+migrator binary, as specified in the runbook. No interactive GUI was run.
+There was no unexpected failure in this approved resume. Historical failures,
+the unsuccessful trim-based candidates, and earlier partial data directories
+remain preserved as separate evidence.
+
+### Chronological execution and retained evidence
+
+- Verified a clean `jb_20261204_ms1p4` at
+  `89f958e31f19472ad9cd37fe5ec89fb4d0a4b178`, with candidate SQL SHA-256
+  `0dc7a20e581e7cc4109c3562d3b06d9e4ceea60fc2b51dbe4d861bcf749fc5d0`.
+  The retained Stage C migrator binary SHA-256 was
+  `d06a94b0fa4f2e8d8b997e2f798138c366be493dec0aa83f4d5633d3e273a875`.
+  No unrelated full regression was repeated.
+- Created `build-phase14-native-resume.H0VIHFwa/` with
+  `mktemp -d "$PWD/build-phase14-native-resume.XXXXXXXX"`. Ran
+  `python3 build-phase14-native-resume.H0VIHFwa/Focused.py` with native
+  permissions. Captured predecessor identities and clean shutdowns, replacement
+  authenticated account identities, strict-mode output, sealed logical plan
+  comparison, exact DDL and 22 rollback probe outcomes. Evidence is in
+  `34144/`, `34145/`, and `focused-complete.txt`.
+- Ran `python3 build-phase14-native-resume.H0VIHFwa/Resume.py` with native
+  permissions. The runner required the focused gate and clean source and
+  binary hashes before protected work. Fixture credentials were held in process
+  memory only. For each scheduled port, guarded the exact predecessor,
+  captured identity, issued `SHUTDOWN;` through the explicit local socket,
+  verified listener/PID/socket clearance and retained the old datadir.
+  Replacements and grants are recorded under `r/<port>/`. The two direct
+  probe fixtures were likewise retained when vacating their approved ports
+  for the later restore and interruption roles.
+- Stage 05 restored the exact earlier empty and populated schema 3 dumps
+  into fresh sources and independent controls. Rechecked existing sealed
+  evidence, matching the original logical plan apart from the corrected
+  migration checksum, and produced fresh seals from raw new plan bytes.
+  `05-evidence/` contains the format 2 bindings, successful verify outputs,
+  repeat-apply refusal, persisted due dates and the actual completion case.
+- Stage 06 schema 4 backup SHA-256 was
+  `51b568d7ca866aa2f18fbb7b88561fc17b72370e5a619756695f6f9c3e6c6c19`.
+  Source, restored and post-probe ordered row exports all hash to
+  `7d3b25fe791ec5077ff191836b9671a98e528c78c96dc673d763d8141d94d8d0`.
+  The legacy reader failed with
+  `Unsupported/gapped/newer schema history; use a compatible TaskCompass build.`
+  Exact evidence is in `06-evidence/` and `07-evidence/`.
+- Stage 08 corrupted only the named disposable invalid-source clone at 34154;
+  planning rejected the broken receipt/change pair and the attempt count for
+  version 4 stayed zero. Interruption controls preserved the following states:
+
+| Port | Fault checkpoint | Journal step/state | Version 4 rows | Allocation rows |
+| --- | ---: | --- | ---: | ---: |
+| 34145 | -3, DDL before acknowledgement | 3/running | 0 | 0 |
+| 34146 | 17, transformation before commit | 10/running | 0 | 0 |
+| 34147 | 11, committed transformation | 11/running | 0 | 9 |
+| 34148 | 12, validation complete | 12/running | 0 | 9 |
+| 34149 | -10, rename before acknowledgement | 12/running | 0 | 9 |
+| 34150 | 15, publication before commit | 14/running | 0 | 9 |
+| 34151 | 16, committed publication before caller success | 14/completed | 1 | 9 |
+
+All six incomplete controls refused ordinary verification, all seven refused
+another apply, and 34151 verified schema 4 on a fresh connection. Raw dumps
+before and after the refusal probes matched byte for byte on every control.
+`08-evidence/` includes journals, catalogs, observed rows and dumps;
+`08-evidence/complete.txt` confirms the runner exited successfully. The
+root `commands.log` records exact program arguments without credentials.
+The runner stopped after Stage 08 and retained all instances and evidence.
+No restore or other operation used any development or user database.
+
+### Remaining Stage C acceptance
+
+Native Windows is NOT RUN. Use the [Windows preparation and execution
+handoff](../phase1.4/NativeRehearsal.md#native-windows-preparation-and-execution-handoff)
+on MSYS2 UCRT64 with MariaDB 13.0.2 after separate authorization. Pin the
+tested source above or reconcile later source differences, verify native Qt
+and embedded SQL, then use the named disposable targets and retain versioned
+native evidence for the equivalent checks. Stage C remains pending Windows
+results and formal owner acceptance. Accepted progress remains 12%.

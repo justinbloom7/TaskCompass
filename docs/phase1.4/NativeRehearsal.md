@@ -11,12 +11,11 @@ Stream 9 MariaDB 10.5.29 and Windows MariaDB 13.0.2 using native UCRT64 Qt/QMYSQ
 Record the actual version and stop on a mismatch. Use the committed review pin
 and CMake build for that pin after the owner publishes it.
 
-Linux is paused after the DDL 3 failure. The initial numbered sequence below
-describes a new-platform rehearsal. For the Linux retry, follow the
-[milestone's incremental plan](../milestones/Phase1.4.md#earliest-safe-resume-and-consolidated-approval-request)
-only after approval. Preserve the verified schema 3 backups and prior
-evidence. Use the current script checks and regenerated format 2 plans
-for the revised SQL checksum.
+Linux passed the focused padding-mode verification and Stages 05–08 after
+retaining the successful 01–04 evidence. The numbered procedure below is
+the fresh-platform rehearsal. Windows remains separately authorized and has
+not run. The [Linux completion record](../milestones/Phase1.4.md#2026-12-04--consolidated-native-linux-resume-complete)
+identifies the tested pin, checksums and limitations.
 
 ## Targets and requested permissions
 
@@ -382,8 +381,12 @@ invariants before transactional write sequencing.
 
 Windows execution requires separate authorization. Use a native MSYS2 UCRT64
 console, a reviewed clean source pin and the installed MariaDB 13.0.2 tools.
-Use the same pin as the successful Linux run, or record and review any source
-difference before running Windows. The schema 3 compatibility binary comes
+The tested Linux pin is `89f958e31f19472ad9cd37fe5ec89fb4d0a4b178`.
+The tested 004 SHA-256 is
+`0dc7a20e581e7cc4109c3562d3b06d9e4ceea60fc2b51dbe4d861bcf749fc5d0`.
+Use that pin or review and record the differences before running Windows.
+Verify native server/client versions and the Qt time-zone prerequisite before
+executing migration SQL. The schema 3 compatibility binary comes
 from the accepted pre-Stage-C source pin `228fb37ca2cca22bddaa16610185930e491e7581`.
 
 From the repository root in UCRT64 Bash, use fresh build and fixture paths:
