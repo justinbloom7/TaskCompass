@@ -455,7 +455,7 @@ Expressions below come from cumulative SQL (whitespace normalized), with removed
 | Table.column | SQL modifiers |
 | --- | --- |
 | Allocation.ongoingTaskId | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL AND allocationStatus IN ('allocated','unallocated') THEN RTRIM(taskId) ELSE NULL END) PERSISTENT` |
-| Allocation.normalizedContextId | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN contextId IS NULL THEN '' ELSE RTRIM(contextId) END) PERSISTENT` |
+| Allocation.normalizedContextId | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (RTRIM(COALESCE(contextId, ''))) PERSISTENT` |
 | Allocation.scheduledDayNumber | `GENERATED ALWAYS AS (CASE WHEN scheduledDate IS NULL THEN 0 ELSE TO_DAYS(scheduledDate) END) PERSISTENT` |
 | LegacyTaskContext.liveTaskId | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL THEN RTRIM(taskId) ELSE NULL END) PERSISTENT` |
 | UserPreference.activeScope | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN deletedAt IS NOT NULL THEN NULL WHEN datasetId IS NOT NULL THEN CONCAT('dataset:',RTRIM(datasetId)) WHEN applicationId IS NOT NULL THEN CONCAT('app:',RTRIM(applicationId)) ELSE 'user:' END) PERSISTENT` |
@@ -534,4 +534,4 @@ Migration SHA-256 values:
 - `001_PersistentTaskFoundation.sql`: `bb901d7580398893b5c04ee263f813b9d05873eb4bae08e0daf377faf73b0ea0`
 - `002_OrganizationalManagement.sql`: `7de311935843e4fc04cbca74d025d9f38986a4154d70bdd29b35a2820f87b736`
 - `003_ContextsAndDailyWork.sql`: `b2a5d4921f1a8c670882bc2f97ab36319dd14118884592f7ef17b8a17d2db507`
-- `004_AllocationsAndPreferences.sql`: `8f731724656483a4b526ce43c7e6bcf7754be79905a5ca944bd5d678ee528242`
+- `004_AllocationsAndPreferences.sql`: `febad296f8eb1ea871c9a7602cfe954d44952b5b8e0d8335989c911f620353ba`

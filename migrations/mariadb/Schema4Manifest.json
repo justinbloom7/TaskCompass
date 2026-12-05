@@ -174,7 +174,7 @@
                "keys": [
                   "UK"
                ],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN contextId IS NULL THEN '' ELSE RTRIM(contextId) END) PERSISTENT",
+               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (RTRIM(COALESCE(contextId, ''))) PERSISTENT",
                "name": "normalizedContextId",
                "nullable": true,
                "type": "CHAR(36)"

@@ -79,7 +79,8 @@ class DatabaseSchemaTests(unittest.TestCase):
       generated = {column['name']: column['modifiers'] for column in allocation['columns']}
       self.assertIn("allocationStatus IN ('allocated','unallocated')", generated['ongoingTaskId'])
       self.assertIn('deletedAt IS NULL', generated['ongoingTaskId'])
-      self.assertIn("contextId IS NULL THEN ''", generated['normalizedContextId'])
+      self.assertIn("GENERATED ALWAYS AS (RTRIM(COALESCE(contextId, ''))) PERSISTENT",
+                    generated['normalizedContextId'])
       self.assertIn('scheduledDate IS NULL THEN 0', generated['scheduledDayNumber'])
       checks = dict(allocation['checks'])
       self.assertIn("resolvedDateSource IN ('none','unknown')", checks['allocationState'])

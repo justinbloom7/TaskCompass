@@ -36,7 +36,7 @@ CREATE TABLE Allocation (
       GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL AND allocationStatus IN ('allocated','unallocated')
          THEN RTRIM(taskId) ELSE NULL END) PERSISTENT,
    normalizedContextId CHAR(36) CHARACTER SET ascii COLLATE ascii_bin
-      GENERATED ALWAYS AS (CASE WHEN contextId IS NULL THEN '' ELSE RTRIM(contextId) END) PERSISTENT,
+      GENERATED ALWAYS AS (RTRIM(COALESCE(contextId, ''))) PERSISTENT,
    scheduledDayNumber BIGINT
       GENERATED ALWAYS AS (CASE WHEN scheduledDate IS NULL THEN 0 ELSE TO_DAYS(scheduledDate) END) PERSISTENT,
    UNIQUE KEY allocationDatasetIdentity (datasetId,id),

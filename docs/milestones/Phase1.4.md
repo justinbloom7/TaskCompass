@@ -5,10 +5,11 @@
 ## Current status
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
-Stage C Linux rehearsal stopped at provisioning verification. The revised
-R12.2 implementation and offline checks are accepted. The isolated 34140
-fixture was shut down with owner approval. A fresh Linux retry awaits
-separate approval. Windows and Stages D–L are NOT RUN.
+Stage C Linux passed provisioning, schema 3 bootstrap and independent
+backup/restoration. Migration 004 stopped at DDL 3 on the empty fixture
+with MariaDB error 1901. The partial fixture is preserved and native
+diagnosis requiring writes awaits separate approval. Windows and
+Stages D–L are NOT RUN.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -56,7 +57,7 @@ absent. Protected operations require their own explicit approval.
 | --- | ---: | --- | --- | --- |
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
-| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Linux stopped at 02; Windows NOT RUN |
+| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Linux stopped at 05; Windows NOT RUN |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused T03 | NOT RUN |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
@@ -761,3 +762,247 @@ is under `build-phase14-native-linux.061MET5D/02-shutdown-evidence/`.
 No fresh fixture was started and no rehearsal was retried. The retry portion
 of the preceding approval request remains open. Stage C remains unaccepted
 and weighted accepted progress is 12%.
+
+## 2026-12-04 — Approved Linux Stage 02 retry and native stop at Stage 05
+
+The owner approved retrying Stage 02 in a fresh private root and proceeding
+through 03–08 on success, with 34140–34154 as the only native targets.
+The approval retains the stop condition on unexpected failures and excludes
+destructive recovery, Windows, development/user databases and publication.
+
+### Consolidated Linux outcomes
+
+| Stage | Result | Evidence |
+| --- | --- | --- |
+| 01 | PASS, retained | Prior build/check results reused. The retry rechecked the exact binaries, port availability, native version, owner-private root and source equivalence. |
+| 02 | PASS | All 15 targets authenticated with their exact schema-specific grants. The corrected verifier accepted MariaDB backtick quoting and unordered privileges. |
+| 03 | PASS | 001–003 and independent schema 3 verification on 34140 and 34142. Synthetic rows loaded only on 34142. |
+| 04 | PASS | Both backups captured, hashed, independently restored on 34141 and 34143, verified and sealed. Format 2 source/restored plans agreed apart from port. |
+| 05 | FAIL, stopped | Empty-source 004 on 34140 rejected DDL 3 with MariaDB error 1901. No populated 004 invocation. |
+| 06 | NOT RUN | Schema 4 restoration and legacy refusal. |
+| 07 | NOT RUN | Rollback-only constraint and scoped permission probes. |
+| 08 | NOT RUN | Invalid-source and interruption probes. |
+
+### Commands and retained evidence
+
+- The clean retry checkout was `c20897bcec114fbadfa2b034c7450f9e3bd63ef4`.
+  `git diff --name-status 3f9a635409929600859e7b81850fb2fbd884f004 HEAD`
+  showed changes only in this milestone and NativeRehearsal.md. The two
+  retained native binaries matched their Stage 01 SHA-256 records. The
+  retry did not recompile or repeat the Stage 01 tests. It reran native
+  MariaDB tool version checks and confirmed no listeners on every approved
+  port, including 34140, before creating fixtures.
+- Allocated `build-phase14-linux-retry.GD0hkkvZ/` with
+  `mktemp -d "$PWD/build-phase14-linux-retry.XXXXXXXX"` and invoked
+  `python3 build-phase14-linux-retry.GD0hkkvZ/ExecuteRetry.py` with native
+  socket/process permissions. The execution log `commands.log` contains
+  exact program arguments without credentials and the numbered boundaries.
+  Each operation's input and captured results are under the stage evidence
+  directory. The original run and shutdown evidence remain under
+  `build-phase14-native-linux.061MET5D/`. The retry uses new process-memory-only
+  fixture credentials.
+- Native version, authenticated identity, socket/datadir ownership,
+  independent port isolation and scoped grants are retained under
+  `f/<port>/`. The Stage 02 environment report identifies saved
+  authenticated metadata for MariaDB 10.5.29, Qt 6.10.3 and CentOS Stream 9.
+  The Stage 03 native logs include successful schema 2 and 3 verification on
+  both sources. Stage 04 verified the empty plan and the populated
+  persisted-date dispositions under R12.2, including the advanced repeatables
+  and the cleared consumable. SQL backup hashes and plan/digest bindings are
+  in `04-evidence/`. The empty backup SHA-256 is
+  `7a279d8634280857626a3a2bdb8f017b5c8d25498acfd9a167d1728ad24ef66e`; the
+  populated backup SHA-256 is
+  `f44a3aa7444364451e41c4bf2685effc9fe78401f97efc804251a1072b1fb845`.
+- The first 004 invocation exited 1 with
+  `004 DDL 3 failed (MariaDB code 1901). Preserve and inspect.`
+  DDL 3 is `CREATE TABLE Allocation`. Local
+  `/usr/bin/perror 1901` identifies
+  `ER_GENERATED_COLUMN_FUNCTION_IS_NOT_ALLOWED`; the runner reports only
+  the numeric code, so the rejected expression is **unconfirmed**.
+  MariaDB documents restrictions on indexed generated expressions that
+  vary with SQL mode. That is a diagnostic lead, not evidence of the
+  exact cause. [MariaDB generated-column reference](https://mariadb.com/docs/server/reference/sql-statements/data-definition/create/generated-columns)
+- Ran `python3 build-phase14-linux-retry.GD0hkkvZ/InspectStop05.py` with
+  native socket permissions. The read-only diagnosis recorded actual journal
+  rows, published versions, table names and expanded-column presence on
+  34140–34143 under `05-readonly-diagnosis/`. Port 34140 has attempt 4
+  `failed`, last completed step 3 and no published schema 4. Both earlier
+  ALTER TABLEs persisted, adding Task timed fields and Context capacity.
+  Allocation does not exist. There was no data transformation or retirement.
+  Ports 34141, 34142 and 34143 retain schema 3 tables and metadata without
+  a version 4 attempt. No failed operation was replayed. No fix, shutdown,
+  reset, grant change or recovery was executed after the stop.
+
+### Approval Requested — isolated diagnostic replay on a fresh 34144 fixture
+
+Approve a separately staged diagnosis to capture the full native error from
+the third DDL statement without changing 34140 or its sealed backups:
+
+1. Verify the current empty 34144 fixture's identity and graceful-stop only
+   that guarded server through its Unix socket. Preserve its data and logs.
+2. Provision one replacement private instance on the now-free 34144 port
+   with the same reviewed scoped accounts. Verify the server, identity,
+   grants and empty catalog. Restore the sealed empty schema 3 backup from
+   Stage 04 and verify its checksum, schema and logical source data.
+3. Submit the unchanged first three 004 DDL statements from the pinned
+   migration to that clone through the scoped migrator, with native SQL
+   error details captured. Stop at the first failure and preserve
+   diagnostics. Do not publish schema 4 or run the remaining migration.
+
+This uses the reviewed backup and dedicated fixture privileges. The
+diagnostic DDL may leave a partial clone through implicit commits.
+Existing attempted and verified fixtures, including 34140–34143, stay
+untouched. Any resulting source correction will receive focused offline
+verification before separate review of the native resume/recovery procedure.
+The native Windows [preparation and execution handoff](../phase1.4/NativeRehearsal.md#native-windows-preparation-and-execution-handoff)
+remains pending Linux completion and separate Windows authorization.
+Stage C acceptance requires completed Linux 05–08, native Windows results,
+and formal owner acceptance. Accepted weighted progress remains 12%.
+
+## 2026-12-04 — Approved diagnostic replay on isolated 34144
+
+The owner approved the separate diagnostic replay on a fresh 34144 fixture.
+Ran `python3 build-phase14-diag34144.ws6S9LAv/Diagnose.py` with native socket
+permissions. Verified the original empty 34144 server's owner, configuration,
+listener, authenticated identity and catalog before graceful shutdown. Its
+datadir and logs remain intact. Provisioned a fresh private instance on the
+now-free port and verified MariaDB 10.5.29, loopback, native process identity,
+strict SQL modes, scoped grants and the empty replacement catalog. The
+runner used temporary process-memory-only fixture credentials.
+
+The sealed schema 3 backup from empty source 34140 matched SHA-256
+`7a279d8634280857626a3a2bdb8f017b5c8d25498acfd9a167d1728ad24ef66e`.
+Restoration into the replacement passed native schema 3 verification. Its
+format 2 review plan matched the original sealed plan with only port changed.
+The pinned 004 SQL matched SHA-256
+`8f731724656483a4b526ce43c7e6bcf7754be79905a5ca944bd5d678ee528242`.
+
+The scoped migrator submitted the three exact SQL statements separately
+through `mariadb --batch --raw --binary-mode --show-warnings`. The Task
+and Context ALTER statements exited 0. CREATE TABLE Allocation exited 1:
+
+```text
+Error (Code 1901): Function or expression 'case when `contextId` is null then '' else rtrim(`contextId`) end' cannot be used in the GENERATED ALWAYS AS clause of `normalizedContextId`
+Warning (Code 1105): Expression depends on the @@sql_mode value PAD_CHAR_TO_FULL_LENGTH
+```
+
+The diagnostic replay confirmed the exact rejected expression. The native
+compatibility defect is in the indexed generated normalization of the
+nullable context key. The approved uniqueness semantics and strict SQL mode
+remain required. A source correction should make the entire key expression
+independent of CHAR padding and retain a reserved NULL-context key. It will
+need focused offline verification and a separate native rerun under both
+padding modes before claiming compatibility.
+
+The runner stopped at DDL 3. It left the diagnostic clone and its
+two successful DDL changes intact. This replay used direct SQL and did
+not reserve a migration journal row or publish schema 4. Evidence is under
+`build-phase14-diag34144.ws6S9LAv/`, including the predecessor and
+replacement identities, restore/plan results, exact submitted SQL,
+`ddl-3.out` warnings and `ddl-3.err`. No other fixture was changed.
+No corrected SQL or further native operation was attempted. Stage C
+remains unaccepted at 12% weighted accepted progress.
+
+## 2026-12-04 — Source correction for MariaDB error 1901
+
+Changed the 004 generated context key to
+`RTRIM(COALESCE(contextId, ''))`. Trimming now applies to the complete
+nullable expression, addressing the native padding-mode diagnostic.
+NULL still maps to the reserved empty context token, a non-NULL context
+retains its canonical UUID, and the unique index, foreign keys and strict
+mode requirements are unchanged. This source correction does not establish
+native compatibility until rehearsed. The corrected 004 SHA-256 is
+`febad296f8eb1ea871c9a7602cfe954d44952b5b8e0d8335989c911f620353ba`.
+The prior SQL, attempt checksum and failed fixture evidence remain recorded.
+Any new migration must use a fresh verified schema 3 target and regenerated
+plan/seal carrying the corrected checksum.
+
+Regenerated Schema4Manifest.json and the Mermaid/SVG schema references.
+The initial sandboxed renderer failed with Chromium
+`shutdown: Operation not permitted (1)`. The approved native renderer
+succeeded without disabling browser sandboxing. Compared the regenerated
+SVG's viewBox, entity labels and positions, and relationship path geometry
+with the previously visually inspected SVG. All matched. The structural
+checker confirmed 16 tables, 172 columns, 38 FKs and two logical links.
+Updated DatabaseSchemaTests to assert the complete trim expression and
+retain its uniqueness/sentinel checks.
+
+Commands from the repository root:
+
+```bash
+python3 docs/diagrams/GenerateDatabaseSchema.py
+buildDir="$PWD/build-phase14-stage-c-policy.7pkfXkQj/build"
+fixDir="$PWD/build-phase14-padding-fix.hjxvrCSr"
+cmake --build "$buildDir" --parallel 2 --target TaskCompassMigrate Migration4Tests
+bash scripts/environment-report.sh --build-dir "$buildDir" --output-dir "$fixDir" --context phase14-padding-fix
+ctest --test-dir "$buildDir" -R '^(DatabaseSchemaTests|Migration4Tests|MigrationSqlPreview)$' --output-on-failure --output-log "$fixDir/ctest.log" --output-junit "$fixDir/ctest.xml"
+"$buildDir/TaskCompassMigrate" --print-migration 4 > "$fixDir/004-preview.sql"
+cmp migrations/mariadb/004_AllocationsAndPreferences.sql "$fixDir/004-preview.sql"
+python3 docs/diagrams/GenerateDatabaseSchema.py --check
+python3 build-phase14-stage-a.kS0AfwfB/check-stage-a-docs.py
+git diff --check
+```
+
+Build and all **3/3 focused tests passed**. Embedded 004 matched source
+byte for byte. Build, test and environment evidence is in
+`build-phase14-padding-fix.hjxvrCSr/`. Neither failure fixture was altered.
+No native database operation was run for this correction. Stage 05 remains
+failed at the historical revision, Windows remains NOT RUN, and weighted
+accepted progress remains 12%.
+
+### Approval Requested — focused native verification of corrected DDL
+
+Approve a targeted verification on fresh private replacements at Linux
+loopback ports 34144 and 34145. First verify and gracefully stop only the
+currently designated diagnostic server on 34144 and the empty reserved
+server on 34145, through their individually guarded local sockets. Retain
+both datadirs and all evidence. Provision replacements with the reviewed
+fixture roles, restore the sealed empty schema 3 backup, and verify logical
+equality. Submit corrected DDL 1–3 under the normal strict session on one
+clone and the same strict modes plus PAD_CHAR_TO_FULL_LENGTH on the other.
+Check the generated key for NULL and valid UUID inputs and duplicate
+rejection in rollback-scoped synthetic probes. Stop on first unexpected
+result and retain the state. MariaDB DDL may commit implicitly. This request
+covers no production migration, journal replay, schema 4 publication or
+change to either preserved failed fixture. Full Stage 05–08 recovery and
+Windows execution remain separate.
+
+## 2026-12-04 — Approved two-mode test stopped at normal-mode DDL 3
+
+The owner approved focused native verification on fresh loopback fixtures
+34144 and 34145, with and without PAD_CHAR_TO_FULL_LENGTH. Ran
+`python3 build-phase14-pad-native.GLYzvmu1/Check.py` with native socket
+permissions. The harness verified the corrected embedded 004 against source
+and the sealed empty schema 3 backup against its recorded SHA-256. It
+authenticated the old diagnostic fixture on 34144 and used its guarded Unix
+socket for graceful shutdown. The predecessor log recorded
+`2026-12-04 22:49:45 0 [Note] /usr/sbin/mariadbd: Shutdown complete`.
+The predecessor datadir and diagnostics remain preserved.
+
+Provisioned the fresh 34144 instance under
+`build-phase14-pad-native.GLYzvmu1/f/34144/`. Verified the process identity,
+strict modes, scoped grants, and empty catalog. Restored the checked
+schema 3 backup using the scoped migrator. Native schema 3 verification
+and logical plan comparison passed. The old plan checksum was retained as
+historical evidence; the fresh plan binds the corrected 004 checksum.
+
+DDL 1 and 2 passed under
+`STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION`.
+DDL 3 rejected the **corrected expression**:
+
+```text
+Error (Code 1901): Function or expression 'rtrim(coalesce(`contextId`,''))' cannot be used in the GENERATED ALWAYS AS clause of `normalizedContextId`
+Warning (Code 1105): Expression depends on the @@sql_mode value PAD_CHAR_TO_FULL_LENGTH
+```
+
+The runner stopped at this unexpected failure. The 34144 replacement remains
+partial after the two ALTER statements. No journal or schema 4 version was
+published. The existing 34145 fixture was untouched and its padding-enabled
+test is NOT RUN. Neither rollback probe ran. The original failed 34140
+fixture and sealed backups were untouched. The inputs, outputs and identities
+are in `build-phase14-pad-native.GLYzvmu1/34144/`, including
+`ddl-3.sql`, `ddl-3.out` and `ddl-3.err`.
+
+The outer-trim correction failed native verification. A further SQL design
+review and a separately approved native check are required. Stage C remains
+unaccepted at 12% weighted accepted progress.
