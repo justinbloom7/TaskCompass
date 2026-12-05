@@ -11,6 +11,13 @@ Stream 9 MariaDB 10.5.29 and Windows MariaDB 13.0.2 using native UCRT64 Qt/QMYSQ
 Record the actual version and stop on a mismatch. Use the committed review pin
 and CMake build for that pin after the owner publishes it.
 
+Linux is paused after the DDL 3 failure. The initial numbered sequence below
+describes a new-platform rehearsal. For the Linux retry, follow the
+[milestone's incremental plan](../milestones/Phase1.4.md#earliest-safe-resume-and-consolidated-approval-request)
+only after approval. Preserve the verified schema 3 backups and prior
+evidence. Use the current script checks and regenerated format 2 plans
+for the revised SQL checksum.
+
 ## Targets and requested permissions
 
 The same loopback addresses are independently reserved on each native host.
@@ -269,14 +276,11 @@ while IFS= read -r caseName; do
       probeUser=$reader
       probePassword=$fixtureReadPassword
    fi
-   if nativeSql 34152 "$probeUser" "$probePassword" < "$runDir/probe-$caseName.sql" \
-        > "$runDir/probe-$caseName.stdout" 2> "$runDir/probe-$caseName.stderr"; then
-      [[ $(cat "$runDir/probe-$caseName.expected") == 0 ]] || { printf 'Unexpected success in %s\n' "$caseName"; exit 1; }
-   else
-      expected=$(cat "$runDir/probe-$caseName.expected")
-      [[ $expected != 0 ]] && rg -q "^ERROR $expected " "$runDir/probe-$caseName.stderr" \
-         || { printf 'Unexpected error in %s\n' "$caseName"; exit 1; }
-   fi
+   probeExit=0
+   nativeSql 34152 "$probeUser" "$probePassword" < "$runDir/probe-$caseName.sql" \
+      > "$runDir/probe-$caseName.stdout" 2> "$runDir/probe-$caseName.stderr" || probeExit=$?
+   "$nativePython" scripts/phase14/Schema4ProbePlan.py "$caseName" --verify-result "$probeExit" \
+      "$runDir/probe-$caseName.stdout" "$runDir/probe-$caseName.stderr"
 done < "$runDir/constraint-cases.txt"
 unset probePassword
 ```
@@ -313,7 +317,7 @@ control cases are mandatory on both platforms:
 
 | Test | Expected outcome |
 | --- | --- |
-| Allocation keyed to task 003, NULL context and NULL date twice | Only first ongoing row accepted; second fails allocationOngoing |
+| Allocation keyed to task 003, NULL context and NULL date twice | Duplicate rejected by allocationContextlessOngoing; no writes committed |
 | Same task/date in two distinct contexts | Both accepted |
 | Same context/NULL date with a historical or tombstoned old row | New ongoing row accepted |
 | Date `1000-01-01` and NULL date in the same context | Both accepted; day zero cannot alias a real supported date |

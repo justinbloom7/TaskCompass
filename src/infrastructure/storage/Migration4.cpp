@@ -324,8 +324,23 @@ void MigrationRunner::applySchema4(const QJsonObject &reviewedPlan, const QStrin
    const auto ddl = [&](int index) {
       if (!query.exec(statements[index])) {
          const auto code = query.lastError().nativeErrorCode().toInt();
-         throw std::runtime_error(QString("004 DDL %1 failed (MariaDB code %2). Preserve and inspect.")
-                                  .arg(index + 1).arg(code).toStdString());
+         QString message = QString("004 DDL %1 failed (MariaDB code %2). Preserve and inspect.")
+                           .arg(index + 1).arg(code);
+         if (code == 1901) {
+            // Read immediately on the same connection. The reviewed DDL
+            // contains no credentials or bound application data.
+            QSqlQuery warnings(database);
+            if (warnings.exec("SHOW WARNINGS")) {
+               while (warnings.next()) {
+                  const auto warningCode = warnings.value(1).toInt();
+                  if (warningCode == 1901 || warningCode == 1105) {
+                     message += QString(" [%1] %2").arg(warningCode)
+                                .arg(warnings.value(2).toString().simplified().left(512));
+                  }
+               }
+            }
+         }
+         throw std::runtime_error(message.toStdString());
       }
       if (afterStep) { afterStep(-(index + 1)); }
       advance();

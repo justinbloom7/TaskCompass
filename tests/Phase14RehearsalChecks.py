@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Offline grant and native probe-result checks without a database client."""
+import importlib.util
+from pathlib import Path
+import unittest
+
+
+def load(name):
+   path = Path(__file__).resolve().parents[1] / "scripts/phase14" / f"{name}.py"
+   spec = importlib.util.spec_from_file_location(name, path)
+   module = importlib.util.module_from_spec(spec)
+   spec.loader.exec_module(module)
+   return module
+
+
+provision = load("ProvisionFixture")
+probe = load("Schema4ProbePlan")
+
+
+class RehearsalChecks(unittest.TestCase):
+   def testNativeGrantStylesAndRedaction(self):
+      name = provision.MIGRATOR
+      schema = "taskcompass_phase14_test"
+      privileges = "SELECT, INSERT, UPDATE, CREATE, DROP, INDEX, ALTER"
+      for quote in ("'", "`"):
+         identity = f"{quote}{name}{quote}@{quote}127.0.0.1{quote}"
+         scoped = f"GRANT {privileges} ON `{schema}`.* TO {identity}"
+         usage = f"GRANT USAGE ON *.* TO {identity} IDENTIFIED BY PASSWORD '<mock>'"
+         self.assertEqual(provision.verifyGrants(scoped + "\r\n" + usage, name, schema, provision.MIGRATION_GRANTS),
+                          scoped + "\n")
+         for wrong in (scoped + " WITH GRANT OPTION", scoped.replace("SELECT", "SELECT, DELETE"),
+                       scoped.replace(schema, "taskcompass_dev"), scoped.replace("127.0.0.1", "localhost")):
+            with self.assertRaises(RuntimeError):
+               provision.verifyGrants(usage + "\n" + wrong, name, schema, provision.MIGRATION_GRANTS)
+
+   def testSuccessfulProbesHaveExactRows(self):
+      self.assertEqual(set(probe.SUCCESS_ROWS), {name for name, (error, _) in probe.CASES.items() if error == 0})
+      expected = probe.SUCCESS_ROWS["fixed-midnight"]
+      probe.verifyResult("fixed-midnight", 0, expected.replace(b"\n", b"\r\n"), b"")
+      for wrong in (b"", b"2099-01-01\tNULL\tfixed\tAmerica/Denver\n"):
+         with self.assertRaises(ValueError):
+            probe.verifyResult("fixed-midnight", 0, wrong, b"")
+
+   def testFailureRequiresCorrectErrorExitAndIndex(self):
+      correct = b"ERROR 1062 (23000) at line 12: Duplicate entry for key 'allocationContextlessOngoing'\n"
+      probe.verifyResult("duplicate-unallocated", 1, b"", correct)
+      for status, error in ((0, correct), (86, correct), (1, b"ERROR 1142 (42000) denied"),
+                            (1, correct.replace(b"allocationContextlessOngoing", b"PRIMARY"))):
+         with self.assertRaises(ValueError):
+            probe.verifyResult("duplicate-unallocated", status, b"", error)
+
+
+if __name__ == "__main__":
+   unittest.main()

@@ -7,10 +7,6 @@
                "id REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
             ],
             [
-               "allocationContextSentinel",
-               "contextId IS NULL OR contextId <> ''"
-            ],
-            [
                "allocationRank",
                "priority > 0 AND HEX(manualOrderKey) REGEXP '^(30|31)*31$'"
             ],
@@ -68,7 +64,8 @@
             },
             {
                "keys": [
-                  "FK"
+                  "FK",
+                  "UK"
                ],
                "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL",
                "name": "contextId",
@@ -165,19 +162,19 @@
                "keys": [
                   "UK"
                ],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL AND allocationStatus IN ('allocated','unallocated') THEN RTRIM(taskId) ELSE NULL END) PERSISTENT",
-               "name": "ongoingTaskId",
+               "modifiers": "GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL AND allocationStatus IN ('allocated','unallocated') THEN 1 ELSE NULL END) PERSISTENT",
+               "name": "ongoingKey",
                "nullable": true,
-               "type": "CHAR(36)"
+               "type": "INT"
             },
             {
                "keys": [
                   "UK"
                ],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (RTRIM(COALESCE(contextId, ''))) PERSISTENT",
-               "name": "normalizedContextId",
+               "modifiers": "GENERATED ALWAYS AS (CASE WHEN contextId IS NULL AND deletedAt IS NULL AND allocationStatus IN ('allocated','unallocated') THEN 1 ELSE NULL END) PERSISTENT",
+               "name": "contextlessOngoingKey",
                "nullable": true,
-               "type": "CHAR(36)"
+               "type": "INT"
             },
             {
                "keys": [
@@ -297,9 +294,19 @@
                "allocationOngoing",
                [
                   "datasetId",
-                  "ongoingTaskId",
-                  "normalizedContextId",
-                  "scheduledDayNumber"
+                  "taskId",
+                  "contextId",
+                  "scheduledDayNumber",
+                  "ongoingKey"
+               ]
+            ],
+            [
+               "allocationContextlessOngoing",
+               [
+                  "datasetId",
+                  "taskId",
+                  "scheduledDayNumber",
+                  "contextlessOngoingKey"
                ]
             ]
          ]
@@ -2278,7 +2285,8 @@
             },
             {
                "keys": [
-                  "FK"
+                  "FK",
+                  "UK"
                ],
                "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL",
                "name": "datasetId",
@@ -2286,7 +2294,9 @@
                "type": "CHAR(36)"
             },
             {
-               "keys": [],
+               "keys": [
+                  "UK"
+               ],
                "modifiers": "CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL",
                "name": "applicationId",
                "nullable": true,
@@ -2347,10 +2357,19 @@
                "keys": [
                   "UK"
                ],
-               "modifiers": "CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN deletedAt IS NOT NULL THEN NULL WHEN datasetId IS NOT NULL THEN CONCAT('dataset:',RTRIM(datasetId)) WHEN applicationId IS NOT NULL THEN CONCAT('app:',RTRIM(applicationId)) ELSE 'user:' END) PERSISTENT",
-               "name": "activeScope",
+               "modifiers": "GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL THEN 1 ELSE NULL END) PERSISTENT",
+               "name": "activeKey",
                "nullable": true,
-               "type": "VARCHAR(80)"
+               "type": "INT"
+            },
+            {
+               "keys": [
+                  "UK"
+               ],
+               "modifiers": "GENERATED ALWAYS AS (CASE WHEN datasetId IS NULL AND applicationId IS NULL AND deletedAt IS NULL THEN 1 ELSE NULL END) PERSISTENT",
+               "name": "activeUserScopeKey",
+               "nullable": true,
+               "type": "INT"
             }
          ],
          "foreignKeys": [
@@ -2387,11 +2406,29 @@
          "options": "InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
          "uniqueKeys": [
             [
-               "preferenceActiveScope",
+               "preferenceActiveDataset",
                [
                   "userId",
-                  "activeScope",
-                  "preferenceKey"
+                  "datasetId",
+                  "preferenceKey",
+                  "activeKey"
+               ]
+            ],
+            [
+               "preferenceActiveApplication",
+               [
+                  "userId",
+                  "applicationId",
+                  "preferenceKey",
+                  "activeKey"
+               ]
+            ],
+            [
+               "preferenceActiveUser",
+               [
+                  "userId",
+                  "preferenceKey",
+                  "activeUserScopeKey"
                ]
             ]
          ]

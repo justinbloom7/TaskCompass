@@ -105,7 +105,7 @@ erDiagram
       CHAR(36) id PK,UK "NOT NULL"
       CHAR(36) datasetId FK,UK "NOT NULL"
       CHAR(36) taskId FK,UK "NOT NULL"
-      CHAR(36) contextId FK "NULL; default NULL"
+      CHAR(36) contextId FK,UK "NULL; default NULL"
       BIGINT priority "NOT NULL; default 5"
       VARBINARY(128) manualOrderKey "NOT NULL"
       DATE scheduledDate "NULL; default NULL"
@@ -118,8 +118,8 @@ erDiagram
       BIGINT updatedAt "NOT NULL"
       BIGINT deletedAt "NULL; default NULL"
       BIGINT localRevision "NOT NULL"
-      CHAR(36) ongoingTaskId UK "NULL; stored generated key"
-      CHAR(36) normalizedContextId UK "NULL; stored generated key"
+      INT ongoingKey UK "NULL; stored generated key"
+      INT contextlessOngoingKey UK "NULL; stored generated key"
       BIGINT scheduledDayNumber UK "NULL; stored generated key"
    }
    LegacyTaskContext {
@@ -153,8 +153,8 @@ erDiagram
    UserPreference {
       CHAR(36) id PK "NOT NULL"
       CHAR(36) userId FK,UK "NOT NULL"
-      CHAR(36) datasetId FK "NULL; default NULL"
-      VARCHAR(64) applicationId "NULL; default NULL"
+      CHAR(36) datasetId FK,UK "NULL; default NULL"
+      VARCHAR(64) applicationId UK "NULL; default NULL"
       VARCHAR(128) preferenceKey UK "NOT NULL"
       INT valueVersion "NOT NULL"
       MEDIUMTEXT preferenceValue "NOT NULL"
@@ -162,7 +162,8 @@ erDiagram
       BIGINT updatedAt "NOT NULL"
       BIGINT deletedAt "NULL; default NULL"
       BIGINT localRevision "NOT NULL"
-      VARCHAR(80) activeScope UK "NULL; stored generated key"
+      INT activeKey UK "NULL; stored generated key"
+      INT activeUserScopeKey UK "NULL; stored generated key"
    }
    WorkEntry {
       CHAR(36) id PK,UK "NOT NULL"
@@ -283,11 +284,11 @@ erDiagram
 | Objective | `id` | `objectiveDatasetIdentity(datasetId, id)` |
 | Task | `id` | `taskDatasetIdentity(datasetId, id)` |
 | Context | `id` | `contextIdentity(datasetId, id)` |
-| Allocation | `id` | `allocationDatasetIdentity(datasetId, id)`; `allocationTaskIdentity(datasetId, taskId, id)`; `allocationOngoing(datasetId, ongoingTaskId, normalizedContextId, scheduledDayNumber)` |
+| Allocation | `id` | `allocationDatasetIdentity(datasetId, id)`; `allocationTaskIdentity(datasetId, taskId, id)`; `allocationOngoing(datasetId, taskId, contextId, scheduledDayNumber, ongoingKey)`; `allocationContextlessOngoing(datasetId, taskId, scheduledDayNumber, contextlessOngoingKey)` |
 | LegacyTaskContext | `id` | `taskContextOneLive(datasetId, liveTaskId)` |
 | DatasetPlanning | `datasetId` | None |
 | ApplicationUser | `id` | None |
-| UserPreference | `id` | `preferenceActiveScope(userId, activeScope, preferenceKey)` |
+| UserPreference | `id` | `preferenceActiveDataset(userId, datasetId, preferenceKey, activeKey)`; `preferenceActiveApplication(userId, applicationId, preferenceKey, activeKey)`; `preferenceActiveUser(userId, preferenceKey, activeUserScopeKey)` |
 | WorkEntry | `id` | `workTaskIdentity(datasetId, taskId, id)`; `workOneQuick(datasetId, workDate, liveQuickTaskId)` |
 | CommandRecord | `id` | `operationId(operationId)`; `commandDatasetIdentity(datasetId, id)` |
 | LocalChange | `id` | `operationId(operationId)` |
@@ -361,11 +362,11 @@ JSON_VALID alone checks JSON syntax. Version-1 payloads remain task-only; new
 version-2 payloads support four targets. Version 3 adds Context. Partial migrations
 require explicit review. LegacyTaskContext retains the archived schema 3 link
 evidence, including tombstones, and is outside runtime writes. Allocation is the
-authority for context, priority and rank. Ongoing uniqueness uses a NULL task
-key for resolved or tombstoned rows, an empty string for absent context, and
-day number zero for absent explicit date. ResolvedDateSource distinguishes
-explicit, implicit, no date, and unknown legacy source. Preference scope keys
-partition per-user, per-dataset and per-application values.
+authority for context, priority and rank. Complementary unique indexes cover contextful and contextless ongoing rows.
+Generated numeric flags are NULL for resolved or tombstoned rows. Day number
+zero represents an absent explicit date. ResolvedDateSource distinguishes
+explicit, implicit, no date, and unknown legacy source. Preference uniqueness uses numeric active flags and separate indexes for
+user-wide, dataset and application scopes.
 
 ## CHECK constraints
 
@@ -412,7 +413,6 @@ Expressions below come from cumulative SQL (whitespace normalized), with removed
 | Context | `contextRevision` | `localRevision > 0` |
 | Context | `contextDailyCapacity` | `dailyCapacity IS NULL OR dailyCapacity > 0` |
 | Allocation | `allocationIdFormat` | `id REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'` |
-| Allocation | `allocationContextSentinel` | `contextId IS NULL OR contextId <> ''` |
 | Allocation | `allocationRank` | `priority > 0 AND HEX(manualOrderKey) REGEXP '^(30\|31)*31$'` |
 | Allocation | `allocationDates` | ` (scheduledDate IS NULL OR (YEAR(scheduledDate) BETWEEN 1000 AND 9999 AND MONTH(scheduledDate) BETWEEN 1 AND 12 AND DAYOFMONTH(scheduledDate) BETWEEN 1 AND 31)) AND (resolvedEffectiveDate IS NULL OR (YEAR(resolvedEffectiveDate) BETWEEN 1000 AND 9999 AND MONTH(resolvedEffectiveDate) BETWEEN 1 AND 12 AND DAYOFMONTH(resolvedEffectiveDate) BETWEEN 1 AND 31))` |
 | Allocation | `allocationState` | ` ((allocationStatus IN ('unallocated','allocated')) AND resolvedAt IS NULL AND resolvedEffectiveDate IS NULL AND resolvedDateSource IS NULL AND (allocationStatus = 'allocated' OR scheduledDate IS NULL)) OR (allocationStatus IN ('satisfied','missed','cancelled','rescheduled') AND resolvedAt IS NOT NULL AND resolvedDateSource IS NOT NULL AND ((resolvedDateSource = 'explicit' AND scheduledDate IS NOT NULL AND resolvedEffectiveDate IS NOT NULL AND resolvedEffectiveDate = scheduledDate) OR (resolvedDateSource = 'implicit' AND scheduledDate IS NULL AND resolvedEffectiveDate IS NOT NULL) OR (resolvedDateSource IN ('none','unknown') AND scheduledDate IS NULL AND resolvedEffectiveDate IS NULL)))` |
@@ -454,11 +454,12 @@ Expressions below come from cumulative SQL (whitespace normalized), with removed
 
 | Table.column | SQL modifiers |
 | --- | --- |
-| Allocation.ongoingTaskId | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL AND allocationStatus IN ('allocated','unallocated') THEN RTRIM(taskId) ELSE NULL END) PERSISTENT` |
-| Allocation.normalizedContextId | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (RTRIM(COALESCE(contextId, ''))) PERSISTENT` |
+| Allocation.ongoingKey | `GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL AND allocationStatus IN ('allocated','unallocated') THEN 1 ELSE NULL END) PERSISTENT` |
+| Allocation.contextlessOngoingKey | `GENERATED ALWAYS AS (CASE WHEN contextId IS NULL AND deletedAt IS NULL AND allocationStatus IN ('allocated','unallocated') THEN 1 ELSE NULL END) PERSISTENT` |
 | Allocation.scheduledDayNumber | `GENERATED ALWAYS AS (CASE WHEN scheduledDate IS NULL THEN 0 ELSE TO_DAYS(scheduledDate) END) PERSISTENT` |
 | LegacyTaskContext.liveTaskId | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL THEN RTRIM(taskId) ELSE NULL END) PERSISTENT` |
-| UserPreference.activeScope | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN deletedAt IS NOT NULL THEN NULL WHEN datasetId IS NOT NULL THEN CONCAT('dataset:',RTRIM(datasetId)) WHEN applicationId IS NOT NULL THEN CONCAT('app:',RTRIM(applicationId)) ELSE 'user:' END) PERSISTENT` |
+| UserPreference.activeKey | `GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL THEN 1 ELSE NULL END) PERSISTENT` |
+| UserPreference.activeUserScopeKey | `GENERATED ALWAYS AS (CASE WHEN datasetId IS NULL AND applicationId IS NULL AND deletedAt IS NULL THEN 1 ELSE NULL END) PERSISTENT` |
 | WorkEntry.liveQuickTaskId | `CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN kind = 'quick' AND voidedAt IS NULL THEN RTRIM(taskId) ELSE NULL END) PERSISTENT` |
 
 ## Declared non-unique indexes
@@ -534,4 +535,4 @@ Migration SHA-256 values:
 - `001_PersistentTaskFoundation.sql`: `bb901d7580398893b5c04ee263f813b9d05873eb4bae08e0daf377faf73b0ea0`
 - `002_OrganizationalManagement.sql`: `7de311935843e4fc04cbca74d025d9f38986a4154d70bdd29b35a2820f87b736`
 - `003_ContextsAndDailyWork.sql`: `b2a5d4921f1a8c670882bc2f97ab36319dd14118884592f7ef17b8a17d2db507`
-- `004_AllocationsAndPreferences.sql`: `febad296f8eb1ea871c9a7602cfe954d44952b5b8e0d8335989c911f620353ba`
+- `004_AllocationsAndPreferences.sql`: `0dc7a20e581e7cc4109c3562d3b06d9e4ceea60fc2b51dbe4d861bcf749fc5d0`

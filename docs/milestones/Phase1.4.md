@@ -5,11 +5,10 @@
 ## Current status
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
-Stage C Linux passed provisioning, schema 3 bootstrap and independent
-backup/restoration. Migration 004 stopped at DDL 3 on the empty fixture
-with MariaDB error 1901. The partial fixture is preserved and native
-diagnosis requiring writes awaits separate approval. Windows and
-Stages D–L are NOT RUN.
+Stage C Linux native rehearsal is **paused** after the Stage 05 DDL
+failure and focused diagnostic stops. Stages 01–04 have retained passing
+evidence. The stabilization candidate passed offline checks and awaits
+native validation. Windows and Stages D–L are NOT RUN.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -1006,3 +1005,198 @@ are in `build-phase14-pad-native.GLYzvmu1/34144/`, including
 The outer-trim correction failed native verification. A further SQL design
 review and a separately approved native check are required. Stage C remains
 unaccepted at 12% weighted accepted progress.
+
+## 2026-12-04 — Stage C stabilization and safe checkpoint
+
+The user paused Linux native work. The runner was already stopped before
+another DDL or fixture operation. Stabilization performed source and offline
+checks and one OS listener inventory. It issued no SQL, stopped no server,
+and provisioned or changed no fixture. The only accepted stage weight is 12%.
+
+### Status and valid evidence
+
+| Linux stage | Status at pause | Valid evidence or remaining condition |
+| --- | --- | --- |
+| 01 | PASS retained | Clean baseline pin, compiler/Qt, native versions, binary/embedded SQL hashes and 2/2 prerequisites. Re-hash the new source and binary before use; no unrelated rebuild or retest. |
+| 02 | PASS on retry | Exact identities/grants on all 15 original retry targets. A valid historical result, scoped to those instances; replacement targets require their own checks. |
+| 03 | PASS | Native migrations 001–003 on empty and populated sources, synthetic seed only on 34142. Inputs and legacy migration SQL unchanged. |
+| 04 | PASS | Both raw schema 3 dumps, hashes, independent restore and logical equality remain valid. New 004 checksum requires newly generated plans and seals. Preserve old plans/seals as evidence. |
+| 05 | FAIL, paused | Original 004 on 34140 stopped at DDL 3. Both subsequent direct diagnostic candidates stopped at DDL 3. Populated 004 never ran. New candidate is offline-tested only. |
+| 06 | NOT RUN | Requires verified and published schema 4 and a checked backup. |
+| 07 | NOT RUN | Requires a verified schema 4 constraint clone and rollback-only probes. |
+| 08 | NOT RUN | Requires verified schema 3 backups, corrected binary, and independent fault/invalid-source clones. |
+
+### Failure and defect register
+
+| Failure or defect | Classification | Confirmed cause and correction |
+| --- | --- | --- |
+| Stage A baseline schema generator test (historical carry-in) | Test infrastructure defect | Checked-in Markdown status text and generator text diverged. Corrected generator wording and targeted retest passed. |
+| Stage C Mermaid browser start inside workspace sandbox, including padding-fix render | Environment or permission issue | Browser failed to start inside the sandbox, including a reported `shutdown: Operation not permitted`. Native rendering under explicit tool approval passed with browser sandboxing enabled. |
+| Stage C early diagram structural test | Incorrect test expectation | The old unsupported-syntax test expected every DROP COLUMN to fail. 004 requires reviewed retirement. Invalid columns and unsupported statements still fail. |
+| Stage C schema diagram nullability and relationship rendering review | Test infrastructure defect | The generator interpreted `IS NOT NULL` inside a generated expression as declaration nullability and omitted PK-backed one-to-one cardinality. Corrected both and retained explicit assertions. |
+| Initial Stage C WorkspaceCodecTests failure | Incorrect test expectation | Version 4 was treated as unsupported after its preview was added. Switched the unsupported-version case to 5 and added target guards for 4. |
+| First R12.2 correction build | Migration implementation defect | Replacing the audit reducer removed the transitive declaration of isUuid and validWorkDate. Added direct Task.h include. Targeted rebuild passed. |
+| First Linux listener inventory | Environment or permission issue | Sandbox denied netlink. Native read-only ss succeeded. |
+| First Linux Stage 02 stop | Test infrastructure defect | Wrapper assumed single-quoted account names. MariaDB used backticks. Both grants and the empty schema were verified read-only. Corrected verifier passed its offline checks and native Stage 02 retry. No provisioning defect was confirmed. |
+| Native 004 DDL 3 on 34140; raw reproduction on first replacement 34144 | Native MariaDB compatibility issue; migration implementation defect; partial DDL recovery state | 34144 reproduced MariaDB 1901/1105 and identified the generated context CASE expression as dependent on PAD_CHAR_TO_FULL_LENGTH. Allocation was absent after both failures. 34140 retains failed attempt 4 at step 3 and physical Task/Context expansion. No data loss or corruption was observed. |
+| Outer-trim DDL retest on second replacement 34144 | Native MariaDB compatibility issue; migration implementation defect; partial DDL recovery state | MariaDB identified `RTRIM(COALESCE(contextId,''))` with the same 1901/1105 in the ordinary strict session. The outer trim hypothesis was disproved. The run stopped before the padding-enabled 34145 leg or rollback probes. |
+
+MariaDB's SQL-mode dependency analysis rejected both expressions. It has
+not established that a more elaborate CHAR cast or padding expression
+would work. The candidate now avoids that dependency entirely. The similar
+preference scope expression was a compatibility risk identified by inspection,
+not a reported native failure.
+
+### Existing fixtures and evidence
+
+Native OS command `/usr/sbin/ss -H -ltnp 'sport >= :34140 and sport <= :34154'`
+reported all 15 ports listening individually on `127.0.0.1`. Fixture
+states below come from the last guarded diagnostics and execution records;
+no fresh SQL inspection was needed or authorized.
+
+| Current instances | State and owner-private evidence |
+| --- | --- |
+| 34140 (PID 112035) | `build-phase14-linux-retry.GD0hkkvZ/f/34140`. Failed 004, step 3, schema 3 published only, timed/capacity expansion physically present. |
+| 34141 / 34142 / 34143 (112173 / 112281 / 112410) | Same retry root. Verified empty schema 3 restore, populated schema 3 source, populated schema 3 restore respectively. Neither populated fixture was migrated. |
+| 34144 (115308) | `build-phase14-pad-native.GLYzvmu1/f/34144`. Latest direct DDL probe, partial Task/Context expansion. No attempt 4 reservation or version publication. Stopped at corrected DDL 3. |
+| 34145–34154 | Retry root. PIDs in port order: 112644, 112759, 112887, 113035, 113186, 113313, 113458, 113592, 113710, 113848. Reserved empty instances as last observed; 34153 is the isolated legacy-name compatibility control. |
+| Retired predecessors | `build-phase14-native-linux.061MET5D/f/34140`, `build-phase14-linux-retry.GD0hkkvZ/f/34144` and `build-phase14-diag34144.ws6S9LAv/f/34144` have preserved datadirs and shutdown evidence. |
+
+Retain both schema 3 backups and restore evidence in
+`build-phase14-linux-retry.GD0hkkvZ/04-evidence/`. Preserve original journal
+and physical inspection in `05-readonly-diagnosis/`. Preserve both raw
+DDL 3 error reports in the diagnostic roots and all logs under the original
+wrapper. Existing TCP account passwords were intentionally held only in the
+exited runner processes. Their grants and identity evidence are retained,
+but later protected actions cannot assume those credentials remain available.
+
+### Proactive review and implemented corrections
+
+- **Generated keys.** Replaced fragile generated CHAR values with numeric
+  eligibility flags. For an ongoing allocation with a context, the unique
+  key uses the actual context FK and the normalized day (zero for absent
+  date). The second index puts contextless ongoing allocations in one
+  dataset/task/day group. Inactive rows carry NULL flags and do not block
+  later commitments. Context identity is still constrained by the canonical
+  Context FK. The three preference scopes now each have their own unique
+  index, with numeric flags excluding tombstones. No generated expression
+  must return a string derived from a CHAR column. This preserves the
+  approved duplicate rules. Both padding modes and native case coverage
+  are still required. Historical date/source and lifecycle constraints
+  have not changed.
+- **Server and grants.** Promoted exact grant parsing into
+  `scripts/phase14/ProvisionFixture.py`. Accept both observed account quote
+  forms, compare ordered-normalized privilege lists, require the exact
+  principal and schema and reject unexpected global grants or grant option.
+  Persist only non-secret scope evidence. The Stage C helper rejects ports
+  outside 34140–34154. Existing PID/owner/config/executable/listener guards
+  and per-connection database/account/version rechecks remain required.
+- **Probe handling.** `Schema4ProbePlan.py` and the runbook now require exact
+  successful result rows, or exit 1 plus the expected MariaDB error. Duplicate
+  probes also verify the relevant index name. The deadline SELECT explicitly
+  formats time; the comparator accepts CRLF only for the result protocol and
+  leaves raw captured files untouched. Added duplicate coverage for non-NULL
+  contexts, dataset preferences and application preferences. A guard failure,
+  timeout, different index or empty successful query cannot pass. Native
+  cases remain transaction-scoped, without --force, and require before/after
+  ordered-data comparison. Do not reuse archived runners that expect the old
+  key names or merely match a prefix of a deadline result.
+- **Diagnostics.** The reviewed DDL path now attempts to capture MariaDB
+  warnings 1901 and 1105 immediately from the connection that executed the
+  failing statement. This avoids an otherwise unnecessary diagnostic clone
+  when the server provides its cause. Output is bounded. The change neither
+  retries SQL nor changes the commit/journal rules.
+- **Backup and replay.** Existing successful schema 3 dumps used no DROP-table
+  output and were verified by independent native restoration and logical
+  comparison. Keep exact raw hashes. Under the candidate checksum, generate
+  fresh source and independent restored plans before sealing. Never patch
+  the port or checksum in old plan bytes. Before each restore verify a truly
+  empty private catalog, exact PID/datadir and authenticated account, then
+  verify shape and ordered logical state. Stage 06 compatibility must fail
+  on the legacy history check after successful authentication. An auth
+  failure is not a compatibility pass.
+- **Journal and evidence.** Reviewed unchanged DDL order and checkpoint
+  sequencing: reservation step 1, expansion steps 2–10, transformed data
+  plus journal commit at step 11, validation step 12, retirement 13–14,
+  prepublication fault 15, committed-publication fault 16 and pre-transform
+  commit fault 17. Negative checkpoints occur after DDL and before journal
+  advancement. Capture catalog and rows, not just a step counter. Process
+  exits, SQL errors, and failure on a wrong condition are distinguished.
+  Evidence directories must be fresh, private and exclusive. For a failed
+  attempt, inspect then preserve; no replay or version repair. For expected
+  refusals compare before/after evidence. Derive expected seed counts from
+  the sealed plan rather than assuming a fixed workspace size.
+
+### Focused offline evidence
+
+Linux build passed. **6/6** focused CTest cases passed in 0.29 seconds.
+The embedded migration matches source byte for byte. The migration
+checksum is `0dc7a20e581e7cc4109c3562d3b06d9e4ceea60fc2b51dbe4d861bcf749fc5d0`.
+The cumulative manifest and diagram validate 16 tables, 173 columns,
+38 FKs and two logical links. Visually inspected the full diagram in
+Chromium. The viewBox is about 6,930 × 3,387; browser zoom remains useful
+for individual columns. The browser capture is `schema-overview.png`.
+A complete regression was not repeated. Evidence is in
+`build-phase14-stabilization.BpDzA5MM/`.
+
+```bash
+buildDir="$PWD/build-phase14-stage-c-policy.7pkfXkQj/build"
+stabDir="$PWD/build-phase14-stabilization.BpDzA5MM"
+python3 tests/Phase14RehearsalChecks.py
+python3 docs/diagrams/GenerateDatabaseSchema.py --manifest-only
+python3 docs/diagrams/GenerateDatabaseSchema.py
+cmake --build "$buildDir" --parallel 2 --target TaskCompassMigrate Migration4Tests WorkspaceCodecTests
+bash scripts/environment-report.sh --build-dir "$buildDir" --output-dir "$stabDir" --context phase14-stage-c-stabilization
+ctest --test-dir "$buildDir" -R '^(DatabaseSchemaTests|Migration4Tests|MigrationSqlPreview|WorkspaceCodecTests|Phase14RehearsalChecks|ReviewBackupTests)$' --output-on-failure --output-log "$stabDir/ctest.log" --output-junit "$stabDir/ctest.xml"
+"$buildDir/TaskCompassMigrate" --print-migration 4 > "$stabDir/004-preview.sql"
+cmp migrations/mariadb/004_AllocationsAndPreferences.sql "$stabDir/004-preview.sql"
+python3 docs/diagrams/GenerateDatabaseSchema.py --check
+python3 build-phase14-stage-a.kS0AfwfB/check-stage-a-docs.py
+git diff --check
+```
+
+### Earliest safe resume and consolidated approval request
+
+The earliest native checkpoint is a **focused DDL/probe gate before resuming
+Stage 05**. Preserve 01–04 and the previous failures. No routine stage
+between these steps needs another approval if the expected checks pass.
+Approve the following bounded Linux actions as one package:
+
+1. Recheck the reviewed source, embedded SQL, binary hashes, installed
+   MariaDB 10.5.29 and private root. Verify and gracefully stop only the
+   guarded existing 34144 and 34145 instances. Preserve the complete old
+   datadirs. Provision fresh scoped replacements on those ports. Restore
+   the sealed empty schema 3 dump onto both and verify the restored logical
+   source. Run the corrected structural expansion DDL on one in normal
+   strict mode and on the other with PAD_CHAR_TO_FULL_LENGTH, then run
+   rollback-only generated-key/duplicate and preference-scope tests.
+   Do not publish schema 4 on these diagnostic copies. This isolates the
+   compatibility question before any full 004.
+2. On success, resume Stage 05 using fresh replacements on 34140 and 34142
+   as sources and 34141 and 34143 as independent controls. Gracefully stop
+   only the individually verified old processes occupying these ports and
+   preserve them. Reuse the exact old dumps, skip 001–003 bootstrap and
+   reseeding, and verify the restored projection. Generate and seal fresh
+   candidate plans then apply 004 to the two source clones. Verify version,
+   full preservation and repeat-apply refusal. A recovered source is a new
+   instance, never a modification of a failed datadir.
+3. Continue Stages 06–08 only on verified success. Where an existing
+   process occupies an approved target port or its prior credentials are
+   unavailable, use the same graceful identity-checked replacement
+   procedure. Replace the temporary 34144 and 34145 diagnostic clones
+   at their scheduled roles, and use 34146–34154 for the already documented
+   fault, compatibility, invalid-input and constraint roles. Restore
+   checked backups only on empty replacements. Run the stabilized
+   probe-result checks and retain actual per-checkpoint evidence.
+   Run all remaining acceptance-relevant native checks, including the
+   committed-publication control.
+
+The planned stop, provisioning, scoped account/grant and restore operations
+above require this explicit approval. Within the approved sequence,
+recomputing a read-only plan, verifying a restore or advancing to the next
+successful stage is routine. Any new unexpected error, uncertain commit,
+identity mismatch, occupied foreign port, destructive action, or change in
+scope stops the sequence. Leave existing directories intact, retain
+partial and completed evidence, and request approval for any unforeseen
+recovery. This approval does not cover Windows, a development/user database,
+Stage D, package changes or Git publication.

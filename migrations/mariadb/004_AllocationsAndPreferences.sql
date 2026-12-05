@@ -32,16 +32,18 @@ CREATE TABLE Allocation (
    updatedAt BIGINT NOT NULL,
    deletedAt BIGINT NULL DEFAULT NULL,
    localRevision BIGINT NOT NULL,
-   ongoingTaskId CHAR(36) CHARACTER SET ascii COLLATE ascii_bin
+   ongoingKey INT
       GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL AND allocationStatus IN ('allocated','unallocated')
-         THEN RTRIM(taskId) ELSE NULL END) PERSISTENT,
-   normalizedContextId CHAR(36) CHARACTER SET ascii COLLATE ascii_bin
-      GENERATED ALWAYS AS (RTRIM(COALESCE(contextId, ''))) PERSISTENT,
+         THEN 1 ELSE NULL END) PERSISTENT,
+   contextlessOngoingKey INT
+      GENERATED ALWAYS AS (CASE WHEN contextId IS NULL AND deletedAt IS NULL
+         AND allocationStatus IN ('allocated','unallocated') THEN 1 ELSE NULL END) PERSISTENT,
    scheduledDayNumber BIGINT
       GENERATED ALWAYS AS (CASE WHEN scheduledDate IS NULL THEN 0 ELSE TO_DAYS(scheduledDate) END) PERSISTENT,
    UNIQUE KEY allocationDatasetIdentity (datasetId,id),
    UNIQUE KEY allocationTaskIdentity (datasetId,taskId,id),
-   UNIQUE KEY allocationOngoing (datasetId,ongoingTaskId,normalizedContextId,scheduledDayNumber),
+   UNIQUE KEY allocationOngoing (datasetId,taskId,contextId,scheduledDayNumber,ongoingKey),
+   UNIQUE KEY allocationContextlessOngoing (datasetId,taskId,scheduledDayNumber,contextlessOngoingKey),
    INDEX allocationByTask (datasetId,taskId,deletedAt,allocationStatus),
    INDEX allocationBySchedule (datasetId,scheduledDate,allocationStatus,deletedAt),
    INDEX allocationByResolvedDate (datasetId,resolvedEffectiveDate,allocationStatus),
@@ -51,7 +53,6 @@ CREATE TABLE Allocation (
    CONSTRAINT allocationContext FOREIGN KEY (datasetId,contextId) REFERENCES Context(datasetId,id),
    CONSTRAINT allocationReplacement FOREIGN KEY (datasetId,taskId,replacesAllocationId) REFERENCES Allocation(datasetId,taskId,id),
    CONSTRAINT allocationIdFormat CHECK (id REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
-   CONSTRAINT allocationContextSentinel CHECK (contextId IS NULL OR contextId <> ''),
    CONSTRAINT allocationRank CHECK (priority > 0 AND HEX(manualOrderKey) REGEXP '^(30|31)*31$'),
    CONSTRAINT allocationDates CHECK (
       (scheduledDate IS NULL OR (YEAR(scheduledDate) BETWEEN 1000 AND 9999
@@ -115,12 +116,14 @@ CREATE TABLE UserPreference (
    updatedAt BIGINT NOT NULL,
    deletedAt BIGINT NULL DEFAULT NULL,
    localRevision BIGINT NOT NULL,
-   activeScope VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin
-      GENERATED ALWAYS AS (CASE WHEN deletedAt IS NOT NULL THEN NULL
-         WHEN datasetId IS NOT NULL THEN CONCAT('dataset:',RTRIM(datasetId))
-         WHEN applicationId IS NOT NULL THEN CONCAT('app:',RTRIM(applicationId))
-         ELSE 'user:' END) PERSISTENT,
-   UNIQUE KEY preferenceActiveScope (userId,activeScope,preferenceKey),
+   activeKey INT
+      GENERATED ALWAYS AS (CASE WHEN deletedAt IS NULL THEN 1 ELSE NULL END) PERSISTENT,
+   activeUserScopeKey INT
+      GENERATED ALWAYS AS (CASE WHEN datasetId IS NULL AND applicationId IS NULL AND deletedAt IS NULL
+         THEN 1 ELSE NULL END) PERSISTENT,
+   UNIQUE KEY preferenceActiveDataset (userId,datasetId,preferenceKey,activeKey),
+   UNIQUE KEY preferenceActiveApplication (userId,applicationId,preferenceKey,activeKey),
+   UNIQUE KEY preferenceActiveUser (userId,preferenceKey,activeUserScopeKey),
    INDEX preferenceDataset (datasetId,userId),
    CONSTRAINT preferenceUser FOREIGN KEY (userId) REFERENCES ApplicationUser(id),
    CONSTRAINT preferenceDataset FOREIGN KEY (datasetId) REFERENCES Dataset(id),

@@ -270,11 +270,11 @@ JSON_VALID alone checks JSON syntax. Version-1 payloads remain task-only; new
 version-2 payloads support four targets. Version 3 adds Context. Partial migrations
 require explicit review. LegacyTaskContext retains the archived schema 3 link
 evidence, including tombstones, and is outside runtime writes. Allocation is the
-authority for context, priority and rank. Ongoing uniqueness uses a NULL task
-key for resolved or tombstoned rows, an empty string for absent context, and
-day number zero for absent explicit date. ResolvedDateSource distinguishes
-explicit, implicit, no date, and unknown legacy source. Preference scope keys
-partition per-user, per-dataset and per-application values.
+authority for context, priority and rank. Complementary unique indexes cover contextful and contextless ongoing rows.
+Generated numeric flags are NULL for resolved or tombstoned rows. Day number
+zero represents an absent explicit date. ResolvedDateSource distinguishes
+explicit, implicit, no date, and unknown legacy source. Preference uniqueness uses numeric active flags and separate indexes for
+user-wide, dataset and application scopes.
 
 ## CHECK constraints
 

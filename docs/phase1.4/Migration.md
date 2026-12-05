@@ -24,8 +24,10 @@ in R02.1, valid 24-hour times and dataset-consistent relationships.
 WorkEntry's optional allocation and a replacement reference must match
 both dataset and task of the referencing row. Historical resolution metadata
 must allow an unknown or absent planning date. Enforce uniqueness with
-generated keys normalizing NULL context/date, reserving sentinel values,
-and excluding resolved/tombstoned rows. Verify generated columns, uniqueness,
+generated numeric keys and complementary contextful/contextless indexes.
+Normalize absent dates to reserved day zero and exclude resolved or tombstoned
+rows with NULL flags. The contextless index enforces the NULL-context group
+without generating a value from a CHAR identifier. Verify generated columns, uniqueness,
 foreign keys and CHECK enforcement on both servers. Use SQL row-local
 constraints and application transactions for cross-record invariants.
 Avoid lifecycle triggers. Stage C/E must support SQL write sequencing for

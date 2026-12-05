@@ -74,20 +74,28 @@ class DatabaseSchemaTests(unittest.TestCase):
 
    def testSchema4GeneratedAndHistoricalStateContract(self):
       allocation = self.tables['Allocation']
-      self.assertIn(('allocationOngoing', ['datasetId', 'ongoingTaskId', 'normalizedContextId', 'scheduledDayNumber']),
+      self.assertIn(('allocationOngoing', ['datasetId', 'taskId', 'contextId', 'scheduledDayNumber', 'ongoingKey']),
+                    allocation['uniqueKeys'])
+      self.assertIn(('allocationContextlessOngoing', ['datasetId', 'taskId', 'scheduledDayNumber', 'contextlessOngoingKey']),
                     allocation['uniqueKeys'])
       generated = {column['name']: column['modifiers'] for column in allocation['columns']}
-      self.assertIn("allocationStatus IN ('allocated','unallocated')", generated['ongoingTaskId'])
-      self.assertIn('deletedAt IS NULL', generated['ongoingTaskId'])
-      self.assertIn("GENERATED ALWAYS AS (RTRIM(COALESCE(contextId, ''))) PERSISTENT",
-                    generated['normalizedContextId'])
+      for field in ('ongoingKey', 'contextlessOngoingKey'):
+         self.assertIn("allocationStatus IN ('allocated','unallocated') THEN 1 ELSE NULL", generated[field])
+         self.assertIn('deletedAt IS NULL', generated[field])
+      self.assertIn('contextId IS NULL', generated['contextlessOngoingKey'])
       self.assertIn('scheduledDate IS NULL THEN 0', generated['scheduledDayNumber'])
       checks = dict(allocation['checks'])
       self.assertIn("resolvedDateSource IN ('none','unknown')", checks['allocationState'])
-      self.assertIn(('preferenceActiveScope', ['userId', 'activeScope', 'preferenceKey']),
-                    self.tables['UserPreference']['uniqueKeys'])
-      field = next(column for column in self.tables['UserPreference']['columns'] if column['name'] == 'activeScope')
+      preferences = self.tables['UserPreference']
+      for key in (
+         ('preferenceActiveDataset', ['userId', 'datasetId', 'preferenceKey', 'activeKey']),
+         ('preferenceActiveApplication', ['userId', 'applicationId', 'preferenceKey', 'activeKey']),
+         ('preferenceActiveUser', ['userId', 'preferenceKey', 'activeUserScopeKey']),
+      ):
+         self.assertIn(key, preferences['uniqueKeys'])
+      field = next(column for column in preferences['columns'] if column['name'] == 'activeUserScopeKey')
       self.assertTrue(field['nullable'])
+      self.assertIn('datasetId IS NULL AND applicationId IS NULL AND deletedAt IS NULL', field['modifiers'])
       self.assertIn('Dataset ||--o| DatasetPlanning : "FK planningDataset"', SCHEMA.mermaidDiagram(self.tables))
 
    def testCheckIsIndependentOfWindowsDefaultEncoding(self):

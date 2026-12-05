@@ -5,6 +5,7 @@ import argparse
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -12,6 +13,23 @@ HERE = Path(__file__).resolve().parent
 MIGRATOR = "taskcompass_phase14_migrate"
 READER = "taskcompass_phase14_read"
 MIGRATION_GRANTS = "SELECT, CREATE, ALTER, INDEX, DROP, INSERT, UPDATE"
+
+def verifyGrants(raw, account, schema, expected):
+   def quoted(value):
+      escaped = re.escape(value)
+      return rf"(?:'{escaped}'|`{escaped}`)"
+
+   identity = quoted(account) + "@" + quoted("127.0.0.1")
+   scope = rf"(?:`{re.escape(schema)}`|{re.escape(schema)})"
+   usage = rf"GRANT USAGE ON \*\.\* TO {identity}(?: IDENTIFIED .+)?"
+   scoped = rf"GRANT ([A-Z, ]+) ON {scope}\.\* TO {identity}"
+   lines = raw.splitlines()
+   matches = [match for line in lines if (match := re.fullmatch(scoped, line))]
+   if (len(lines) != 2 or sum(re.fullmatch(usage, line) is not None for line in lines) != 1
+       or len(matches) != 1 or sorted(matches[0][1].split(", ")) != sorted(expected.split(", "))
+       or any("WITH GRANT OPTION" in line.upper() for line in lines)):
+      raise RuntimeError(f"Unexpected grants for {account} in {schema}.")
+   return matches[0][0] + "\n"
 
 
 def loadAdapter(platform):
@@ -40,8 +58,8 @@ def main():
    args = cli.parse_args()
    ports = args.port
    try:
-      if len(set(ports)) != len(ports) or any(not 34140 <= port <= 34159 for port in ports):
-         raise RuntimeError("Choose distinct Phase 1.4 fixture ports within 34140–34159.")
+      if len(set(ports)) != len(ports) or any(not 34140 <= port <= 34154 for port in ports):
+         raise RuntimeError("Choose distinct Stage C fixture ports within 34140–34154.")
       if not args.fixture_root.is_absolute() or args.fixture_root.is_symlink():
          raise RuntimeError("Use an explicitly named absolute private fixture directory.")
       db, instanceType, private, password = loadAdapter(args.platform)
@@ -74,14 +92,13 @@ def main():
          else:
             selected = accounts
          db.create_accounts(target, selected, secrets)
-         for account, _ in selected:
+         for account, expected in selected:
             # Full process and account/target checks precede the grants query.
             identity = target.identify(account, secrets[account])
             db.save(target.root / f"{account}-identity.json", identity)
             grants = target.sql("SHOW GRANTS;", account, secrets[account])
             # MariaDB may return an authentication hash in the USAGE grant.
-            safe = [line for line in grants.splitlines() if " IDENTIFIED " not in line]
-            db.new_file(target.root / f"{account}-grants.txt", "\n".join(safe) + "\n")
+            db.new_file(target.root / f"{account}-grants.txt", verifyGrants(grants, account, db.SCHEMA, expected))
          db.save(target.root / "phase14-provisioned.json",
                  {"port": port, "schema": db.SCHEMA, "datadir": str(target.data)})
          print(f"Provisioned isolated port {port}. Evidence: {target.root}", flush=True)
