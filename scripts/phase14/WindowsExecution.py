@@ -93,6 +93,10 @@ def retryable_initial_stage01_failure(record, installation_path):
    return record.get("status") == "FAIL" and reason == expected
 
 
+def schema_for_port(port):
+   return LEGACY_SCHEMA if port == 34153 else SCHEMA
+
+
 def atomic_json(path, value):
    temporary = path.with_name(path.name + ".new")
    if temporary.exists() or temporary.is_symlink():
@@ -563,6 +567,7 @@ class WindowsRehearsal:
       self.load_secrets()
       self.require(self.state.get("fixtureGenerations", {}).get("34140") == "f",
                    "The recorded Stage 02 fixture generation for port 34140 differs.")
+      self.db.SCHEMA = schema_for_port(34140)
       instance = self.adapter.WindowsInstance(self.generation_root(34140), 34140)
       instance.admin_secret = self.adminPassword
       self.require(not (instance.root / "phase14-provisioned.json").exists(),
@@ -591,7 +596,7 @@ class WindowsRehearsal:
    def create_fixture(self, generationRoot, port):
       self.setup_adapter()
       db = self.db
-      db.SCHEMA = LEGACY_SCHEMA if port == 34153 else SCHEMA
+      db.SCHEMA = schema_for_port(port)
       instance = self.adapter.WindowsInstance(generationRoot, port)
       self.require(not instance.root.exists() and not instance.root.is_symlink(),
                    f"Fixture directory already exists for {port}; preserve it.")
@@ -646,7 +651,7 @@ class WindowsRehearsal:
    def fixture(self, port, account=None):
       self.require(port in PORTS, "Port escaped the approved Stage C range.")
       db = self.db
-      db.SCHEMA = LEGACY_SCHEMA if port == 34153 else SCHEMA
+      db.SCHEMA = schema_for_port(port)
       instance = self.adapter.WindowsInstance(self.generation_root(port), port)
       instance.admin_secret = self.adminPassword
       instance.guard()

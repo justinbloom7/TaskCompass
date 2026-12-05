@@ -1632,3 +1632,43 @@ package remains uncommitted for owner review. After publication to a clean
 checkout, run only `./scripts/phase14/diagnose-windows-grants.sh`; retain its
 redacted output and stop. Stage C remains unaccepted and weighted accepted
 progress remains **12%**.
+
+## 2026-12-05 — Grant diagnostic schema selection correction
+
+The owner ran the read-only diagnostic and reported MariaDB error 1044 while
+connecting the Phase 1.4 migration account to `taskcompass_phase13_test` on
+port 34140. This establishes a diagnostic setup defect: the reused adapter's
+module default is the Phase 1.3 schema, and the new diagnostic had not selected
+the Phase 1.4 schema before its identity query. The connection was denied as
+expected for that account. The diagnostic stopped before `SHOW GRANTS` and
+before creating diagnostic output; it did not change the database or Stage 02
+state. The accompanying client TLS warning was nonfatal.
+
+Added a shared port-to-schema selector and set the port 34140 schema before
+diagnostic identity validation. Fixture and setup paths now use the same
+selector. Added focused coverage for Phase 1.4 versus Phase 1.3 port mapping.
+The prior grant parser/evidence changes remain in place. The existing failed
+fixture and Stage 02 `FAIL` record must remain untouched. After this correction
+is reviewed and published, the same read-only diagnostic command can be run
+again; it will still perform no provisioning, grants, shutdown, replacement or
+Stage 02 replay.
+
+Focused Linux offline verification:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 10 tests — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 4 tests — PASS
+python3 -m py_compile scripts/phase14/ProvisionFixture.py scripts/phase14/WindowsExecution.py scripts/phase14/WindowsSecretVault.py tests/Phase14RehearsalChecks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/0*-windows-*.sh scripts/phase14/diagnose-windows-grants.sh
+PASS
+git diff --check
+PASS
+```
+
+Owner-reported statuses remain Stage 01 **PASS**, Stage 02 **FAIL**, Stages
+03–08 **NOT RUN**. No native Windows diagnostic or database operation was run
+by the agent. Stage C remains unaccepted; accepted weighted progress remains
+**12%**.

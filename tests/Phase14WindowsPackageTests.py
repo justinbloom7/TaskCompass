@@ -87,6 +87,10 @@ class WindowsPackageTests(unittest.TestCase):
       source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
       self.assertNotIn("self.BASE", source)
 
+   def testFixturePortSelectsItsExactSchema(self):
+      self.assertEqual(execution.schema_for_port(34140), "taskcompass_phase14_test")
+      self.assertEqual(execution.schema_for_port(34153), "taskcompass_phase13_test")
+
    def testGeneratedColumnGateCoversBothModesAndAllFocusedCases(self):
       sql = (ROOT / "migrations/mariadb/004_AllocationsAndPreferences.sql").read_text(encoding="utf-8")
       statements = [item.strip() for item in sql.split(";") if item.strip()]

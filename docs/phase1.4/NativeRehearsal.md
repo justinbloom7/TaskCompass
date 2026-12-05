@@ -499,7 +499,8 @@ diagnostic helper, run this single read-only command:
 ```
 
 It is limited to the recorded writer-grant failure on isolated port 34140. It
-checks the saved installation, DPAPI vault, server process identity and saved
+selects the Phase 1.4 schema explicitly, then checks the saved installation,
+DPAPI vault, server process identity and saved
 authenticated account identity, then issues only `SHOW GRANTS`. It writes
 redacted grant text and a PASS/FAIL result under
 `build-phase14-native-windows/evidence/02/grant-diagnostic/`; authentication
