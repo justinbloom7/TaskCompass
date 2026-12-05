@@ -7,8 +7,9 @@
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
 MariaDB 10.5.29. Prior failures remain recorded. Native Windows has not
-been authorized or run. Stage C formal acceptance and Stages D–L remain
-pending.
+been run; the owner has authorized the Windows rehearsal, pending access to
+the native MSYS2 UCRT64/MariaDB 13.0.2 environment. Stage C formal acceptance
+and Stages D–L remain pending.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -1295,8 +1296,84 @@ No restore or other operation used any development or user database.
 
 Native Windows is NOT RUN. Use the [Windows preparation and execution
 handoff](../phase1.4/NativeRehearsal.md#native-windows-preparation-and-execution-handoff)
-on MSYS2 UCRT64 with MariaDB 13.0.2 after separate authorization. Pin the
-tested source above or reconcile later source differences, verify native Qt
-and embedded SQL, then use the named disposable targets and retain versioned
-native evidence for the equivalent checks. Stage C remains pending Windows
-results and formal owner acceptance. Accepted progress remains 12%.
+on MSYS2 UCRT64 with MariaDB 13.0.2. Windows validation is authorized but
+cannot execute in this Linux-only environment. Stage C remains pending native
+Windows results and formal owner acceptance. Accepted progress remains 12%.
+
+## 2026-12-04 — Windows rehearsal authorized; host unavailable
+
+The owner accepted the consolidated Linux result and authorized equivalent
+Windows native validation on MSYS2 UCRT64 with MariaDB 13.0.2. The scope
+includes isolated provisioning, schema 3 restore, migration 004, schema 4
+backup/restore, constraints, compatibility and interruption cases. No Windows,
+development/user database or destructive recovery operation was executed in
+this turn.
+
+### Pin reconciliation and environment
+
+Current HEAD is `1b79a43a1ddd17681f3c19e92c8e27c1af3a2574` on
+`jb_20261204_ms1p4`, clean at inspection. Relative to the Linux tested pin
+`89f958e31f19472ad9cd37fe5ec89fb4d0a4b178`, the committed diff contained only
+`docs/milestones/Phase1.4.md` and `docs/phase1.4/NativeRehearsal.md`; migration
+004 and application/test source had no changes. Windows validation must use a
+clean reviewed source tree and record any further code changes. The current
+execution host reports Linux x86_64; `cygpath`, `/ucrt64/bin/python.exe` and
+Windows tooling are unavailable. MariaDB client tools found on this host are
+Linux binaries, so they cannot establish MariaDB 13.0.2 or native Windows
+behavior. All Windows Stages 01–08 are therefore NOT RUN.
+
+### Disclosed limitations and focused reconciliation
+
+Linux Stage 07 proved that the isolated reader's grant list contained only
+SELECT and separately proved UPDATE denial. It did not issue raw DDL as the
+reader. The earlier result is valid for UPDATE and grant inspection, but does
+not count as direct DDL-denial evidence. The Windows handoff now requires one
+raw `CREATE TABLE` attempt as the reader, exact permission-denial error
+verification, and an absence check. Unexpected success stops the run without
+attempting cleanup.
+
+Linux Stage 06 verified the archived Phase 1.3 migrator's refusal of schema 4.
+It did not launch the legacy desktop. Inspection of the archived desktop at
+`228fb37ca2cca22bddaa16610185930e491e7581` shows startup calls
+`MigrationRunner::verify()` before constructing the workspace repository. That
+runner rejects history above version 3. `PersistentMain` separately rejects
+versions below 2. The resulting failure is surfaced by the window's
+database/validation error UI. This is code-level evidence only, not a native
+startup test. The Windows handoff now builds the historical
+desktop from `228fb37ca2cca22bddaa16610185930e491e7581`, provisions a dedicated
+read-only `taskcompass_phase13_app` on the isolated compatibility database,
+and requires direct startup refusal with before/after logical data equality.
+The fixture grant verifier requires exactly SELECT for this identity.
+
+The provisioning helper and its focused offline test were updated accordingly.
+This affects only isolated Windows fixture identity/grant setup; schema SQL,
+migration code, Linux rehearsal results and Linux fixture state are unchanged.
+The first focused run exposed a test expectation error (expected privilege
+token instead of the verifier's normalized GRANT line); the expectation was
+corrected without changing the assertion. Final commands and results:
+
+```text
+python3 tests/Phase14RehearsalChecks.py
+Ran 4 tests — PASS
+python3 -m py_compile scripts/phase14/ProvisionFixture.py tests/Phase14RehearsalChecks.py
+PASS
+git diff --check
+PASS
+```
+
+No full regression was repeated because application or migration behavior did
+not change. Native Windows results remain untested. Exact preparation,
+provisioning and new focused checks are in the [Windows handoff](../phase1.4/NativeRehearsal.md#native-windows-preparation-and-execution-handoff).
+
+### Windows execution checkpoint and owner interaction
+
+The owner must make the reviewed source, including the documented helper
+change, available in a clean Windows checkout. Follow Windows Stages 01–08 in
+the handoff, verify the environment is native UCRT64 and MariaDB 13.0.2, and
+stop on every identity/version mismatch or unexpected output. Preserve all
+pre-existing Windows databases and evidence; use only the isolated ports
+34140–34154 under a fresh private ACL-protected fixture root. The handoff
+includes the additional Stage 06 desktop refusal and Stage 07 raw reader DDL
+checks. Keep the Linux evidence and fixtures untouched. Stage C acceptance is
+pending all Windows stage results, these two direct checks, review of recovery
+evidence, and owner acceptance. Weighted accepted progress remains 12%.

@@ -34,6 +34,20 @@ class RehearsalChecks(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                provision.verifyGrants(usage + "\n" + wrong, name, schema, provision.MIGRATION_GRANTS)
 
+   def testLegacyDesktopCompatibilityAccountIsReadOnly(self):
+      name = provision.LEGACY_APP
+      schema = "taskcompass_phase13_test"
+      identity = f"'{name}'@'127.0.0.1'"
+      usage = f"GRANT USAGE ON *.* TO {identity} IDENTIFIED BY PASSWORD '<mock>'"
+      scoped = f"GRANT SELECT ON `{schema}`.* TO {identity}"
+      self.assertEqual(provision.verifyGrants(usage + "\n" + scoped, name, schema, "SELECT"),
+                       scoped + "\n")
+      for wrong in (scoped.replace("SELECT", "SELECT, CREATE"),
+                    scoped.replace(schema, "taskcompass_dev"),
+                    scoped.replace("127.0.0.1", "localhost")):
+         with self.assertRaises(RuntimeError):
+            provision.verifyGrants(usage + "\n" + wrong, name, schema, "SELECT")
+
    def testSuccessfulProbesHaveExactRows(self):
       self.assertEqual(set(probe.SUCCESS_ROWS), {name for name, (error, _) in probe.CASES.items() if error == 0})
       expected = probe.SUCCESS_ROWS["fixed-midnight"]

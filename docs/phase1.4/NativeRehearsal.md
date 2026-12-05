@@ -13,8 +13,8 @@ and CMake build for that pin after the owner publishes it.
 
 Linux passed the focused padding-mode verification and Stages 05–08 after
 retaining the successful 01–04 evidence. The numbered procedure below is
-the fresh-platform rehearsal. Windows remains separately authorized and has
-not run. The [Linux completion record](../milestones/Phase1.4.md#2026-12-04--consolidated-native-linux-resume-complete)
+the fresh-platform rehearsal. Windows is authorized and has not run. The
+[Linux completion record](../milestones/Phase1.4.md#2026-12-04--consolidated-native-linux-resume-complete)
 identifies the tested pin, checksums and limitations.
 
 ## Targets and requested permissions
@@ -379,8 +379,9 @@ invariants before transactional write sequencing.
 
 ## Native Windows preparation and execution handoff
 
-Windows execution requires separate authorization. Use a native MSYS2 UCRT64
-console, a reviewed clean source pin and the installed MariaDB 13.0.2 tools.
+Windows execution is authorized for the isolated procedure below. Use a native
+MSYS2 UCRT64 console, a reviewed clean source tree and the installed MariaDB
+13.0.2 tools.
 The tested Linux pin is `89f958e31f19472ad9cd37fe5ec89fb4d0a4b178`.
 The tested 004 SHA-256 is
 `0dc7a20e581e7cc4109c3562d3b06d9e4ceea60fc2b51dbe4d861bcf749fc5d0`.
@@ -408,7 +409,7 @@ git archive 228fb37ca2cca22bddaa16610185930e491e7581 | tar -x -C "$buildRoot/leg
 cmake -S "$repoRoot" -B "$buildRoot/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
 cmake --build "$buildRoot/build" --parallel 2 --target TaskCompassMigrate TaskCompass QtTimeZoneRulesTests
 cmake -S "$buildRoot/legacy-source" -B "$buildRoot/legacy-build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=OFF
-cmake --build "$buildRoot/legacy-build" --parallel 2 --target TaskCompassMigrate
+cmake --build "$buildRoot/legacy-build" --parallel 2 --target TaskCompassMigrate TaskCompass
 ctest --test-dir "$buildRoot/build" -R '^(QtTimeZoneRulesTests|MigrationSqlPreview)$' --output-on-failure
 bash scripts/environment-report.sh --build-dir "$buildRoot/build" --output-dir "$buildRoot/evidence" --context phase14-native-windows-build
 "$buildRoot/build/TaskCompassMigrate.exe" --print-migration 4 > "$buildRoot/evidence/004-preview.sql"
@@ -444,8 +445,13 @@ dumpClient="$mariaBin/mariadb-dump.exe"
 ```
 
 The Windows provisioning helper checks the installed server version and exact
-process path, owner, listener and inherited ACL. Use the approved procedure
-above in numbered order:
+process path, owner, listener and inherited ACL. Its 34153 compatibility target
+now provisions `taskcompass_phase13_app` with only SELECT on
+`taskcompass_phase13_test`, in addition to the historical migrator control
+account. This narrowly scoped runtime identity is needed to exercise the old
+desktop's schema guard; it cannot write to the compatibility schema. Grant
+verification must pass before proceeding. Use the approved procedure above in
+numbered order:
 
 1. Pin build, version, embedded SQL bytes and native Qt results.
 2. Provision only ports 34140–34154, capturing each account's authenticated
@@ -460,8 +466,22 @@ above in numbered order:
 6. Restore the checked schema 4 dump to 34144, 34152 and 34153. Compare
    ordered bytes within the same platform and verify that the archived
    pre-Stage-C migrator rejects schema 4 on the 34153 compatibility account.
+   Then launch the archived pre-Stage-C `TaskCompass.exe` against 34153 using
+   the read-only `taskcompass_phase13_app` identity. The database/validation
+   error must identify the unsupported schema and no task workspace may open.
+   Capture the visible error, process exit after dismissal, and before/after
+   logical data hashes. Do not use the schema 3 migration account for this
+   check. This directly verifies legacy desktop refusal; the migrator check
+   alone is not a substitute.
 7. Run the rollback-scoped constraint probes on 34152. Compare ordered rows
-   before and after to verify no durable change.
+   before and after to verify no durable change. In addition, connect as the
+   reader and execute a single raw `CREATE TABLE ReaderDdlDenied (id INT)`
+   statement against the isolated schema. Require MariaDB error 1142 (or
+   1044 if that server reports database-scope denial), confirm the table is
+   absent, and retain stdout/stderr. A successful CREATE is an unexpected
+   privilege grant: stop and preserve the fixture rather than dropping the
+   table. This directly verifies DDL rejection rather than inferring it from
+   `SHOW GRANTS`.
 8. Exercise the isolated invalid-source and interruption matrix on 34145–34151
    and 34154. Verify both refusal and committed-publication outcomes. Retain
    failed targets and evidence.
@@ -471,3 +491,66 @@ then rerun the environment reporter with `--server-evidence`. Capture current
 native Qt, MariaDB, revision, manifest and binary hashes, each numbered result,
 checksums and installed-path differences. Stop at the first unexpected result.
 Keep the Windows run separate from the Linux evidence.
+
+For Stage 06's direct desktop compatibility check, first save an ordered
+logical export of schema 4 on 34153. In the same native console, set only the
+documented isolated Phase 1.3 connection variables for the read-only
+`taskcompass_phase13_app` account and port 34153. The desktop reads the
+`TASKCOMPASS_DB_*` prefix. Set host `127.0.0.1`, port `34153`, database
+`taskcompass_phase13_test`, user `taskcompass_phase13_app`, and isolated `1`.
+Use the separate compatibility account for the before/after dump because the
+Phase 1.4 reader is scoped to the Phase 1.4 schema:
+
+```bash
+compat=taskcompass_phase13_test
+compatUser=taskcompass_phase13_test
+read -rs -p 'Compatibility dump password: ' compatPassword; printf '\n'
+guard 34153
+MYSQL_PWD="$compatPassword" "$dumpClient" --no-defaults --protocol=TCP --host=127.0.0.1 --port=34153 \
+   --user="$compatUser" --single-transaction --skip-lock-tables --skip-add-locks --skip-disable-keys \
+   --skip-add-drop-table --skip-triggers --order-by-primary --hex-blob --skip-dump-date "$compat" \
+   > "$reviewRoot/34153-before-desktop.sql"
+sha256sum "$reviewRoot/34153-before-desktop.sql" > "$reviewRoot/34153-before-desktop.sha256"
+```
+
+Read the app password without echo. Launch the historical desktop from the
+native GUI-capable UCRT64 shell; the credential is supplied by environment
+assignment and is not a command argument:
+
+```bash
+read -rs -p 'Legacy desktop read-only password: ' legacyAppPassword; printf '\n'
+TASKCOMPASS_DB_HOST=127.0.0.1 TASKCOMPASS_DB_PORT=34153 TASKCOMPASS_DB_NAME="$compat" \
+TASKCOMPASS_DB_USER=taskcompass_phase13_app TASKCOMPASS_DB_PASSWORD="$legacyAppPassword" \
+TASKCOMPASS_DB_ISOLATED=1 "$buildRoot/legacy-build/TaskCompass.exe"
+```
+
+Confirm the database/validation dialog reports unsupported/newer schema and
+the task list does not open. Dismiss the dialog and close the still-running
+empty window. Then run the guarded dump again to a new `34153-after-desktop.sql`
+file and hash it. The before/after dump hashes must match exactly. Preserve
+screenshots or a timestamped operator observation. Unset the two password
+variables immediately; do not put them in command history or evidence.
+
+For Stage 07's direct DDL permission check, use the guarded identity for 34152
+and the reader password already entered for this run. Run exactly one
+`CREATE TABLE ReaderDdlDenied (id INT)` statement through the native MariaDB
+client, recording stdout and stderr separately. Require error 1142 or 1044 and
+verify through the reader that `information_schema.TABLES` has no such row.
+Do not try a DROP if CREATE unexpectedly succeeds; retain the fixture and
+stop for review.
+
+```bash
+set +e
+nativeSql 34152 "$reader" "$fixtureReadPassword" -e 'CREATE TABLE ReaderDdlDenied (id INT)' \
+   > "$reviewRoot/reader-ddl.stdout" 2> "$reviewRoot/reader-ddl.stderr"
+ddlStatus=$?
+set -e
+[[ $ddlStatus -ne 0 ]]
+rg 'ERROR (1142|1044) ' "$reviewRoot/reader-ddl.stderr"
+nativeSql 34152 "$reader" "$fixtureReadPassword" -e \
+   "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ReaderDdlDenied';" \
+   > "$reviewRoot/reader-ddl-table-count.tsv"
+[[ $(<"$reviewRoot/reader-ddl-table-count.tsv") == 0 ]]
+```
+
+If the expected error or absent-table check fails, stop and retain all evidence.

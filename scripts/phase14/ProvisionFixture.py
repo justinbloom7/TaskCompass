@@ -12,6 +12,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 MIGRATOR = "taskcompass_phase14_migrate"
 READER = "taskcompass_phase14_read"
+LEGACY_APP = "taskcompass_phase13_app"
 MIGRATION_GRANTS = "SELECT, CREATE, ALTER, INDEX, DROP, INSERT, UPDATE"
 
 def verifyGrants(raw, account, schema, expected):
@@ -83,12 +84,13 @@ def main():
       compatibility = "taskcompass_phase13_test"
       if 34153 in ports:
          secrets[compatibility] = password(f"{compatibility} on compatibility fixture 34153")
+         secrets[LEGACY_APP] = password(f"{LEGACY_APP} on compatibility fixture 34153")
       for port in ports:
          target = instanceType(root, port)
          db.SCHEMA = compatibility if port == 34153 else "taskcompass_phase14_test"
          target.provision()
          if port == 34153:
-            selected = [(compatibility, "SELECT, CREATE, INSERT")]
+            selected = [(compatibility, "SELECT, CREATE, INSERT"), (LEGACY_APP, "SELECT")]
          else:
             selected = accounts
          db.create_accounts(target, selected, secrets)
