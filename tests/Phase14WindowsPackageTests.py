@@ -5,6 +5,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,6 +39,44 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(execution.next_status({"status": "NOT RUN"}, "RUNNING", ["NOT RUN"]), "BLOCKED")
       self.assertEqual(execution.status_summary({"stages": {"1": {"status": "RUNNING"}}})["01"], "BLOCKED")
       self.assertEqual(execution.status_summary({})["08"], "NOT RUN")
+
+   def testOnlyKnownPreDatabaseStage01EvidenceFailureCanBeRetried(self):
+      known = {"status": "FAIL", "reason":
+               "Missing fixture evidence: C:/Users/test/TaskCompass/"
+               "build-phase14-native-windows/installation.json"}
+      expected = Path("C:/Users/test/TaskCompass/build-phase14-native-windows/installation.json")
+      self.assertTrue(execution.retryable_initial_stage01_failure(known, expected))
+      self.assertFalse(execution.retryable_initial_stage01_failure(
+         known | {"reason": "Build failed"}, expected))
+      self.assertFalse(execution.retryable_initial_stage01_failure(
+         known | {"status": "RUNNING"}, expected))
+      self.assertFalse(execution.retryable_initial_stage01_failure(known, Path("C:/other/installation.json")))
+
+   def testStage01RetryPreservesFailureAndRequiresPristinePreDatabaseRoot(self):
+      failure = {"status": "FAIL", "startedAt": "before", "finishedAt": "after",
+                 "reason": "Missing fixture evidence: C:/repo/"
+                          "build-phase14-native-windows/installation.json"}
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         evidence = base / "evidence/01"
+         evidence.mkdir(parents=True)
+         (base / "results.json").write_text("{}\n", encoding="utf-8")
+         state = {"sourceRevision": "old", "fixtures": {},
+                  "stages": {str(number): {"status": "NOT RUN"}
+                             for number in execution.STAGES}}
+         state["stages"]["1"] = failure
+         failure["reason"] = f"Missing fixture evidence: {base / 'installation.json'}"
+         with patch.object(execution, "BASE", base), \
+              patch.object(execution, "STATE_PATH", base / "results.json"), \
+              patch.object(execution, "VAULT_PATH", base / "credential-vault.dpapi"), \
+              patch.object(execution.WindowsRehearsal, "assert_run_pin", return_value="reviewed"):
+            runner = execution.WindowsRehearsal()
+            runner.state = state
+            self.assertTrue(runner.begin(1))
+            self.assertEqual(state["sourceRevision"], "reviewed")
+            self.assertEqual(state["stages"]["1"]["priorFailures"], [
+               failure | {"sourceRevision": "old"}])
+            self.assertEqual(state["stages"]["1"]["status"], "RUNNING")
 
    def testRunnerUsesTheModuleEvidenceRoot(self):
       runner = execution.WindowsRehearsal()

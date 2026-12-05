@@ -87,6 +87,12 @@ def next_status(current, requested, dependencies):
    return "RUNNING" if all(value == "PASS" for value in dependencies) else "BLOCKED"
 
 
+def retryable_initial_stage01_failure(record, installation_path):
+   reason = str(record.get("reason", "")).replace("\\", "/")
+   expected = f"Missing fixture evidence: {installation_path}".replace("\\", "/")
+   return record.get("status") == "FAIL" and reason == expected
+
+
 def atomic_json(path, value):
    temporary = path.with_name(path.name + ".new")
    if temporary.exists() or temporary.is_symlink():
@@ -272,6 +278,33 @@ class WindowsRehearsal:
                self.print_summary()
                raise
       record = self.status(number)
+      retryInitialStage01 = (number == 1 and retryable_initial_stage01_failure(
+                                record, BASE / "installation.json")
+                             and BASE.is_dir() and not BASE.is_symlink()
+                             and STATE_PATH.is_file() and not STATE_PATH.is_symlink()
+                             and not (BASE / "installation.json").exists()
+                             and not VAULT_PATH.exists()
+                             and not (BASE / "commands.jsonl").exists()
+                             and all(not (BASE / generation).exists() for generation in ("f", "g06", "g08"))
+                             and self.stage_path(1).is_dir()
+                             and not self.stage_path(1).is_symlink()
+                             and (BASE / "evidence").is_dir()
+                             and not any(path.is_file() or path.is_symlink()
+                                         for path in self.stage_path(1).rglob("*"))
+                             and not (BASE / "evidence").is_symlink()
+                             and {path.name for path in BASE.iterdir()} == {"evidence", "results.json"}
+                             and {path.name for path in (BASE / "evidence").iterdir()} == {"01"}
+                             and not self.state.get("fixtures"))
+      if retryInitialStage01:
+         currentRevision = self.assert_run_pin()
+         priorFailures = list(record.get("priorFailures", []))
+         priorFailures.append({**{key: record[key] for key in
+                                  ("status", "startedAt", "finishedAt", "reason") if key in record},
+                               "sourceRevision": self.state.get("sourceRevision")})
+         record = {"status": "NOT RUN", "priorFailures": priorFailures}
+         self.state["stages"][str(number)] = record
+         self.state["sourceRevision"] = currentRevision
+         self.save_state()
       dependencies = STAGES[number][1]
       if record.get("status") == "PASS" and any(self.status(item).get("status") != "PASS" for item in dependencies):
          reason = "completed stage depends on a checkpoint that is no longer PASS"
@@ -303,13 +336,20 @@ class WindowsRehearsal:
          self.print_summary()
          raise RuntimeError(f"Stage {number:02d} BLOCKED: {reason}.")
       self.evidence = self.stage_path(number)
-      self.evidence.mkdir(parents=True, exist_ok=False)
+      if retryInitialStage01:
+         self.require(self.evidence.is_dir() and not self.evidence.is_symlink()
+                      and not any(path.is_file() or path.is_symlink()
+                                  for path in self.evidence.rglob("*")),
+                      "Prior Stage 01 evidence is not an empty pre-database checkpoint; preserve and inspect it.")
+      else:
+         self.evidence.mkdir(parents=True, exist_ok=False)
       self.lockPath.mkdir()
       with (self.lockPath / "owner.json").open("x", encoding="utf-8", newline="\n") as stream:
          json.dump({"stage": number, "processId": os.getpid(),
                     "sourceRevision": self.state["sourceRevision"]}, stream, sort_keys=True)
          stream.write("\n")
-      self.state["stages"][str(number)] = {"status": "RUNNING", "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+      self.state["stages"][str(number)] = record | {
+         "status": "RUNNING", "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
       self.save_state()
       print(f"Stage {number:02d}: {STAGES[number][0]} — {self.evidence}", flush=True)
       return True
@@ -373,7 +413,17 @@ class WindowsRehearsal:
       self.save_state()
 
    def stage01(self):
-      self.setup_adapter()
+      currentRevision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       check=True).stdout.decode("ascii").strip()
+      currentStatus = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     check=True).stdout
+      self.require(currentRevision == self.state["sourceRevision"] and not currentStatus,
+                   "Stage 01 source differs from its clean reviewed checkpoint.")
+      self.setup_adapter(initial=not (BASE / "installation.json").is_file())
+      self.adapter.private(BASE)
+      self.adapter.private(self.evidence)
       installation = self.adapter.discover()
       self.require(self.adapter.VERSION == "13.0.2-MariaDB", "Native MariaDB must be 13.0.2.")
       self.save("installation.json", json.dumps(installation, indent=3, sort_keys=True) + "\n")

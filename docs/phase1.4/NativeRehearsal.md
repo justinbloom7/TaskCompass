@@ -407,12 +407,15 @@ before protected database work.
    `TASKCOMPASS_WINDOWS_MARIADB_BIN` to that native bin path. Do not set
    application database variables. The scripts create a new
    `build-phase14-native-windows` root and refuse to reuse an existing path on
-   a new run. Preserve any existing root for review. If Stage 01 stops before
-   its evidence directory and active-stage lock are created, inspect
-   `results.json`: only resume that stage when it remains `NOT RUN`, no
-   `active-stage` exists, and the reported cause has been corrected. Do not
-   delete or recreate the root. A stage marked `RUNNING`, `FAIL`, or `BLOCKED`
-   is not eligible for automatic replay.
+   a new run. Preserve any existing root for review. For a failed Stage 01
+   caused specifically by missing `installation.json`, the runner permits a
+   retry only when its `FAIL` record matches that cause, the Stage 01 evidence
+   directory is empty, no lock, fixture generation, vault, command log or
+   installation stamp exists, and the root contains only the expected state
+   and evidence paths. It preserves the earlier failure in `results.json` and
+   rechecks the clean reviewed source pin. Do not delete or recreate the root.
+   Other `RUNNING`, `FAIL`, or `BLOCKED` stages are not eligible for automatic
+   replay.
 
    ```bash
    cd /c/path/to/TaskCompass

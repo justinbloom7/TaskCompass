@@ -1525,3 +1525,56 @@ untested by the agent. Once the owner reviews and publishes the correction to a
 clean checkout, rerun Stage 01 using the existing protected root; do not delete
 or recreate it. Stage C remains unaccepted and accepted weighted progress
 remains **12%**.
+
+## 2026-12-05 — Stage 01 fresh-process retry correction
+
+The owner supplied the actual `results.json` after retrying the prior fix. It
+records Stage 01 `FAIL` with reason `Missing fixture evidence:
+C:/Users/justin/repo/TaskCompass/build-phase14-native-windows/installation.json`.
+This supersedes the preceding entry's assumption that the latest observed
+failure left Stage 01 as `NOT RUN`. The original uncaught `self.BASE` exception
+did leave the initial state before stage start. On the subsequent invocation,
+the runner created an empty Stage 01 evidence directory and lock, then a fresh
+Python process attempted to load installation metadata that had not yet been
+written. The resulting caught error was saved as `FAIL`; the normal finish path
+removed the stage lock. No MariaDB fixture, credential vault or database
+operation was reached.
+
+Corrected Stage 01 to initialize the Windows adapter when installation metadata
+does not yet exist. Added a narrow retry path for only this precise missing
+installation metadata failure. It requires no active lock; no fixture process,
+generation, vault, command log or installation file; an empty nonsymlink Stage
+01 evidence directory; and the otherwise pristine expected evidence root. It
+preserves the failed attempt in `results.json`, verifies the current clean
+checkout against the Linux-tested source pin and approved path list, records
+the new reviewed revision, and resumes Stage 01 without deleting/recreating
+the evidence root. Stage 01 rechecks ACLs before proceeding. Every other failed
+or interrupted stage remains blocked for review.
+
+The runbook now documents this exact recovery. A focused offline test exercises
+the recognized failure and preservation of the prior failure record. Linux
+offline checks after this correction:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 9 tests — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 4 tests — PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py scripts/phase14/WindowsSecretVault.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/0*-windows-*.sh
+PASS
+git diff --check
+PASS
+```
+
+The owner-reported Windows Stage 01 is **FAIL** pending this corrected package;
+Stages 02–08 are **NOT RUN**. The retry was not executed by the agent. No
+database operations or Git publication occurred. Stage C remains unaccepted;
+weighted accepted progress remains **12%**.
+
+The first offline run of the added retry regression exposed a mismatch in the
+test's expected error-string shape. The fixture now uses the exact absolute
+path and the retry predicate compares the full expected diagnostic; no
+production assertion was weakened. The focused package tests passed after
+that correction.
