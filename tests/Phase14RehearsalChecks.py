@@ -34,6 +34,14 @@ class RehearsalChecks(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                provision.verifyGrants(usage + "\n" + wrong, name, schema, provision.MIGRATION_GRANTS)
 
+      noSpaces = (f"GRANT USAGE ON *.* TO `{name}` @ `127.0.0.1` IDENTIFIED VIA "
+                  "mysql_native_password USING '*sensitive-hash';\r\n"
+                  f"GRANT SELECT,CREATE,ALTER,INDEX,DROP,INSERT,UPDATE ON `{schema}`.* "
+                  f"TO `{name}`@`127.0.0.1`;\r\n")
+      self.assertEqual(provision.verifyGrants(noSpaces, name, schema, provision.MIGRATION_GRANTS),
+                       noSpaces.splitlines()[1] + "\n")
+      self.assertNotIn(b"sensitive-hash", provision.redactGrantOutput(noSpaces).encode("utf-8"))
+
    def testLegacyDesktopCompatibilityAccountIsReadOnly(self):
       name = provision.LEGACY_APP
       schema = "taskcompass_phase13_test"

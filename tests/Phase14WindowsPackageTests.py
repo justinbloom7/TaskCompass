@@ -31,6 +31,9 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(tuple(execution.STAGES), tuple(range(1, 9)))
       self.assertEqual(execution.STAGES[6][1], (5,))
       self.assertEqual(execution.STAGES[8][1], (7,))
+      diagnostic = ROOT / "scripts/phase14/diagnose-windows-grants.sh"
+      self.assertTrue(diagnostic.stat().st_mode & 0o111)
+      self.assertIn("phase14WindowsDiagnostic", diagnostic.read_text(encoding="utf-8"))
 
    def testCompletedCheckpointsSkipAndInterruptedOnesBlock(self):
       self.assertEqual(execution.next_status({"status": "PASS"}, "RUNNING", []), "PASS")

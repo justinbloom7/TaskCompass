@@ -487,6 +487,27 @@ before protected database work.
    credential vault. All fifteen isolated server instances remain available
    for inspection after normal completion.
 
+### Stage 02 grant-verification failure
+
+If Stage 02 reports `Unexpected grants` after creating a fixture, do not rerun
+Stage 02, delete the failed generation, or shut down its servers. Preserve the
+root. The runner will block replay. After reviewing and publishing the current
+diagnostic helper, run this single read-only command:
+
+```bash
+./scripts/phase14/diagnose-windows-grants.sh
+```
+
+It is limited to the recorded writer-grant failure on isolated port 34140. It
+checks the saved installation, DPAPI vault, server process identity and saved
+authenticated account identity, then issues only `SHOW GRANTS`. It writes
+redacted grant text and a PASS/FAIL result under
+`build-phase14-native-windows/evidence/02/grant-diagnostic/`; authentication
+hashes are removed. It does not alter the Stage 02 status or database. If the
+grant set is actually unexpected, stop with the fixture preserved and request
+review before any replacement or recovery operation. A successful read-only
+diagnostic alone does not authorize replay or replacement of Stage 02.
+
 The tracked package is `scripts/phase14/01-windows-build.sh` through
 `08-windows-recovery.sh`, `windows-execution.sh`, `WindowsExecution.py` and
 `WindowsSecretVault.py`. Offline Linux package tests do not establish native

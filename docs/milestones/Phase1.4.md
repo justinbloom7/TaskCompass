@@ -1578,3 +1578,57 @@ test's expected error-string shape. The fixture now uses the exact absolute
 path and the retry predicate compares the full expected diagnostic; no
 production assertion was weakened. The focused package tests passed after
 that correction.
+
+## 2026-12-05 — Owner-reported Windows Stage 02 grant stop
+
+The owner reported Windows Stage 01 **PASS** and Stage 02 **FAIL** with
+`Unexpected grants for taskcompass_phase14_migrate in taskcompass_phase14_test`.
+Stages 03–08 remain **NOT RUN**. Stage 02 proceeds in ascending port order;
+the failure occurred during grant verification before the first fixture's
+completion marker, so preserve the entire root and all servers/datadirs. Do not
+rerun Stage 02 or shut down/replace anything. The reported MariaDB client TLS
+warnings did not terminate the run; it reached authenticated identity and
+grant verification.
+
+The original grant-verification exception omitted MariaDB's returned grant
+text, and that run did not preserve it. Thus the report alone cannot distinguish
+a formatting difference from an actual privilege mismatch. Confirmed defect:
+the verifier's diagnostic was insufficient for independent analysis. A
+MariaDB output-format difference is a hypothesis pending the read-only
+fixture inspection. Updated the parser to accept harmless whitespace,
+case/quoting and optional terminal-semicolon variants while still requiring
+exactly one USAGE line, exactly one schema-scoped grant, the exact privilege
+set with no duplicates, exactly two grant lines, and no grant option. Stage 02
+now writes redacted grant output before evaluating it; hashes in authentication
+clauses are redacted, and mismatch errors include only this redacted output.
+
+Added `diagnose-windows-grants.sh`, a guarded read-only diagnostic for this
+recorded failure on port 34140. It verifies the failed stage reason, inactive
+lock, clean reviewed source, installed MariaDB stamp, DPAPI vault, fixture
+generation, server identity, saved writer identity and open-client state. It
+then runs only `SHOW GRANTS`, stores redacted output under the existing failed
+Stage 02 evidence, and leaves the failed stage state and database unchanged.
+It cannot replay or replace Stage 02. Any replacement/recovery after its result
+requires separate review and approval.
+
+Focused Linux offline results after these changes:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 9 tests — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 4 tests — PASS
+python3 -m py_compile scripts/phase14/ProvisionFixture.py scripts/phase14/WindowsExecution.py scripts/phase14/WindowsSecretVault.py tests/Phase14RehearsalChecks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/0*-windows-*.sh scripts/phase14/diagnose-windows-grants.sh
+PASS
+git diff --check
+PASS
+```
+
+No Windows diagnostic, further SQL, fixture provisioning, shutdown, recovery,
+or development/user database operation was run by the agent. The updated
+package remains uncommitted for owner review. After publication to a clean
+checkout, run only `./scripts/phase14/diagnose-windows-grants.sh`; retain its
+redacted output and stop. Stage C remains unaccepted and weighted accepted
+progress remains **12%**.

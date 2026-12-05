@@ -257,6 +257,7 @@ class WindowsRehearsal:
          "scripts/phase14/03-windows-schema3.sh", "scripts/phase14/04-windows-backup-restore.sh",
          "scripts/phase14/05-windows-migrate.sh", "scripts/phase14/06-windows-compatibility.sh",
          "scripts/phase14/07-windows-constraints.sh", "scripts/phase14/08-windows-recovery.sh",
+         "scripts/phase14/diagnose-windows-grants.sh",
          "tests/Phase14RehearsalChecks.py", "tests/Phase14WindowsPackageTests.py",
       }
       self.require(set(changed) <= approvedChanges,
@@ -542,6 +543,51 @@ class WindowsRehearsal:
                 "--server-evidence", str(self.evidence / "server-evidence.tsv")]
       self.capture("environment-report", report, env=self.db.CLIENT_ENV)
 
+   def diagnose_stage02_grants(self):
+      self.check_platform()
+      self.load_state()
+      record = self.status(2)
+      self.require(record.get("status") == "FAIL"
+                   and "Unexpected grants for taskcompass_phase14_migrate in taskcompass_phase14_test"
+                   in record.get("reason", ""),
+                   "This diagnostic is limited to the recorded Stage 02 writer-grant failure.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active/interrupted stage lock exists; preserve it and stop.")
+      self.require(self.state.get("buildRevision") == self.state.get("sourceRevision"),
+                   "Stage 01 build and original fixture source revisions differ.")
+      self.assert_run_pin()
+      self.setup_adapter()
+      installation = self.db.load(BASE / "installation.json")
+      self.require(self.adapter.discover() == installation,
+                   "Installed MariaDB binaries changed since Stage 01.")
+      self.load_secrets()
+      self.require(self.state.get("fixtureGenerations", {}).get("34140") == "f",
+                   "The recorded Stage 02 fixture generation for port 34140 differs.")
+      instance = self.adapter.WindowsInstance(self.generation_root(34140), 34140)
+      instance.admin_secret = self.adminPassword
+      self.require(not (instance.root / "phase14-provisioned.json").exists(),
+                   "Port 34140 has a completed fixture marker; this diagnostic does not apply.")
+      expectedIdentity = self.db.load(instance.root / f"{WRITER}-identity.json")
+      observedIdentity = instance.identify(WRITER, self.fixturePassword)
+      self.require(observedIdentity == expectedIdentity,
+                   "Authenticated writer identity differs from the preserved pre-failure identity.")
+      self.adapter.closed_clients(34140)
+      grantText = instance.sql("SHOW GRANTS;", WRITER, self.fixturePassword)
+      self.adapter.closed_clients(34140)
+      diagnosticRoot = self.stage_path(2) / "grant-diagnostic"
+      diagnosticRoot.mkdir(exist_ok=False)
+      self.db.save(diagnosticRoot / "identity.json", observedIdentity)
+      self.db.new_file(diagnosticRoot / "show-grants-redacted.txt",
+                       self.provision.redactGrantOutput(grantText))
+      try:
+         normalized = self.provision.verifyGrants(grantText, WRITER, SCHEMA, GRANTS[WRITER])
+      except RuntimeError as error:
+         self.db.new_file(diagnosticRoot / "result.txt", f"FAIL\n{error}\n")
+         raise
+      self.db.new_file(diagnosticRoot / "result.txt", "PASS\n" + normalized)
+      print("Read-only grant diagnostic PASS for isolated port 34140.")
+      print(f"Redacted evidence: {diagnosticRoot}")
+
    def create_fixture(self, generationRoot, port):
       self.setup_adapter()
       db = self.db
@@ -572,6 +618,7 @@ class WindowsRehearsal:
                       f"Native fixture {port} runs an unexpected MariaDB version.")
          db.save(instance.root / f"{account}-identity.json", identity)
          grantText = instance.sql("SHOW GRANTS;", account, self.fixturePassword)
+         self.save(f"grants-{port}-{account}.txt", self.provision.redactGrantOutput(grantText))
          normalized = self.provision.verifyGrants(grantText, account, db.SCHEMA, grants)
          db.new_file(instance.root / f"{account}-grants.txt", normalized)
       verifier = READER if port != 34153 else LEGACY_USER
@@ -941,6 +988,9 @@ class WindowsRehearsal:
 
 
 def main():
+   if sys.argv[1:] == ["--diagnose-stage02-grants"]:
+      WindowsRehearsal().diagnose_stage02_grants()
+      return
    if len(sys.argv) != 2 or sys.argv[1] not in {f"{value:02d}" for value in STAGES}:
       raise ValueError("Provide exactly one two-digit stage number from 01 through 08.")
    runner = WindowsRehearsal()

@@ -20,17 +20,31 @@ def verifyGrants(raw, account, schema, expected):
       escaped = re.escape(value)
       return rf"(?:'{escaped}'|`{escaped}`)"
 
-   identity = quoted(account) + "@" + quoted("127.0.0.1")
+   identity = quoted(account) + r"\s*@\s*" + quoted("127.0.0.1")
    scope = rf"(?:`{re.escape(schema)}`|{re.escape(schema)})"
-   usage = rf"GRANT USAGE ON \*\.\* TO {identity}(?: IDENTIFIED .+)?"
-   scoped = rf"GRANT ([A-Z, ]+) ON {scope}\.\* TO {identity}"
-   lines = raw.splitlines()
-   matches = [match for line in lines if (match := re.fullmatch(scoped, line))]
-   if (len(lines) != 2 or sum(re.fullmatch(usage, line) is not None for line in lines) != 1
-       or len(matches) != 1 or sorted(matches[0][1].split(", ")) != sorted(expected.split(", "))
+   usage = rf"GRANT\s+USAGE\s+ON\s+\*\.\*\s+TO\s+{identity}(?:\s+IDENTIFIED\b.*)?\s*;?"
+   scoped = rf"GRANT\s+(.+?)\s+ON\s+{scope}\.\*\s+TO\s+{identity}\s*;?"
+   lines = [line.strip() for line in raw.splitlines() if line.strip()]
+   usageMatches = [line for line in lines if re.fullmatch(usage, line, re.IGNORECASE)]
+   scopedMatches = [(match, line) for line in lines
+                    if (match := re.fullmatch(scoped, line, re.IGNORECASE))]
+   expectedPrivileges = [item.strip().upper() for item in expected.split(",")]
+   actualPrivileges = ([item.strip().upper() for item in scopedMatches[0][0][1].split(",")]
+                       if len(scopedMatches) == 1 else [])
+   if (len(lines) != 2 or len(usageMatches) != 1 or len(scopedMatches) != 1
+       or len(actualPrivileges) != len(set(actualPrivileges))
+       or sorted(actualPrivileges) != sorted(expectedPrivileges)
        or any("WITH GRANT OPTION" in line.upper() for line in lines)):
-      raise RuntimeError(f"Unexpected grants for {account} in {schema}.")
-   return matches[0][0] + "\n"
+      observed = redactGrantOutput(raw).strip().replace("\n", " | ") or "<empty>"
+      raise RuntimeError(f"Unexpected grants for {account} in {schema}. Observed: {observed}")
+   return scopedMatches[0][1] + "\n"
+
+
+def redactGrantOutput(raw):
+   value = raw.replace("\r\n", "\n").replace("\r", "\n")
+   value = re.sub(r"(?i)(IDENTIFIED\s+BY(?:\s+PASSWORD)?\s+)'[^']*'", r"\1'<redacted>'", value)
+   value = re.sub(r"(?i)(USING\s+)('[^']*')", r"\1'<redacted>'", value)
+   return value
 
 
 def loadAdapter(platform):
