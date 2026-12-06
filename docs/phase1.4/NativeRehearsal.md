@@ -561,8 +561,14 @@ had not started. The owner summary therefore shows Stage 02 BLOCKED. Preserve
 the lock, generation `f`, and the full evidence root. Do not run ordinary
 recovery again.
 
-The corrected package records the server log and requires the normal shutdown
-marker anywhere in it, not specifically on the last line. The special
+The Windows adapter starts `mysqld.exe` with `--console` and redirects its
+stdout/stderr to `launcher.log`; MariaDB documents that on Windows `--console`
+routes log messages to stdout/stderr and takes precedence over `--log-error`
+when both are specified ([MariaDB `--console` option](https://mariadb.com/docs/server/server-management/starting-and-stopping-mariadb/mariadbd-options#console)).
+Therefore `launcher.log`, rather than the configured `server.log`, is the
+authoritative console log for this fixture. The corrected package records both
+logs and requires the normal shutdown marker anywhere in `launcher.log`, not
+specifically on its last line. The special
 continuation verifies the interrupted lock owner has exited, Stage 01 evidence
 and binaries remain intact, the old fixture is stopped, all approved ports are
 free, the evidence and original source transition match, and only explicitly

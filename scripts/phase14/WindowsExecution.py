@@ -783,14 +783,21 @@ class WindowsRehearsal:
          time.sleep(0.25)
       else:
          raise RuntimeError("Failed fixture did not shut down cleanly; preserve generation f.")
+      consoleLog = oldInstance.root / "launcher.log"
       serverLog = oldInstance.root / "server.log"
-      self.require(serverLog.is_file() and not serverLog.is_symlink(),
-                   "Fixture server log is missing or unsafe; preserve generation f.")
-      rawLog = serverLog.read_bytes()
-      self.save("shutdown-34140-server.log", rawLog)
-      logObservation = shutdown_log_observation(rawLog)
+      self.require(consoleLog.is_file() and not consoleLog.is_symlink()
+                   and serverLog.is_file() and not serverLog.is_symlink(),
+                   "Fixture launcher/server log is missing or unsafe; preserve generation f.")
+      rawConsoleLog = consoleLog.read_bytes()
+      rawServerLog = serverLog.read_bytes()
+      self.save("shutdown-34140-launcher.log", rawConsoleLog)
+      self.save("shutdown-34140-server.log", rawServerLog)
+      logObservation = shutdown_log_observation(rawConsoleLog)
+      logObservation["shutdownLogSource"] = "launcher.log (--console redirects messages to stdout/stderr)"
+      logObservation["serverLogShutdownCompleteMarkerPresent"] = \
+         shutdown_log_observation(rawServerLog)["shutdownCompleteMarkerPresent"]
       self.require(logObservation["shutdownCompleteMarkerPresent"],
-                   "Server log lacks a normal shutdown marker; preserve generation f and inspect the captured log.")
+                   "Console launcher log lacks a normal shutdown marker; preserve generation f and inspect captured logs.")
       logObservation.update({"shutdownCommandReturned": True, "listenerAbsent": True,
                              "pidFileAbsent": True, "fixtureProcessAbsent": True})
       self.db.save(self.evidence / "shutdown-34140-observation.json", logObservation)
@@ -816,6 +823,8 @@ class WindowsRehearsal:
                        and "Unexpected grants for taskcompass_phase14_migrate in taskcompass_phase14_test"
                        in item.get("reason", "") for item in priorFailures),
                    "The interrupted Stage 02 record lacks the reviewed writer-grant failure.")
+      self.require(record.get("resumeCheckpoint") == "stopped-fixture-observed",
+                   "Stage 02 is not at the reviewed stopped-fixture continuation checkpoint.")
       generations = self.state.get("fixtureGenerations", {})
       self.require(set(generations) == {str(port) for port in PORTS}
                    and set(generations.values()) == {"g02"},
@@ -888,6 +897,22 @@ class WindowsRehearsal:
          for path in sorted(self.stage_path(2).rglob("*")) if path.is_file() and not path.is_symlink()}
       self.require(priorStage02Evidence == actualStage02Evidence,
                    "Stage 02 diagnostic evidence changed after the interrupted recovery snapshot.")
+      priorResumeEvidence = {}
+      for directoryName in record.get("resumeEvidenceDirectories", []):
+         resumeRelative = Path(directoryName)
+         self.require(not resumeRelative.is_absolute() and len(resumeRelative.parts) == 1
+                      and re.fullmatch(r"02-resume-after-shutdown-\d{8}T\d{6}Z-\d+", directoryName)
+                      is not None,
+                      "A prior continuation evidence path is unsafe; preserve and inspect state.")
+         resumeDirectory = BASE / "evidence" / resumeRelative
+         self.require(resumeDirectory.is_dir() and not resumeDirectory.is_symlink(),
+                      "Prior continuation evidence is missing or unsafe.")
+         resumeFiles = sorted(resumeDirectory.rglob("*"))
+         self.require(all(not path.is_symlink() for path in resumeFiles),
+                      "Prior continuation evidence contains a symbolic link.")
+         priorResumeEvidence[directoryName] = {
+            path.relative_to(resumeDirectory).as_posix(): digest(path)
+            for path in resumeFiles if path.is_file()}
       failedRoot = BASE / "f"
       self.adapter.private(BASE)
       self.adapter.private(failedRoot)
@@ -916,12 +941,19 @@ class WindowsRehearsal:
       self.evidence.mkdir(exist_ok=False)
       priorLock = self.db.load(ownerPath)
       self.db.save(self.evidence / "prior-active-stage-owner.json", priorLock)
+      consoleLog = failedInstance.root / "launcher.log"
       serverLog = failedInstance.root / "server.log"
-      self.require(serverLog.is_file() and not serverLog.is_symlink(),
-                   "Fixture server log is missing or unsafe; preserve generation f.")
-      rawLog = serverLog.read_bytes()
-      self.save("shutdown-34140-server.log", rawLog)
-      observation = shutdown_log_observation(rawLog)
+      self.require(consoleLog.is_file() and not consoleLog.is_symlink()
+                   and serverLog.is_file() and not serverLog.is_symlink(),
+                   "Fixture launcher/server log is missing or unsafe; preserve generation f.")
+      rawConsoleLog = consoleLog.read_bytes()
+      rawServerLog = serverLog.read_bytes()
+      self.save("shutdown-34140-launcher.log", rawConsoleLog)
+      self.save("shutdown-34140-server.log", rawServerLog)
+      observation = shutdown_log_observation(rawConsoleLog)
+      observation["shutdownLogSource"] = "launcher.log (--console redirects messages to stdout/stderr)"
+      observation["serverLogShutdownCompleteMarkerPresent"] = \
+         shutdown_log_observation(rawServerLog)["shutdownCompleteMarkerPresent"]
       observation.update({"priorExecutionReported": "Failed fixture shutdown was not confirmed; preserve generation f.",
                           "shutdownCommandWasAcknowledgedByPriorExecution": True,
                           "listenerAbsent": True, "pidFileAbsent": True, "fixtureProcessAbsent": True,
@@ -931,8 +963,9 @@ class WindowsRehearsal:
       record.setdefault("resumeEvidenceDirectories", []).append(resumeDirectory)
       record["resumeCheckpoint"] = "stopped-fixture-observed"
       self.save_state()
+      print(f"Preserved shutdown evidence: {self.evidence}", flush=True)
       self.require(observation["shutdownCompleteMarkerPresent"],
-                   "The preserved server log has no normal shutdown marker; preserve state and request review.")
+                   "The preserved console launcher log has no normal shutdown marker; preserve state and request review.")
       self.db.save(self.evidence / "resume-source-transition.json", transition)
       self.db.save(self.evidence / "continuation-source-transition.json", {
          "from": interruptedRevision, "to": newRevision,
@@ -941,6 +974,7 @@ class WindowsRehearsal:
          "Migration004BytesReverified": True,
       })
       self.db.save(self.evidence / "recovered-stage02-evidence-sha256.json", priorStage02Evidence)
+      self.db.save(self.evidence / "prior-resume-evidence-sha256.json", priorResumeEvidence)
 
       owner = {"stage": 2, "processId": os.getpid(), "sourceRevision": newRevision,
                "continuation": "verified-shutdown-before-g02-provisioning"}
@@ -1244,14 +1278,21 @@ class WindowsRehearsal:
          time.sleep(0.25)
       else:
          raise RuntimeError(f"Fixture {port} did not shut down cleanly; preserve its datadir.")
+      consoleLog = old.root / "launcher.log"
       serverLog = old.root / "server.log"
-      self.require(serverLog.is_file() and not serverLog.is_symlink(),
-                   f"Fixture {port} server log is missing or unsafe; preserve its datadir.")
-      rawLog = serverLog.read_bytes()
-      self.save(f"shutdown-{port}-server.log", rawLog)
-      logObservation = shutdown_log_observation(rawLog)
+      self.require(consoleLog.is_file() and not consoleLog.is_symlink()
+                   and serverLog.is_file() and not serverLog.is_symlink(),
+                   f"Fixture {port} launcher/server log is missing or unsafe; preserve its datadir.")
+      rawConsoleLog = consoleLog.read_bytes()
+      rawServerLog = serverLog.read_bytes()
+      self.save(f"shutdown-{port}-launcher.log", rawConsoleLog)
+      self.save(f"shutdown-{port}-server.log", rawServerLog)
+      logObservation = shutdown_log_observation(rawConsoleLog)
+      logObservation["shutdownLogSource"] = "launcher.log (--console redirects messages to stdout/stderr)"
+      logObservation["serverLogShutdownCompleteMarkerPresent"] = \
+         shutdown_log_observation(rawServerLog)["shutdownCompleteMarkerPresent"]
       self.require(logObservation["shutdownCompleteMarkerPresent"],
-                   f"Fixture {port} log lacks a normal shutdown marker; preserve its datadir.")
+                   f"Fixture {port} console launcher log lacks a normal shutdown marker; preserve its datadir.")
       logObservation.update({"shutdownCommandReturned": True, "listenerAbsent": True,
                              "pidFileAbsent": True, "fixtureProcessAbsent": True})
       self.db.save(self.evidence / f"shutdown-{port}-observation.json", logObservation)

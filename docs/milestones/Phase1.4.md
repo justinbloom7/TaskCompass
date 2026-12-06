@@ -2037,3 +2037,53 @@ affected suite and adjacent checks were rerun successfully. This Linux host
 has neither `pwsh` nor Windows PowerShell, so native parsing/execution of the
 new Windows `process-status` guard remains unverified until the owner's
 Windows run. No PowerShell installation was attempted.
+
+
+## 2026-12-06 — Windows shutdown marker source correction
+
+The owner ran the guarded continuation. It stopped with
+`The preserved server log has no normal shutdown marker; preserve state and request review.`
+and reported Stage 01 **PASS**, Stage 02 **BLOCKED**, Stages 03–08 **NOT RUN**.
+The continuation did not send another shutdown or provision `g02`. It saved
+a diagnostic continuation record before stopping; the active Stage 02 lock and
+generation `f` must remain preserved.
+
+**Confirmed root cause:** the Windows fixture starts `mysqld.exe` with
+`--console`; the Windows adapter redirects both stdout and stderr to
+`launcher.log`. Its option file also sets `log-error=server.log`. MariaDB's
+Windows option documentation states that `--console` writes log messages to
+stdout/stderr and takes precedence over `--log-error` when both are specified
+([MariaDB `--console` option](https://mariadb.com/docs/server/server-management/starting-and-stopping-mariadb/mariadbd-options#console)).
+The continuation searched `server.log`, which is not the authoritative
+console stream for this fixture. The prior attempt's control flow and absent
+marker in `server.log` therefore did not establish an abnormal database
+shutdown; the correct stream has not yet been read by the corrected package.
+
+The correction now copies both `launcher.log` and `server.log`, requires the
+normal shutdown marker in `launcher.log`, and records whether it also appears
+in `server.log`. The same correction applies to the initial Stage 02 recovery
+and later fixture replacement helper. The failure report prints the exact
+preserved evidence directory. Before proceeding, the continuation validates
+all prior continuation evidence directories and records their hashes, checks
+the Windows recovery process is gone, and still does not issue another
+shutdown. It will continue provisioning only if the launcher log contains the
+normal marker and all existing identity, port, source, Stage 01 and evidence
+checks pass.
+
+Focused Linux offline checks after this correction:
+`Phase14WindowsPackageTests.py` 14 PASS,
+`Phase13WindowsValidationMocks.py` 10 PASS,
+`Phase14RehearsalChecks.py` 6 PASS, Python compilation PASS, Bash syntax PASS,
+and `git diff --check` PASS. These tests verify source routing and the
+failure-path guards only; the Windows PowerShell query and MariaDB log routing
+remain unverified natively. No database operation was run by the Linux agent.
+
+The new correction is local and must be published before the owner retries.
+The next command is still the guarded continuation:
+
+```bash
+./scripts/phase14/recover-windows-stage02.sh --resume-after-shutdown
+```
+
+Stage 02 remains **BLOCKED** until that native run reports PASS. Stage C remains
+unaccepted; weighted accepted progress remains **12%**.

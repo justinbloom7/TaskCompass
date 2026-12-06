@@ -91,6 +91,11 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertIn("continuationChanges = git_changed_paths(interruptedRevision, newRevision)",
                     source[resumeStart:resumeEnd])
       self.assertIn('"continuation-source-transition.json"', source[resumeStart:resumeEnd])
+      self.assertIn('consoleLog = failedInstance.root / "launcher.log"', source[resumeStart:resumeEnd])
+      self.assertIn('"shutdown-34140-launcher.log"', source[resumeStart:resumeEnd])
+      windowsAdapter = (ROOT / "scripts/phase13/windows-db-validation.py").read_text(encoding="utf-8")
+      self.assertIn('return [f"--defaults-file={self.config}", "--console"]', windowsAdapter)
+      self.assertIn('log-error="{(self.root / "server.log").as_posix()}"', windowsAdapter)
 
    def testOnlyKnownPreDatabaseStage01EvidenceFailureCanBeRetried(self):
       known = {"status": "FAIL", "reason":
