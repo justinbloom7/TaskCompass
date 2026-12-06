@@ -20,6 +20,20 @@ VAULT_PATH = BASE / "credential-vault.dpapi"
 STATE_PATH = BASE / "results.json"
 LINUX_PIN = "89f958e31f19472ad9cd37fe5ec89fb4d0a4b178"
 LEGACY_PIN = "228fb37ca2cca22bddaa16610185930e491e7581"
+MIGRATION_004_PATH = "migrations/mariadb/004_AllocationsAndPreferences.sql"
+APPROVED_SOURCE_CHANGES = frozenset({
+   "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
+   "scripts/phase13/windows-db-guard.ps1", "scripts/phase13/windows-db-validation.py",
+   "scripts/phase14/ProvisionFixture.py", "scripts/phase14/WindowsExecution.py",
+   "scripts/phase14/WindowsSecretVault.py", "scripts/phase14/windows-execution.sh",
+   "scripts/phase14/01-windows-build.sh", "scripts/phase14/02-windows-provision.sh",
+   "scripts/phase14/03-windows-schema3.sh", "scripts/phase14/04-windows-backup-restore.sh",
+   "scripts/phase14/05-windows-migrate.sh", "scripts/phase14/06-windows-compatibility.sh",
+   "scripts/phase14/07-windows-constraints.sh", "scripts/phase14/08-windows-recovery.sh",
+   "scripts/phase14/diagnose-windows-grants.sh", "scripts/phase14/recover-windows-stage02.sh",
+   "tests/Phase13WindowsValidationMocks.py", "tests/Phase14RehearsalChecks.py",
+   "tests/Phase14WindowsPackageTests.py",
+})
 READER = "taskcompass_phase14_read"
 WRITER = "taskcompass_phase14_migrate"
 LEGACY_USER = "taskcompass_phase13_test"
@@ -69,6 +83,16 @@ def digest(path):
       for block in iter(lambda: stream.read(1024 * 1024), b""):
          value.update(block)
    return value.hexdigest()
+
+
+def git_changed_paths(baseRevision, targetRevision=None):
+   command = ["git", "diff", "--name-only", baseRevision]
+   if targetRevision is not None:
+      command.append(targetRevision)
+   result = subprocess.run(command,
+                           cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           encoding="utf-8", check=True)
+   return set(result.stdout.splitlines())
 
 
 def status_summary(state):
@@ -259,24 +283,15 @@ class WindowsRehearsal:
       self.require(not status.stdout, "Use a clean reviewed checkout so the execution pin is reproducible.")
       self.require(subprocess.run(["git", "merge-base", "--is-ancestor", LINUX_PIN, pin], cwd=REPO).returncode == 0,
                    "Checkout does not contain the tested Linux migration source pin.")
-      changed = subprocess.run(["git", "diff", "--name-only", LINUX_PIN, pin], cwd=REPO,
-                               stdout=subprocess.PIPE, check=True).stdout.decode("utf-8").splitlines()
-      approvedChanges = {
-         "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
-         "scripts/phase13/windows-db-guard.ps1", "scripts/phase14/ProvisionFixture.py",
-         "scripts/phase13/windows-db-validation.py",
-         "scripts/phase14/WindowsExecution.py", "scripts/phase14/WindowsSecretVault.py",
-         "scripts/phase14/windows-execution.sh",
-         "scripts/phase14/01-windows-build.sh", "scripts/phase14/02-windows-provision.sh",
-         "scripts/phase14/03-windows-schema3.sh", "scripts/phase14/04-windows-backup-restore.sh",
-         "scripts/phase14/05-windows-migrate.sh", "scripts/phase14/06-windows-compatibility.sh",
-         "scripts/phase14/07-windows-constraints.sh", "scripts/phase14/08-windows-recovery.sh",
-         "scripts/phase14/diagnose-windows-grants.sh",
-         "scripts/phase14/recover-windows-stage02.sh",
-         "tests/Phase14RehearsalChecks.py", "tests/Phase14WindowsPackageTests.py",
-      }
-      self.require(set(changed) <= approvedChanges,
-                   f"Unreviewed source changes since Linux test pin: {changed}")
+      changed = git_changed_paths(LINUX_PIN, pin)
+      unreviewed = changed - APPROVED_SOURCE_CHANGES
+      self.require(not unreviewed,
+                   f"Unreviewed source changes since Linux test pin: {sorted(unreviewed)}")
+      testedMigration = subprocess.run(["git", "show", f"{LINUX_PIN}:{MIGRATION_004_PATH}"],
+                                       cwd=REPO, stdout=subprocess.PIPE, check=True).stdout
+      currentMigration = (REPO / MIGRATION_004_PATH).read_bytes()
+      self.require(currentMigration == testedMigration,
+                   "Migration 004 differs from the SQL tested at the Linux source pin.")
       return pin
 
    def begin(self, number):
@@ -634,19 +649,10 @@ class WindowsRehearsal:
       self.require(self.state.get("buildRevision") == oldRevision,
                    "Stage 01 build and original fixture revisions differ.")
       newRevision = self.assert_run_pin()
-      diff = subprocess.run(["git", "diff", "--name-only", oldRevision, newRevision], cwd=REPO,
-                            stdout=subprocess.PIPE, check=True).stdout.decode("utf-8").splitlines()
-      allowed = {
-         "scripts/phase13/windows-db-validation.py", "scripts/phase13/windows-db-guard.ps1",
-         "scripts/phase14/ProvisionFixture.py", "scripts/phase14/WindowsExecution.py",
-         "scripts/phase14/WindowsSecretVault.py", "scripts/phase14/windows-execution.sh",
-         "scripts/phase14/diagnose-windows-grants.sh", "scripts/phase14/recover-windows-stage02.sh",
-         "tests/Phase13WindowsValidationMocks.py", "tests/Phase14RehearsalChecks.py",
-         "tests/Phase14WindowsPackageTests.py", "docs/milestones/Phase1.4.md",
-         "docs/phase1.4/NativeRehearsal.md",
-      }
-      self.require(set(diff) <= allowed,
-                   f"Stage 02 recovery source contains changes outside fixture tooling: {diff}")
+      diff = git_changed_paths(oldRevision, newRevision)
+      unreviewed = diff - APPROVED_SOURCE_CHANGES
+      self.require(not unreviewed,
+                   f"Stage 02 recovery source contains unreviewed changes: {sorted(unreviewed)}")
       self.setup_adapter()
       installation = self.db.load(BASE / "installation.json")
       self.require(self.adapter.discover() == installation,
@@ -724,7 +730,7 @@ class WindowsRehearsal:
       self.db.save(recoveryEvidence / "preserved-writer-identity.json", actualWriterIdentity)
       self.db.save(recoveryEvidence / "preserved-admin-identity.json", adminIdentity)
       self.db.save(recoveryEvidence / "source-transition.json", {
-         "from": oldRevision, "to": newRevision, "changedPaths": diff,
+         "from": oldRevision, "to": newRevision, "changedPaths": sorted(diff),
          "Stage01BinaryHashesVerified": True,
          "embeddedMigration004Verified": True,
       })

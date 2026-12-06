@@ -1750,3 +1750,106 @@ grant, process, listener, source, evidence or restoration check differs, it
 stops and preserves all state. After replacement, Stage 02 must pass before
 Stages 03–08 may continue. No actual development/user database migration or
 Git publication is included.
+
+## 2026-12-05 — Windows source reconciliation gate correction
+
+The owner reported that both `diagnose-windows-grants.sh` and
+`recover-windows-stage02.sh` stopped with `Unreviewed source changes since
+Linux test pin`. I compared the actual repository paths from Linux-tested pin
+`89f958e31f19472ad9cd37fe5ec89fb4d0a4b178` to current `HEAD`
+`cac06e34110f4a5fbf5016a5d03f465b30c7fe9a` (also current branch upstream),
+and to the owner-reported Stage 01 revision
+`5d5ffa69c7452dccf7918580435d5ffa34573cba`.
+
+**Confirmed root cause:** the main `assert_run_pin()` allowlist omitted exactly
+`tests/Phase13WindowsValidationMocks.py`, despite the approved Phase 1.4
+Windows validation adapter and its tests being among the reviewed Stage C
+corrections. The complete Linux-pin-to-HEAD diff has 21 paths. The other 20
+paths were already in the exact allowlist. The recovery routine had a second,
+narrow allowlist which already included this test path, but recovery calls the
+main gate first, so it could not reach that check. This was a test-infrastructure
+source reconciliation defect, not a database, MariaDB or permission result.
+
+The correction adds that single exact path to the explicit allowlist and makes
+the main diagnostic and recovery checks share the same named set and Git-path
+comparison helper. No directory wildcard or blanket bypass was introduced.
+The gate still requires the Linux pin to be an ancestor and a clean Windows
+checkout. It now also compares the working `004_AllocationsAndPreferences.sql`
+bytes directly to the SQL at the Linux-tested pin. The Stage 01 binary hashes
+and embedded migration comparison remain required by recovery. Thus the
+reviewed Windows-only scripts, adapter, tests and documentation can advance
+without permitting application or migration SQL changes.
+
+### Actual repository reconciliation evidence
+
+The focused test now queries Git in this checkout rather than supplying mocked
+path lists. It checks both committed (`HEAD`) and tracked working-tree paths
+against the Linux pin, checks the actual Stage 01 revision delta, confirms the
+recovery and Phase 1.3 adapter test paths are in the reviewed set, and compares
+Migration 004 bytes at the Linux pin, Stage 01 revision and working tree.
+Observed before this correction:
+
+| Comparison | Result |
+| --- | --- |
+| Linux pin → `HEAD` | 21 changed paths; the prior main allowlist missed only `tests/Phase13WindowsValidationMocks.py`. |
+| Linux pin → working tree | Same 21 paths; no untracked package files. |
+| Stage 01 revision → `HEAD` | 12 changed paths, all within the explicit reviewed path set. |
+| Migration 004: Linux pin vs Stage 01 vs working tree | Byte-identical. |
+| `HEAD` vs `origin/jb_20261204_ms1p4` | Both `cac06e34110f4a5fbf5016a5d03f465b30c7fe9a`. |
+
+The Linux pin → current-source set is precisely: `docs/milestones/Phase1.4.md`,
+`docs/phase1.4/NativeRehearsal.md`, `scripts/phase13/windows-db-guard.ps1`,
+`scripts/phase13/windows-db-validation.py`, all eight numbered
+`scripts/phase14/0*-windows-*.sh` entry points, `scripts/phase14/ProvisionFixture.py`,
+`scripts/phase14/WindowsExecution.py`, `scripts/phase14/WindowsSecretVault.py`,
+`scripts/phase14/diagnose-windows-grants.sh`,
+`scripts/phase14/recover-windows-stage02.sh`,
+`scripts/phase14/windows-execution.sh`, `tests/Phase13WindowsValidationMocks.py`,
+`tests/Phase14RehearsalChecks.py` and `tests/Phase14WindowsPackageTests.py`.
+
+Review of both helper paths and all numbered entry points found no additional
+stale source revision assumption. Both helpers use the shared launcher and
+central gate. The diagnostic remains read-only with respect to MariaDB and
+does not reset Stage 01. Recovery separately validates Stage 01's sealed
+evidence and binary/migration hashes, exact Stage 02 failure reason, saved
+fixture identity and grants, diagnostic result, expected process/listener,
+and free replacement ports before any shutdown or provisioning. The numbered
+runner preserves PASS evidence and blocks replay of failed/interrupted stages;
+Stage 01 PASS plus Stage 02 FAIL is handled only by the dedicated recovery
+path, not by restarting Stage 01. Owner-provided output indicates the two
+rejected invocations stopped at the source gate; the Linux agent cannot inspect
+the Windows fixture directly. No new shutdown, provisioning, restore or native
+database operation was executed for this correction.
+
+Focused Linux offline verification after correction:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 12 tests — PASS (includes actual Git path and migration-byte comparisons)
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 10 tests — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/ProvisionFixture.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14RehearsalChecks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/0*-windows-*.sh scripts/phase14/diagnose-windows-grants.sh scripts/phase14/recover-windows-stage02.sh
+PASS
+git diff --check
+PASS
+```
+
+These results establish reconciliation against actual local Git history and
+tree, not native Windows execution. The corrected source is not yet published
+or executed on Windows. Windows remains owner-reported Stage 01 **PASS**,
+Stage 02 **FAIL**, Stages 03–08 **NOT RUN**. All prior fixture, backup, log and
+diagnostic preservation requirements remain in force. Stage C is not accepted;
+accepted weighted progress remains **12%**.
+
+### Next Windows checkpoint
+
+After publishing the reviewed correction as a clean checkout, run the existing
+read-only Stage 02 grant diagnostic once. It validates source reconciliation
+and confirms whether the preserved `f/34140` fixture still has the exact
+expected default PUBLIC grants. It does not repeat Stage 01 or alter the
+fixture. Any recovery remains separately approval-gated; a successful
+diagnostic alone does not authorize shutdown or replacement.

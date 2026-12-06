@@ -3,6 +3,7 @@
 """Offline packaging, checkpoint, and credential-vault checks."""
 import importlib.util
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -89,6 +90,39 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(runner.stage_path(1), execution.BASE / "evidence" / "01")
       source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
       self.assertNotIn("self.BASE", source)
+
+   def testSourceReconciliationAgainstActualLinuxPinStage01AndCurrentTree(self):
+      revisions = (execution.LINUX_PIN, "5d5ffa69c7452dccf7918580435d5ffa34573cba")
+      for revision in revisions:
+         self.assertEqual(subprocess.run(["git", "merge-base", "--is-ancestor", revision, "HEAD"],
+                                         cwd=ROOT).returncode, 0, revision)
+         committedChanges = execution.git_changed_paths(revision, "HEAD")
+         workingTreeChanges = execution.git_changed_paths(revision)
+         self.assertLessEqual(committedChanges, execution.APPROVED_SOURCE_CHANGES,
+                              f"HEAD contains unreviewed paths from {revision}: "
+                              f"{sorted(committedChanges - execution.APPROVED_SOURCE_CHANGES)}")
+         self.assertLessEqual(workingTreeChanges, execution.APPROVED_SOURCE_CHANGES,
+                              f"Working tree contains unreviewed paths from {revision}: "
+                              f"{sorted(workingTreeChanges - execution.APPROVED_SOURCE_CHANGES)}")
+      untracked = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"],
+                                 cwd=ROOT, stdout=subprocess.PIPE, check=True,
+                                 encoding="utf-8").stdout.splitlines()
+      self.assertFalse(untracked, f"Untracked source paths are outside the reconciled diff: {untracked}")
+
+      linuxMigration = subprocess.run(
+         ["git", "show", f"{execution.LINUX_PIN}:{execution.MIGRATION_004_PATH}"],
+         cwd=ROOT, stdout=subprocess.PIPE, check=True).stdout
+      currentMigration = (ROOT / execution.MIGRATION_004_PATH).read_bytes()
+      stage01Migration = subprocess.run(
+         ["git", "show", f"5d5ffa69c7452dccf7918580435d5ffa34573cba:"
+          f"{execution.MIGRATION_004_PATH}"],
+         cwd=ROOT, stdout=subprocess.PIPE, check=True).stdout
+      self.assertEqual(currentMigration, linuxMigration)
+      self.assertEqual(currentMigration, stage01Migration)
+
+      tracked = execution.git_changed_paths(execution.LINUX_PIN, "HEAD")
+      self.assertIn("tests/Phase13WindowsValidationMocks.py", tracked)
+      self.assertIn("scripts/phase14/recover-windows-stage02.sh", tracked)
 
    def testFixturePortSelectsItsExactSchema(self):
       self.assertEqual(execution.schema_for_port(34140), "taskcompass_phase14_test")
