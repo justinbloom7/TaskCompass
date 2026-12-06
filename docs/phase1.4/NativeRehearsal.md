@@ -767,6 +767,34 @@ per-port detail while retaining the first-instance diagnostic gate, slow-child
 heartbeats, and full failure diagnostics. The Stage 02 final summary remains
 the useful success report.
 
+#### Stage 03 source-checkpoint mismatch and safe retry
+
+On 2026-12-06, the owner ran
+`./scripts/phase14/03-windows-schema3.sh --verbose`. Stage 01 and Stage 02
+remained PASS; Stage 03 was recorded FAIL because the checkout revision no
+longer exactly matched the source revision stored by Stage 02 recovery. The
+reported current revision was `31ac0b23b8e98a789668cf0866b59f1cc68b1bc9`.
+The failure occurred in `ready()` before secret loading, fixture connection,
+or Stage 03 SQL. The additional verbose-mode change was source-only and was
+already within the approved Phase 14 script/test path set, but readiness still
+used the obsolete exact-revision rule. Therefore Stage 03's failure does not
+indicate a database failure or any Stage 03 database mutation.
+
+The readiness gate now accepts a clean descendant checkout only after checking
+the existing Linux source pin, path allowlist since both the native build and
+source checkpoint, and unchanged Migration 004 bytes. Before Stage 03 proceeds,
+it re-verifies the Stage 01 evidence, native executable hashes and embedded
+migration bytes. A narrowly scoped retry recognizes only this exact Stage 03
+preflight failure reason, verifies the completed Stage 01 and 02 evidence and
+the stored source/build pins, records hashes of the failed Stage 03 evidence,
+and uses a new Stage 03 evidence directory. It updates the source checkpoint
+while retaining the Stage 01 build revision; it does not re-run Stage 01/02,
+replace fixtures, or permit unrelated application/SQL changes. Any failed
+guard leaves the existing failure state/evidence for review. The retry has not
+been run natively. Once this reviewed source is published, the owner may rerun
+the same `03-windows-schema3.sh --verbose` command; Stage 03 remains FAIL until
+that native execution succeeds. Stages 04–08 remain NOT RUN.
+
 #### Owner-reported g03 bootstrap failure and correction
 
 On 2026-12-06, the owner ran the approved g03 command. Native initialization

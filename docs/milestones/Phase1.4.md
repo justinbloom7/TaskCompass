@@ -2519,3 +2519,75 @@ owner-reported **PASS**; Stages 03–08 remain **NOT RUN**. The owner can use
 `./scripts/phase14/03-windows-schema3.sh --verbose` for Stage 03 after the
 reviewed change is published. No database or fixture operation was run, and
 no Git publication or Stage D work was performed.
+
+## 2026-12-06 — Owner-reported Stage 03 source-checkpoint failure and correction
+
+The owner ran `./scripts/phase14/03-windows-schema3.sh --verbose`. The reported
+status remained Stage 01 **PASS**, Stage 02 **PASS**, Stage 03 **FAIL**, and
+Stages 04–08 **NOT RUN**. The output showed a clean Git checkout at
+`31ac0b23b8e98a789668cf0866b59f1cc68b1bc9`, then failed with
+`Checkout changed after the reviewed native build; preserve evidence and stop.`
+This confirms that the old readiness gate demanded exact equality with the
+source pin recorded at Stage 02, despite the intervening approved verbose-mode
+script/test update. The error occurred before secret loading or Stage 03
+database work. No Stage 03 database operation was attempted; the failure is a
+test-harness checkpoint defect, not a MariaDB or migration failure.
+
+### Correction and guards
+
+The readiness gate now reconciles the current clean checkout against the
+approved Linux test pin and the saved native build/source checkpoints. It
+rejects paths outside the existing allowlist and verifies the unchanged
+Migration 004 against both the Linux pin and Stage 01 evidence, including the
+embedded migration bytes in the already-built executable. It preserves the
+Stage 01 build revision separately from a later approved source checkpoint.
+
+The exact known Stage 03 preflight failure has a narrow automatic retry path.
+It requires Stage 01 and 02 to remain verified PASS, no active/interrupted
+stage lock, matching recorded source/build pins, a clean descendant checkout,
+approved path changes only, intact Stage 01 binaries/evidence, and unchanged
+migration bytes. It hashes and preserves the failed Stage 03 evidence, stores a
+source transition record, and starts the retry in a unique Stage 03 evidence
+directory. It does not re-run Stage 01/02 or replace database fixtures. The
+retry cannot handle any other failure reason; all other failures remain
+blocked for review.
+
+Changed source files: `scripts/phase14/WindowsExecution.py`,
+`tests/Phase14WindowsPackageTests.py`,
+`docs/phase1.4/NativeRehearsal.md`, and this milestone record. No SQL, schema,
+database, fixture, or Stage D implementation changed.
+
+Focused offline verification on Linux:
+
+```text
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 15 tests — PASS
+python3 tests/Phase14WindowsPackageTests.py
+Ran 22 tests — PASS (includes exact-failure retry preservation, rejection of
+unapproved application changes, actual current Git diff reconciliation and
+unchanged Migration 004 checks)
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/recover-windows-stage02.sh scripts/phase14/0*-windows-*.sh
+PASS
+git diff --check
+PASS
+```
+
+These checks are offline and do not establish native Windows Stage 03 success.
+The owner must publish the reviewed correction before retrying the same command:
+`./scripts/phase14/03-windows-schema3.sh --verbose`. The retry path verifies its
+guards, records a new evidence attempt, and proceeds with Stage 03 only if all
+guards pass. Preserve the original Stage 03 evidence. Current owner-reported
+Windows state remains Stage 01 **PASS**, Stage 02 **PASS**, Stage 03 **FAIL**,
+Stages 04–08 **NOT RUN**. Stage C is not accepted; accepted Phase 1.4 progress
+remains **12%**. No native database test, actual database operation, Windows
+execution, Stage D work, or Git publication was performed in this correction.
+
+The first focused rerun after adding private ACL application to the new evidence
+directory exposed a test-fixture defect: the retry unit fixture had no adapter
+stub for that method. The offline fixture now models the adapter's `private()`
+call; production ACL behavior was not weakened. The corrected package suite
+then passed all 22 tests, along with module compilation and `git diff --check`.

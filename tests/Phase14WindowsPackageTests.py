@@ -24,6 +24,38 @@ execution = load("phase14_windows_execution", ROOT / "scripts/phase14/WindowsExe
 vaultModule = load("phase14_windows_secret_vault", ROOT / "scripts/phase14/WindowsSecretVault.py")
 
 
+def make_stage03_retry_runner(base):
+   evidence = base / "evidence"
+   for name in ("01", "02", "03"):
+      (evidence / name).mkdir(parents=True, exist_ok=True)
+   failedEvidence = evidence / "03" / "preflight.log"
+   failedEvidence.write_text("source mismatch before database access\n", encoding="utf-8")
+   state = {"sourceRevision": "old-pin", "buildRevision": "old-pin", "stages": {
+      "1": {"status": "PASS", "evidenceDirectory": "01"},
+      "2": {"status": "PASS", "evidenceDirectory": "02"},
+      "3": {"status": "FAIL", "startedAt": "started", "finishedAt": "failed",
+            "reason": execution.STAGE_READINESS_SOURCE_MISMATCH},
+   }}
+   runner = execution.WindowsRehearsal()
+   runner.state = state
+   runner.lockPath = base / "active-stage"
+   runner.verify_completed_stage = lambda _number: True
+   runner.assert_run_pin = lambda: "new-pin"
+   class Adapter:
+      @staticmethod
+      def private(_path):
+         return None
+   class Database:
+      @staticmethod
+      def save(path, value):
+         Path(path).write_text(json.dumps(value, indent=3, sort_keys=True) + "\n", encoding="utf-8")
+   runner.setup_adapter = lambda: setattr(runner, "db", Database())
+   runner.adapter = Adapter()
+   runner.verify_stage01_artifacts = lambda: {
+      "migration004": execution.digest(ROOT / execution.MIGRATION_004_PATH)}
+   return runner, failedEvidence
+
+
 class WindowsPackageTests(unittest.TestCase):
    def testStage02ConsoleCondensesLaterPortDetailsButRetainsHeartbeats(self):
       runner = execution.WindowsRehearsal()
@@ -55,6 +87,45 @@ class WindowsPackageTests(unittest.TestCase):
       with patch("sys.stdout", output):
          detailed.progress("Port 34141: detailed fixture check.")
       self.assertIn("Port 34141", output.getvalue())
+
+   def testStage03SourceMismatchRetryPreservesFailureAndBuildPin(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         runner, failedEvidence = make_stage03_retry_runner(base)
+         originalHash = execution.digest(failedEvidence)
+         with patch.object(execution, "BASE", base), \
+              patch.object(execution, "STATE_PATH", base / "results.json"), \
+              patch.object(execution, "git_changed_paths",
+                           return_value={"scripts/phase14/WindowsExecution.py"}), \
+              patch.object(execution, "checked_process",
+                           side_effect=lambda args, **_kwargs:
+                           subprocess.CompletedProcess(args, 0, b"", b"")), \
+              patch("sys.stdout", io.StringIO()):
+            runner.retry_stage03_source_gate()
+         self.assertEqual(runner.state["sourceRevision"], "new-pin")
+         self.assertEqual(runner.state["buildRevision"], "old-pin")
+         self.assertEqual(runner.state["stages"]["3"]["status"], "NOT RUN")
+         self.assertEqual(runner.state["stages"]["3"]["priorFailures"][0]["reason"],
+                          execution.STAGE_READINESS_SOURCE_MISMATCH)
+         self.assertEqual(execution.digest(failedEvidence), originalHash)
+         self.assertTrue((base / "results.json").is_file())
+
+   def testStage03SourceMismatchRetryRejectsApplicationChanges(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         runner, _failedEvidence = make_stage03_retry_runner(base)
+         with patch.object(execution, "BASE", base), \
+              patch.object(execution, "STATE_PATH", base / "results.json"), \
+              patch.object(execution, "git_changed_paths", return_value={"src/domain/Task.cpp"}), \
+              patch.object(execution, "checked_process",
+                           side_effect=lambda args, **_kwargs:
+                           subprocess.CompletedProcess(args, 0, b"", b"")), \
+              patch("sys.stdout", io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "unreviewed source paths"):
+               runner.retry_stage03_source_gate()
+         self.assertEqual(runner.state["sourceRevision"], "old-pin")
+         self.assertEqual(runner.state["stages"]["3"]["status"], "FAIL")
+         self.assertFalse((base / "results.json").exists())
 
    def testEightNumberedEntrypointsAndStageOrder(self):
       files = sorted((ROOT / "scripts/phase14").glob("[0-9][0-9]-windows-*.sh"))

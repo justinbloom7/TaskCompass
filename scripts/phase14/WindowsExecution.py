@@ -22,6 +22,8 @@ STATE_PATH = BASE / "results.json"
 LINUX_PIN = "89f958e31f19472ad9cd37fe5ec89fb4d0a4b178"
 LEGACY_PIN = "228fb37ca2cca22bddaa16610185930e491e7581"
 MIGRATION_004_PATH = "migrations/mariadb/004_AllocationsAndPreferences.sql"
+STAGE_READINESS_SOURCE_MISMATCH = \
+   "Checkout changed after the reviewed native build; preserve evidence and stop."
 APPROVED_SOURCE_CHANGES = frozenset({
    "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
    "scripts/phase13/windows-db-guard.ps1", "scripts/phase13/windows-db-validation.py",
@@ -526,7 +528,14 @@ class WindowsRehearsal:
             reason = "one or more preceding stages are not PASS"
          self.print_summary()
          raise RuntimeError(f"Stage {number:02d} BLOCKED: {reason}.")
-      self.evidence = self.stage_path(number)
+      retryEvidence = record.get("retryEvidenceDirectory")
+      if retryEvidence is None:
+         self.evidence = self.stage_path(number)
+      else:
+         self.require(number == 3 and isinstance(retryEvidence, str)
+                      and re.fullmatch(r"03-source-retry-\d{8}T\d{6}Z-\d+", retryEvidence) is not None,
+                      f"Stage {number:02d} retry evidence path is invalid; preserve state.")
+         self.evidence = BASE / "evidence" / retryEvidence
       if retryInitialStage01:
          self.require(self.evidence.is_dir() and not self.evidence.is_symlink()
                       and not any(path.is_file() or path.is_symlink()
@@ -544,6 +553,67 @@ class WindowsRehearsal:
       self.save_state()
       print(f"Stage {number:02d}: {STAGES[number][0]} — {self.evidence}", flush=True)
       return True
+
+   def retry_stage03_source_gate(self):
+      self.stage = 3
+      record = self.status(3)
+      self.require(record.get("status") == "FAIL"
+                   and record.get("reason") == STAGE_READINESS_SOURCE_MISMATCH,
+                   "Stage 03 automatic retry is limited to the recorded source-checkpoint preflight failure.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active or interrupted stage lock exists; preserve state and stop.")
+      self.require(self.status(1).get("status") == "PASS" and self.status(2).get("status") == "PASS"
+                   and self.verify_completed_stage(1) and self.verify_completed_stage(2),
+                   "Stage 01 or 02 PASS evidence is missing or changed; preserve state and stop.")
+      sourceRevision = self.state.get("sourceRevision")
+      buildRevision = self.state.get("buildRevision")
+      self.require(sourceRevision and buildRevision and sourceRevision == buildRevision,
+                   "Recorded source/build pins differ before Stage 03 retry; preserve state and stop.")
+      self.require(checked_process(["git", "merge-base", "--is-ancestor", sourceRevision, "HEAD"],
+                                   cwd=REPO, tag="Stage 03 retry checkpoint ancestry check").returncode == 0,
+                   "Current source does not descend from the recorded Stage 02 checkpoint.")
+      currentRevision = self.assert_run_pin()
+      self.require(checked_process(["git", "merge-base", "--is-ancestor", buildRevision, currentRevision],
+                                   cwd=REPO, tag="Stage 03 retry source ancestry check").returncode == 0,
+                   "Current source is not a descendant of the Stage 02 review pin.")
+      changed = git_changed_paths(buildRevision, currentRevision)
+      self.require(not (changed - APPROVED_SOURCE_CHANGES),
+                   f"Stage 03 retry contains unreviewed source paths: "
+                   f"{sorted(changed - APPROVED_SOURCE_CHANGES)}")
+
+      self.setup_adapter()
+      retryEvidence = BASE / "evidence" / (
+         "03-source-reconciliation-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+         + f"-{os.getpid()}-{time.time_ns()}")
+      retryEvidence.mkdir(exist_ok=False)
+      self.adapter.private(retryEvidence)
+      self.evidence = retryEvidence
+      stage03Evidence = self.stage_path(3)
+      self.require(stage03Evidence.is_dir() and not stage03Evidence.is_symlink(),
+                   "The failed Stage 03 evidence directory is missing or unsafe.")
+      priorStage03Hashes = tree_hashes(stage03Evidence)
+      self.db.save(retryEvidence / "prior-stage03-evidence-hashes.json", priorStage03Hashes)
+      self.db.save(retryEvidence / "source-transition.json", {
+         "from": sourceRevision, "to": currentRevision, "changedPaths": sorted(changed),
+         "allChangedPathsApproved": True, "LinuxPinAndCurrentMigration004Equal": True,
+      })
+      binaryHashes = self.verify_stage01_artifacts()
+      self.require(binaryHashes["migration004"] == digest(REPO / MIGRATION_004_PATH),
+                   "Stage 01 Migration 004 evidence differs; preserve state and stop.")
+
+      priorFailures = list(record.get("priorFailures", []))
+      priorFailures.append({key: record[key] for key in ("status", "startedAt", "finishedAt", "reason")
+                            if key in record} | {"evidenceHashes": priorStage03Hashes})
+      retryName = "03-source-retry-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+      self.state["sourceRevision"] = currentRevision
+      self.state["stages"]["3"] = {"status": "NOT RUN", "priorFailures": priorFailures,
+                                    "retryEvidenceDirectory": retryName,
+                                    "sourceReconciliationEvidence": retryEvidence.relative_to(
+                                       BASE / "evidence").as_posix()}
+      self.save_state()
+      self.progress("Stage 03 preflight-only retry authorized by exact failure reason; "
+                    "allowlisted source transition and Stage 01 artifacts verified. "
+                    f"Original failure evidence retained; reconciliation evidence: {retryEvidence}.")
 
    def finish(self, number, status, reason=None):
       record = self.state["stages"].setdefault(str(number), {})
@@ -577,6 +647,8 @@ class WindowsRehearsal:
             self.initialize()
       else:
          self.load_state()
+      if number == 3 and self.status(3).get("reason") == STAGE_READINESS_SOURCE_MISMATCH:
+         self.retry_stage03_source_gate()
       if not self.begin(number):
          return
       try:
@@ -717,16 +789,41 @@ class WindowsRehearsal:
       self.save_state()
 
    def ready(self, expectedStage):
-      self.require(self.state.get("sourceRevision") == self.state.get("buildRevision"),
-                   "Current source revision differs from the built review pin.")
-      currentPin = checked_process(["git", "rev-parse", "HEAD"], cwd=REPO,
-                                   tag="Stage readiness Git revision check", evidence=self.evidence).stdout.decode("ascii").strip()
-      currentStatus = checked_process(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
-                                      tag="Stage readiness Git checkout check", evidence=self.evidence).stdout
-      self.require(currentPin == self.state["sourceRevision"] and not currentStatus,
-                   "Checkout changed after the reviewed native build; preserve evidence and stop.")
+      sourceRevision = self.state.get("sourceRevision")
+      buildRevision = self.state.get("buildRevision")
+      self.require(sourceRevision and buildRevision,
+                   "Source/build review pins are missing; preserve evidence and stop.")
+      currentPin = self.assert_run_pin()
+      self.require(checked_process(["git", "merge-base", "--is-ancestor", buildRevision, currentPin],
+                                   cwd=REPO, tag="Stage readiness build ancestry check",
+                                   evidence=self.evidence).returncode == 0,
+                   "Current source is not descended from the reviewed native build pin.")
+      self.require(checked_process(["git", "merge-base", "--is-ancestor", sourceRevision, currentPin],
+                                   cwd=REPO, tag="Stage readiness source checkpoint ancestry check",
+                                   evidence=self.evidence).returncode == 0,
+                   "Current source does not descend from the stored source checkpoint.")
+      changedSinceBuild = git_changed_paths(buildRevision, currentPin)
+      self.require(not (changedSinceBuild - APPROVED_SOURCE_CHANGES),
+                   f"Current source adds unreviewed paths since the native build: "
+                   f"{sorted(changedSinceBuild - APPROVED_SOURCE_CHANGES)}")
       self.require(self.status(expectedStage).get("status") == "RUNNING", "Stage state is not RUNNING.")
       self.setup_adapter()
+      binaryHashes = self.verify_stage01_artifacts()
+      self.require(binaryHashes["migration004"] == digest(REPO / MIGRATION_004_PATH),
+                   "Stage 01 Migration 004 evidence differs from the current SQL.")
+      if currentPin != sourceRevision:
+         changedSinceSource = git_changed_paths(sourceRevision, currentPin)
+         self.require(not (changedSinceSource - APPROVED_SOURCE_CHANGES),
+                      f"Source checkpoint transition contains unreviewed paths: "
+                      f"{sorted(changedSinceSource - APPROVED_SOURCE_CHANGES)}")
+         self.save("source-checkpoint-transition.json", json.dumps({
+            "from": sourceRevision, "to": currentPin,
+            "changedPaths": sorted(changedSinceSource),
+            "buildRevision": buildRevision,
+            "Stage01BinariesAndMigrationVerified": True,
+         }, indent=3, sort_keys=True) + "\n")
+         self.state["sourceRevision"] = currentPin
+         self.save_state()
       self.load_secrets()
 
    def stage02(self):
