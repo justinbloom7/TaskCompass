@@ -1853,3 +1853,111 @@ and confirms whether the preserved `f/34140` fixture still has the exact
 expected default PUBLIC grants. It does not repeat Stage 01 or alter the
 fixture. Any recovery remains separately approval-gated; a successful
 diagnostic alone does not authorize shutdown or replacement.
+
+## 2026-12-06 — Owner-reported Windows Stage 02 diagnostic
+
+The owner ran `./scripts/phase14/diagnose-windows-grants.sh` from the corrected
+published Windows checkout and supplied this result:
+
+```text
+Read-only diagnostic confirmed MariaDB's default PUBLIC grants on test/test_%.
+Stage 02 remains FAIL; replacement requires separate approval.
+Redacted evidence: build-phase14-native-windows/evidence/02/
+  grant-diagnostic-20261206T040644Z
+```
+
+Two MariaDB client SSL verification warnings preceded the result; no credential
+was printed. This confirms the source reconciliation gate passed and the
+read-only diagnostic connected to the recorded failed fixture and reproduced
+the expected default PUBLIC grant condition. It does not make Stage 02 PASS or
+authorize fixture shutdown/replacement. The owner reports no further stage
+execution. Preserve generation `f`, prior diagnostics and all other evidence.
+
+### Approval Requested — guarded Windows Stage 02 replacement
+
+Authorize one execution of `./scripts/phase14/recover-windows-stage02.sh` in
+the reviewed clean MSYS2 UCRT64 checkout. It is limited to the confirmed
+isolated failed fixture on loopback port 34140 in generation `f`, followed by
+provisioning generation `g02` on the approved isolated ports 34140–34154. The
+script rechecks the diagnostic result, source and Stage 01 artifact hashes,
+fixture identities and grants, process/listener ownership, and replacement
+port availability. It then gracefully shuts down only the identity-verified
+34140 fixture, retains generation `f` intact, and provisions the new isolated
+generation. Any mismatch, uncertain shutdown or unexpected state stops the
+procedure and preserves evidence. It does not modify a development/user
+database, install packages, or publish Git changes. Stage 01 is not rerun.
+
+At the time this request was recorded, recovery approval was pending and no
+recovery or further Windows fixture operation was authorized. This status is
+superseded by the owner's approval recorded below. Stage C remains unaccepted
+and weighted accepted progress remains **12%**.
+
+## 2026-12-06 — Authorized Windows recovery handoff review
+
+The owner explicitly approved one guarded execution of the Windows Stage 02
+recovery procedure and supplied the successful diagnostic result. Latest
+evidence: `evidence/02/grant-diagnostic-20261206T040644Z`, confirming exactly
+the installer `test` and `test_%` PUBLIC grants. Owner-reported status remains
+Stage 01 **PASS**, Stage 02 **FAIL**, Stages 03–08 **NOT RUN**. The diagnostic
+does not promote Stage 02 to PASS.
+
+### Recovery preflight review
+
+Reviewed `recover-windows-stage02.sh`, its common UCRT64 launcher and
+`recover_stage02_default_public_grants()` against the diagnostic and existing
+checkpoints:
+
+1. Requires the exact Stage 02 writer-grant failure and refuses an active or
+   interrupted recovery lock.
+2. Requires Stage 01 source/build revisions to agree, then checks the clean
+   source reconciliation gate and explicit reviewed-path set.
+3. Rediscovers MariaDB and compares it to Stage 01's saved installation
+   record; verifies the credential-vault hash and private ACL before loading
+   credentials.
+4. Verifies Stage 01 PASS evidence hashes, all four application/legacy binary
+   hashes, the Migration 004 hash and the executable's embedded migration
+   bytes.
+5. Requires all fixture generations to be `f`; checks the latest diagnostic
+   result and grant set; independently rechecks writer/admin identities,
+   fixture marker, process PID and listener ownership.
+6. Requires ports 34141–34154 to be free and `g02` absent. It records recovery
+   evidence and creates an owned lock before shutdown.
+7. Sends `SHUTDOWN` only to the identity-verified failed fixture on 34140,
+   waits for listener/PID/process exit, verifies the final shutdown log record,
+   and retains generation `f`. It provisions `g02` only on ports 34140–34154
+   and records Stage 02 PASS only after all fixtures succeed.
+
+The source gate passed during the owner's latest diagnostic execution. At this
+review, repository `HEAD` and `origin/jb_20261204_ms1p4` both resolved to
+`15a41e4f80943bba759c5761471c0dc230a2f7fa`. Review found no additional stale
+assumption in recovery or the numbered launchers. Recovery does not reset or
+rerun Stage 01. Its actual Windows artifacts are not accessible from Linux, so
+the script rechecks their sealed hashes before shutdown. A focused offline
+regression verifies that a valid Stage 01 PASS evidence checkpoint remains
+unchanged and that tampered evidence blocks reuse; this does not attest to the
+owner's actual Windows artifacts.
+
+Focused offline checks on Linux:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 13 tests — PASS
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 10 tests — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/ProvisionFixture.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14RehearsalChecks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/0*-windows-*.sh scripts/phase14/diagnose-windows-grants.sh scripts/phase14/recover-windows-stage02.sh
+PASS
+git diff --check
+PASS
+```
+
+No native Windows operation was executed and no database, fixture or evidence
+was changed by this review. The owner is authorized to run the single recovery
+command below after publishing the pending documentation and regression update
+to a clean checkout. If it stops unexpectedly, preserve the lock and evidence
+and request review before retry or cleanup. Stage 02 remains **FAIL** until
+native recovery reports PASS. Stage C remains unaccepted; weighted accepted
+progress remains **12%**.

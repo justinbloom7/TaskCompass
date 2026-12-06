@@ -47,6 +47,28 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(execution.status_summary({"stages": {"1": {"status": "RUNNING"}}})["01"], "BLOCKED")
       self.assertEqual(execution.status_summary({})["08"], "NOT RUN")
 
+   def testStage01PassEvidenceRemainsRequiredAndUnchangedForStage02Recovery(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         evidence = base / "evidence/01"
+         evidence.mkdir(parents=True)
+         artifact = evidence / "binary-hashes.json"
+         artifact.write_text('{"migration004":"sealed"}\n', encoding="utf-8")
+         stage01 = {"status": "PASS", "evidenceDirectory": "01",
+                    "evidenceSha256": {"binary-hashes.json": execution.digest(artifact)}}
+         stage02 = {"status": "FAIL", "reason":
+                    "Unexpected grants for taskcompass_phase14_migrate in taskcompass_phase14_test."}
+         state = {"stages": {"1": stage01.copy(), "2": stage02.copy()}}
+         with patch.object(execution, "BASE", base):
+            runner = execution.WindowsRehearsal()
+            runner.state = state
+            self.assertTrue(runner.verify_completed_stage(1))
+            self.assertEqual(state["stages"]["1"], stage01)
+            self.assertEqual(state["stages"]["2"], stage02)
+            artifact.write_text('{"migration004":"changed"}\n', encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "evidence changed after PASS"):
+               runner.verify_completed_stage(1)
+
    def testOnlyKnownPreDatabaseStage01EvidenceFailureCanBeRetried(self):
       known = {"status": "FAIL", "reason":
                "Missing fixture evidence: C:/Users/test/TaskCompass/"
