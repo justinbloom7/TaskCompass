@@ -870,3 +870,16 @@ checkpoint and rejection of an unsafe path. No fixture, lock, or database was
 created or changed by Codex. After publishing this correction, the same Stage
 03 command may be run; the pending retry starts from the already recorded,
 read-only verified schema 2 checkpoint.
+
+#### Owner-reported Stage 03 completion
+
+After the evidence-path guard correction was published, the owner reran Stage
+03 and reported PASS for Stages 01–03, with Stages 04–08 NOT RUN. The final
+output included MariaDB's `--ssl-verify-server-cert` disabled warning for
+passwordless login; the overall stage completed successfully. This is
+owner-reported native Windows evidence. Keep all earlier Stage 03 failure
+records and their evidence as historical; do not repeat the successful stage
+without a specific integrity reason. Continue with
+`./scripts/phase14/04-windows-backup-restore.sh` under the already authorized
+Windows rehearsal. Stage C remains unaccepted pending Stages 04–08 and final
+reconciliation.

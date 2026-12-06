@@ -2696,3 +2696,21 @@ this source correction is published, rerun the same command:
 `./scripts/phase14/03-windows-schema3.sh --verbose`. Its retry preflight will
 validate the saved schema 2 identity again before allowing Stage 03 to proceed.
 Accepted Phase 1.4 progress remains **12%**; Stage C is not accepted.
+
+## 2026-12-06 — Owner-reported native Windows Stage 03 PASS
+
+After publishing the evidence-path guard correction, the owner reran Stage 03
+and reported the final summary: Stage 01 **PASS**, Stage 02 **PASS**, Stage 03
+**PASS**, and Stages 04–08 **NOT RUN**. The output included MariaDB's
+`--ssl-verify-server-cert` warning for passwordless login; the Stage 03 result
+nevertheless completed with PASS. This is owner-reported native Windows
+evidence; Codex did not execute Windows commands or database operations.
+
+The earlier source-checkpoint, missing schema 2 baseline arguments, and retry
+evidence-path failures remain recorded as historical failures with their
+preserved evidence. The corrected Stage 03 retry verified its schema 2
+checkpoint and peer before continuing. Stage C remains in progress and is not
+accepted until Stages 04–08 and the documented reconciliation criteria pass.
+Accepted weighted Phase 1.4 progress remains **12%**. The next owner-run command
+is `./scripts/phase14/04-windows-backup-restore.sh`; retain Stage 03 evidence and
+do not repeat it unless a later integrity check requires review.
