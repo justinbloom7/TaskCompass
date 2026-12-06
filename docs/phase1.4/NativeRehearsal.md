@@ -819,3 +819,32 @@ or reuse the failed datadir and does not replace validated ports. Stage 02
 remains **BLOCKED** until this corrected sequence passes natively. The owner
 provided sufficient stdout to diagnose this failure; no extra evidence file is
 needed at this point.
+
+#### Owner-reported Stage 03 baseline argument failure
+
+On 2026-12-06, the owner reran Stage 03 at revision
+`4d413448766fc83fa10179659f5a930bddf664e3`. The source-checkpoint retry passed
+its allowlist and Migration 004 checks, reverified the Stage 01 artifacts and
+Stage 02 fixtures, and began schema preparation. The schema 2 bootstrap and
+verification on port 34140 succeeded. The subsequent schema 3 CLI invocation
+failed because the runner omitted the required `--expected-dataset` and
+`--expected-baseline-fingerprint` arguments. `MigrateMain.cpp` validates these
+required arguments before constructing its database configuration, so the
+reported 003 attempt did not connect to or mutate MariaDB. Port 34140 is left at
+the successfully verified schema 2 checkpoint; port 34142 was not reached and
+remains empty. Stage 03 is still recorded **FAIL**. This is a confirmed Stage C
+execution-package defect, with no need to inspect or recover a partial 003 DDL
+state.
+
+The runner now reads the schema 2 dataset UUID and `SchemaMigration` version 2
+fingerprint, validates their formats, and supplies both required CLI arguments
+for 003. The narrowly scoped retry accepts only the exact recorded missing
+baseline error. Its read-only preflight verifies schema 2 on port 34140, reads
+the dataset/fingerprint, confirms the peer port 34142 is empty, checks Stage 01
+artifacts and source pins, and retains hashes of the failed attempt. The resumed
+Stage 03 skips schema 2 creation only for port 34140 and only when the live
+baseline still matches the preflight checkpoint; it continues normal schema 2
+creation on empty port 34142. No attempt is made to resume an uncertain or
+partially executed 003 migration. Windows Stage 03 remains **FAIL** until the
+owner runs the corrected package and observes PASS. Preserve all existing
+fixture attempts and evidence.

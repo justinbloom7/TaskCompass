@@ -24,6 +24,8 @@ LEGACY_PIN = "228fb37ca2cca22bddaa16610185930e491e7581"
 MIGRATION_004_PATH = "migrations/mariadb/004_AllocationsAndPreferences.sql"
 STAGE_READINESS_SOURCE_MISMATCH = \
    "Checkout changed after the reviewed native build; preserve evidence and stop."
+STAGE03_MISSING_BASELINE_ERROR = \
+   "003 requires an isolated fixture and the reviewed dataset and baseline fingerprint."
 APPROVED_SOURCE_CHANGES = frozenset({
    "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
    "scripts/phase13/windows-db-guard.ps1", "scripts/phase13/windows-db-validation.py",
@@ -615,6 +617,95 @@ class WindowsRehearsal:
                     "allowlisted source transition and Stage 01 artifacts verified. "
                     f"Original failure evidence retained; reconciliation evidence: {retryEvidence}.")
 
+   def schema2_baseline(self, port, tag):
+      result = self.sql(port, READER,
+                        "SELECT id FROM Dataset; SELECT schemaFingerprint "
+                        "FROM SchemaMigration WHERE version=2;", tag)
+      lines = result.decode("ascii", errors="strict").splitlines()
+      self.require(len(lines) == 2 and re.fullmatch(
+         r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", lines[0])
+         and re.fullmatch(r"[0-9a-f]{64}", lines[1]),
+         f"Schema 2 baseline identity is invalid on {port}; evidence {self.evidence}.")
+      return {"dataset": lines[0], "fingerprint": lines[1]}
+
+   def retry_stage03_baseline_gate(self):
+      self.stage = 3
+      record = self.status(3)
+      reason = record.get("reason", "")
+      self.require(record.get("status") == "FAIL"
+                   and "bootstrap-schema3-34140" in reason
+                   and STAGE03_MISSING_BASELINE_ERROR in reason,
+                   "Stage 03 baseline retry is limited to the recorded missing-003-baseline preflight failure.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active or interrupted stage lock exists; preserve state and stop.")
+      self.require(self.status(1).get("status") == "PASS" and self.status(2).get("status") == "PASS"
+                   and self.verify_completed_stage(1) and self.verify_completed_stage(2),
+                   "Stage 01 or 02 PASS evidence is missing or changed; preserve state and stop.")
+      sourceRevision = self.state.get("sourceRevision")
+      buildRevision = self.state.get("buildRevision")
+      self.require(sourceRevision and buildRevision,
+                   "Stored Stage 03 source/build pins are missing; preserve state and stop.")
+      currentRevision = self.assert_run_pin()
+      self.require(checked_process(["git", "merge-base", "--is-ancestor", buildRevision, currentRevision],
+                                   cwd=REPO, tag="Stage 03 baseline retry build ancestry check").returncode == 0
+                   and checked_process(["git", "merge-base", "--is-ancestor", sourceRevision, currentRevision],
+                                       cwd=REPO, tag="Stage 03 baseline retry source ancestry check").returncode == 0,
+                   "Current source is not descended from the stored reviewed checkpoints.")
+      changed = git_changed_paths(buildRevision, currentRevision)
+      self.require(not (changed - APPROVED_SOURCE_CHANGES),
+                   f"Stage 03 baseline retry contains unreviewed source paths: "
+                   f"{sorted(changed - APPROVED_SOURCE_CHANGES)}")
+
+      self.setup_adapter()
+      retryEvidence = BASE / "evidence" / (
+         "03-schema2-reconciliation-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+         + f"-{os.getpid()}-{time.time_ns()}")
+      retryEvidence.mkdir(exist_ok=False)
+      self.adapter.private(retryEvidence)
+      self.evidence = retryEvidence
+      self.install_backend_log()
+      self.load_secrets()
+
+      priorDirectory = record.get("retryEvidenceDirectory")
+      self.require(isinstance(priorDirectory, str)
+                   and re.fullmatch(r"03-source-retry-\d{8}T\d{6}Z-\d+", priorDirectory) is not None,
+                   "Failed Stage 03 evidence path is missing or unsafe; preserve state.")
+      failedEvidence = BASE / "evidence" / priorDirectory
+      self.require(failedEvidence.is_dir() and not failedEvidence.is_symlink(),
+                   "Failed Stage 03 evidence is missing or unsafe; preserve state.")
+      failedHashes = tree_hashes(failedEvidence)
+      self.save("prior-stage03-evidence-hashes.json", json.dumps(
+         failedHashes, indent=3, sort_keys=True) + "\n")
+
+      self.cli(34140, READER, "confirm-schema2-34140", "--verify", "--to-version", "2",
+               contains=b"Schema 2 verified")
+      baseline = self.schema2_baseline(34140, "confirmed-schema2-baseline-34140")
+      self.empty(34142, "confirm-empty-schema3-peer-34142")
+      self.db.save(retryEvidence / "schema2-retry-checkpoint.json", {
+         "port": 34140, **baseline, "verified": True,
+         "peerPort": 34142, "peerEmpty": True,
+      })
+      binaryHashes = self.verify_stage01_artifacts()
+      self.require(binaryHashes["migration004"] == digest(REPO / MIGRATION_004_PATH),
+                   "Stage 01 Migration 004 evidence differs; preserve state and stop.")
+
+      priorFailures = list(record.get("priorFailures", []))
+      priorFailures.append({key: record[key] for key in ("status", "startedAt", "finishedAt", "reason")
+                            if key in record} | {"evidenceDirectory": priorDirectory,
+                                                 "evidenceHashes": failedHashes})
+      retryName = "03-schema2-retry-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+      self.state["sourceRevision"] = currentRevision
+      self.state["stages"]["3"] = {
+         "status": "NOT RUN", "priorFailures": priorFailures,
+         "retryEvidenceDirectory": retryName,
+         "verifiedSchema2Checkpoint": baseline,
+         "sourceReconciliationEvidence": retryEvidence.relative_to(BASE / "evidence").as_posix(),
+      }
+      self.save_state()
+      self.progress("Stage 03 retry preflight confirmed port 34140 is verified schema 2 and port 34142 is empty. "
+                    "The failed 003 invocation was rejected before database connection; original evidence is preserved. "
+                    f"Retry evidence: {retryEvidence}.")
+
    def finish(self, number, status, reason=None):
       record = self.state["stages"].setdefault(str(number), {})
       record["status"] = status
@@ -647,8 +738,12 @@ class WindowsRehearsal:
             self.initialize()
       else:
          self.load_state()
-      if number == 3 and self.status(3).get("reason") == STAGE_READINESS_SOURCE_MISMATCH:
-         self.retry_stage03_source_gate()
+      if number == 3:
+         stage03Reason = self.status(3).get("reason", "")
+         if stage03Reason == STAGE_READINESS_SOURCE_MISMATCH:
+            self.retry_stage03_source_gate()
+         elif "bootstrap-schema3-34140" in stage03Reason and STAGE03_MISSING_BASELINE_ERROR in stage03Reason:
+            self.retry_stage03_baseline_gate()
       if not self.begin(number):
          return
       try:
@@ -1747,11 +1842,23 @@ class WindowsRehearsal:
 
    def stage03(self):
       self.ready(3)
+      resumeSchema2 = self.status(3).get("verifiedSchema2Checkpoint")
       for port in (34140, 34142):
-         self.empty(port, f"schema3-empty-{port}")
-         self.cli(port, WRITER, f"bootstrap-schema2-{port}", "--apply", "--to-version", "2")
-         self.cli(port, READER, f"verify-schema2-{port}", "--verify", "--to-version", "2")
-         self.cli(port, WRITER, f"bootstrap-schema3-{port}", "--apply", "--to-version", "3")
+         if port == 34140 and resumeSchema2:
+            self.cli(port, READER, f"verify-schema2-resume-{port}", "--verify", "--to-version", "2",
+                     contains=b"Schema 2 verified")
+         else:
+            self.empty(port, f"schema3-empty-{port}")
+            self.cli(port, WRITER, f"bootstrap-schema2-{port}", "--apply", "--to-version", "2")
+            self.cli(port, READER, f"verify-schema2-{port}", "--verify", "--to-version", "2",
+                     contains=b"Schema 2 verified")
+         baseline = self.schema2_baseline(port, f"schema2-baseline-{port}")
+         if port == 34140 and resumeSchema2:
+            self.require(baseline == resumeSchema2,
+                         "Port 34140 schema 2 baseline changed since the read-only retry preflight.")
+         self.cli(port, WRITER, f"bootstrap-schema3-{port}", "--apply", "--to-version", "3",
+                  "--expected-dataset", baseline["dataset"],
+                  "--expected-baseline-fingerprint", baseline["fingerprint"])
          self.cli(port, READER, f"verify-schema3-{port}", "--verify", "--to-version", "3")
          if port == 34142:
             self.sql(port, WRITER, (REPO / "scripts/phase14/SeedSchema3.sql").read_bytes(), "seed-populated-34142")

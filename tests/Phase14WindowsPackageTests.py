@@ -127,6 +127,64 @@ class WindowsPackageTests(unittest.TestCase):
          self.assertEqual(runner.state["stages"]["3"]["status"], "FAIL")
          self.assertFalse((base / "results.json").exists())
 
+   def testStage03MissingBaselineRetryPreservesFailureAndRecordsVerifiedSchema2(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         runner, failedEvidence = make_stage03_retry_runner(base)
+         runner.state["stages"]["3"]["reason"] = (
+            "bootstrap-schema3-34140 failed: " + execution.STAGE03_MISSING_BASELINE_ERROR)
+         runner.state["stages"]["3"]["retryEvidenceDirectory"] = "03-source-retry-20261206T000000Z-123"
+         failedPath = base / "evidence" / runner.state["stages"]["3"]["retryEvidenceDirectory"]
+         failedPath.mkdir()
+         (failedPath / "failure.txt").write_text("precondition rejected before connection\n", encoding="utf-8")
+         originalHash = execution.digest(failedPath / "failure.txt")
+         baseline = {"dataset": "12345678-1234-1234-1234-123456789abc", "fingerprint": "a" * 64}
+         runner.install_backend_log = lambda: None
+         runner.load_secrets = lambda: None
+         runner.cli = lambda *_args, **_kwargs: Path("schema2-verified")
+         runner.schema2_baseline = lambda *_args, **_kwargs: baseline
+         runner.empty = lambda *_args, **_kwargs: None
+         with patch.object(execution, "BASE", base), \
+              patch.object(execution, "STATE_PATH", base / "results.json"), \
+              patch.object(execution, "git_changed_paths", return_value={"scripts/phase14/WindowsExecution.py"}), \
+              patch.object(execution, "checked_process",
+                           side_effect=lambda args, **_kwargs:
+                           subprocess.CompletedProcess(args, 0, b"", b"")), \
+              patch("sys.stdout", io.StringIO()):
+            runner.retry_stage03_baseline_gate()
+         stage = runner.state["stages"]["3"]
+         self.assertEqual(stage["status"], "NOT RUN")
+         self.assertEqual(stage["verifiedSchema2Checkpoint"], baseline)
+         self.assertEqual(stage["priorFailures"][0]["evidenceHashes"],
+                          {"failure.txt": originalHash})
+         self.assertEqual(execution.digest(failedPath / "failure.txt"), originalHash)
+         self.assertTrue((base / "results.json").is_file())
+
+   def testStage03ProvidesBaselineArgumentsAndSkipsOnlyVerifiedSchema2Resume(self):
+      runner = execution.WindowsRehearsal()
+      baseline = {"dataset": "12345678-1234-1234-1234-123456789abc", "fingerprint": "b" * 64}
+      runner.state = {"stages": {"3": {"verifiedSchema2Checkpoint": baseline}}}
+      runner.ready = lambda _stage: None
+      runner.status = lambda _number: runner.state["stages"]["3"]
+      calls = []
+      runner.cli = lambda *args, **_kwargs: calls.append(args)
+      runner.schema2_baseline = lambda port, _tag: (
+         baseline if port == 34140 else
+         {"dataset": "87654321-4321-4321-4321-abcdef123452", "fingerprint": "c" * 64})
+      runner.empty = lambda *_args, **_kwargs: None
+      runner.sql = lambda _port, _account, _statement, tag, **_kwargs: (
+         b"0\n0\n" if tag == "schema3-row-counts-34140" else b"9\n1\n")
+      runner.save = lambda *_args, **_kwargs: None
+      runner.stage03()
+      bootstrap2Ports = [call[0] for call in calls if call[2] == "bootstrap-schema2-34140"
+                         or call[2] == "bootstrap-schema2-34142"]
+      self.assertEqual(bootstrap2Ports, [34142])
+      bootstrap3 = [call for call in calls if call[2] in {"bootstrap-schema3-34140", "bootstrap-schema3-34142"}]
+      self.assertEqual(len(bootstrap3), 2)
+      for call in bootstrap3:
+         self.assertIn("--expected-dataset", call)
+         self.assertIn("--expected-baseline-fingerprint", call)
+
    def testEightNumberedEntrypointsAndStageOrder(self):
       files = sorted((ROOT / "scripts/phase14").glob("[0-9][0-9]-windows-*.sh"))
       self.assertEqual(len(files), 8)

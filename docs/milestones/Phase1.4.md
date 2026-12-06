@@ -2591,3 +2591,73 @@ directory exposed a test-fixture defect: the retry unit fixture had no adapter
 stub for that method. The offline fixture now models the adapter's `private()`
 call; production ACL behavior was not weakened. The corrected package suite
 then passed all 22 tests, along with module compilation and `git diff --check`.
+
+## 2026-12-06 — Owner-reported Stage 03 schema 2 checkpoint and missing arguments
+
+The owner reran `./scripts/phase14/03-windows-schema3.sh --verbose` at native
+checkout revision `4d413448766fc83fa10179659f5a930bddf664e3`. The previously
+failing source gate was reconciled successfully. Stage 01 and Stage 02 evidence
+and fixture identities passed rechecks. The runner created and verified the
+empty schema 2 on port 34140, then the schema 3 migration command exited 1 with
+`003 requires an isolated fixture and the reviewed dataset and baseline
+fingerprint.` Stage 03 remains **FAIL**; Stages 04–08 remain **NOT RUN**.
+
+### Failure classification and state assessment
+
+Confirmed defect: `WindowsExecution.py::stage03()` invoked Migration 003 with
+only `--apply --to-version 3`, omitting required `--expected-dataset` and
+`--expected-baseline-fingerprint` arguments. `MigrateMain.cpp` enforces these
+arguments before creating `DatabaseConfig`, so Migration 003 did not connect to
+or mutate a database. This does not indicate a schema or MariaDB compatibility
+failure. The preceding schema 2 bootstrap and verification did succeed. Based
+on the sequential stage loop, port 34140 is at verified schema 2 and port 34142
+was not reached and remains empty. No recovery, shutdown, fixture replacement,
+or destructive operation is needed for this specific failure.
+
+### Correction and retry guard
+
+Stage 03 now reads and validates the schema 2 dataset UUID and recorded version
+2 schema fingerprint and supplies both to the Migration 003 command. A
+source-controlled retry handles only the exact reported missing-baseline
+preflight error. Before it changes the stage checkpoint, it verifies Stage 01
+and Stage 02 evidence, the clean reviewed source ancestry and path allowlist,
+Stage 01 binaries and embedded Migration 004, then performs read-only checks:
+port 34140 must verify as schema 2 and its dataset/fingerprint are captured;
+port 34142 must remain empty. The failed attempt directory and hashes are
+retained. The resumed stage skips schema 2 creation only on port 34140, checks
+its baseline again against the saved preflight identity, and continues with
+schema 2 creation on port 34142. Migration 003 is never replayed after an
+uncertain/partial attempt. Existing source/build revision distinctions remain
+in place. No database SQL or Migration 004 bytes changed.
+
+The first focused package run caught an assertion-index mistake in the new
+offline test (CLI call arguments include both port and account before the tag).
+The fixture assertion was corrected without changing production behavior. The
+final focused Linux offline results were:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 24 tests — PASS (source reconciliation against the actual repository,
+specific missing-baseline retry, preservation of failed evidence, refusal of
+unapproved source changes, and Stage 03 baseline arguments/resume behavior)
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 15 tests — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests — PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/0*-windows-*.sh
+PASS
+git diff --check
+PASS
+```
+
+These are offline results only. Windows Stage 03 remains owner-reported
+**FAIL** pending publication and a successful owner-run retry. The next command
+after publishing this correction is again
+`./scripts/phase14/03-windows-schema3.sh --verbose`; its narrowly scoped
+preflight will first prove the live schema 2 checkpoint and untouched peer
+before allowing the migration command to proceed. Preserve all existing g03
+fixtures, Stage 01/02 evidence and both Stage 03 failure attempts. Stage C is
+not accepted; weighted accepted progress remains **12%**. No Windows execution,
+native Linux database operation, Stage D work, or Git publication was performed.
