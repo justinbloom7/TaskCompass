@@ -185,6 +185,40 @@ class WindowsPackageTests(unittest.TestCase):
          self.assertIn("--expected-dataset", call)
          self.assertIn("--expected-baseline-fingerprint", call)
 
+   def testBeginAcceptsOnlyNamedStage03RetryEvidenceDirectories(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         (base / "evidence").mkdir(parents=True)
+         runner = execution.WindowsRehearsal()
+         runner.state = {"sourceRevision": "reviewed", "stages": {
+            "1": {"status": "PASS"}, "2": {"status": "PASS"},
+            "3": {"status": "NOT RUN", "retryEvidenceDirectory":
+                  "03-schema2-retry-20261206T085823Z-1004"}}}
+         runner.lockPath = base / "active-stage"
+         runner.verify_completed_stage = lambda _number: True
+         runner.save_state = lambda: None
+         runner.print_summary = lambda: None
+         with patch.object(execution, "BASE", base), \
+              patch.object(execution, "STATE_PATH", base / "results.json"), \
+              patch("sys.stdout", io.StringIO()):
+            self.assertTrue(runner.begin(3))
+         self.assertEqual(runner.evidence.name, "03-schema2-retry-20261206T085823Z-1004")
+         self.assertTrue(runner.evidence.is_dir())
+
+         invalid = execution.WindowsRehearsal()
+         invalid.state = {"sourceRevision": "reviewed", "stages": {
+            "1": {"status": "PASS"}, "2": {"status": "PASS"},
+            "3": {"status": "NOT RUN", "retryEvidenceDirectory": "../escape"}}}
+         invalid.lockPath = base / "other-stage"
+         invalid.verify_completed_stage = lambda _number: True
+         invalid.save_state = lambda: None
+         invalid.print_summary = lambda: None
+         with patch.object(execution, "BASE", base), \
+              patch.object(execution, "STATE_PATH", base / "results.json"), \
+              patch("sys.stdout", io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "retry evidence path is invalid"):
+               invalid.begin(3)
+
    def testEightNumberedEntrypointsAndStageOrder(self):
       files = sorted((ROOT / "scripts/phase14").glob("[0-9][0-9]-windows-*.sh"))
       self.assertEqual(len(files), 8)

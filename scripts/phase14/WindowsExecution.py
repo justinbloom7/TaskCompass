@@ -535,7 +535,8 @@ class WindowsRehearsal:
          self.evidence = self.stage_path(number)
       else:
          self.require(number == 3 and isinstance(retryEvidence, str)
-                      and re.fullmatch(r"03-source-retry-\d{8}T\d{6}Z-\d+", retryEvidence) is not None,
+                      and re.fullmatch(r"03-(?:source|schema2)-retry-\d{8}T\d{6}Z-\d+",
+                                       retryEvidence) is not None,
                       f"Stage {number:02d} retry evidence path is invalid; preserve state.")
          self.evidence = BASE / "evidence" / retryEvidence
       if retryInitialStage01:

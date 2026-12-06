@@ -848,3 +848,25 @@ creation on empty port 34142. No attempt is made to resume an uncertain or
 partially executed 003 migration. Windows Stage 03 remains **FAIL** until the
 owner runs the corrected package and observes PASS. Preserve all existing
 fixture attempts and evidence.
+
+#### Owner-reported retry evidence-path guard failure
+
+The owner then reran the corrected Stage 03 package. Its read-only preflight
+verified schema 2 on port 34140, confirmed port 34142 empty, and preserved the
+failed 003 attempt. It then refused to start the Stage 03 attempt because the
+`begin()` validator accepted only `03-source-retry-*` names and rejected the
+new valid `03-schema2-retry-20261206T085823Z-1004` checkpoint. The summary
+reported Stages 01/02 **PASS**, Stage 03 **NOT RUN**, and Stages 04–08 **NOT
+RUN**. This happened before creating a Stage 03 lock or invoking another
+database command; it is a retry-path test harness defect, not a database
+failure. The read-only preflight evidence is at the owner-reported path
+`evidence/03-schema2-reconciliation-20261206T085823Z-1004-1796547503425184800`.
+
+The Stage 03 evidence-directory validator now accepts exactly the two named
+Stage 03 retry forms (`03-source-retry-...` and `03-schema2-retry-...`) while
+still rejecting traversal, arbitrary directory names and retry paths for any
+other stage. A focused offline test exercises acceptance of the schema 2 retry
+checkpoint and rejection of an unsafe path. No fixture, lock, or database was
+created or changed by Codex. After publishing this correction, the same Stage
+03 command may be run; the pending retry starts from the already recorded,
+read-only verified schema 2 checkpoint.

@@ -2661,3 +2661,38 @@ before allowing the migration command to proceed. Preserve all existing g03
 fixtures, Stage 01/02 evidence and both Stage 03 failure attempts. Stage C is
 not accepted; weighted accepted progress remains **12%**. No Windows execution,
 native Linux database operation, Stage D work, or Git publication was performed.
+
+## 2026-12-06 — Owner-reported Stage 03 retry evidence-path guard
+
+The owner's next execution reported that the schema 2 retry preflight passed:
+port 34140 was verified at schema 2, port 34142 was confirmed empty, and the
+failed Migration 003 attempt was retained. The runner then stopped with
+`Stage 03 retry evidence path is invalid; preserve state.` The Stage summary
+reported Stage 01/02 **PASS**, Stage 03 **NOT RUN**, and Stages 04–08 **NOT
+RUN**. The cause is confirmed in the runner: `begin()` validated only the
+`03-source-retry-*` evidence name, while the new safe continuation correctly
+uses `03-schema2-retry-*`. The failure happened before lock creation or any
+further database command. No database recovery is required.
+
+The validator now permits only the two explicit Stage 03 retry name formats and
+continues to reject unsafe paths and retries for other stages. Added a focused
+test that `begin()` accepts the schema 2 retry checkpoint and refuses a path
+traversal value. Offline verification:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 25 tests — PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py tests/Phase14WindowsPackageTests.py
+PASS
+git diff --check
+PASS
+```
+
+No native operation or database access was performed. The latest owner-reported
+status remains Stage 01/02 **PASS**, Stage 03 **NOT RUN** after read-only
+preflight, and Stages 04–08 **NOT RUN**; the preceding Stage 03 migration
+argument failure remains preserved in the stage's prior failure evidence. Once
+this source correction is published, rerun the same command:
+`./scripts/phase14/03-windows-schema3.sh --verbose`. Its retry preflight will
+validate the saved schema 2 identity again before allowing Stage 03 to proceed.
+Accepted Phase 1.4 progress remains **12%**; Stage C is not accepted.
