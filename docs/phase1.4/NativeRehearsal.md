@@ -694,19 +694,17 @@ snapshots.
 | Stage 01 builds/tests | Keeps combined logs and reports status/path/tail; g03 recovery does not rebuild Stage 01. |
 | Historical desktop | Streams output through chunk-boundary-safe redaction and retains status and sanitized output. |
 
-The g03 recovery also prints timestamped operator checkpoints for preflight,
-each port, initializer/bootstrap, ACL and server readiness, authentication,
-grant/schema checks, checkpoint reuse, and the final preservation-hash check.
-The Windows initializer and offline bootstrap emit a heartbeat every 15 seconds
-while the process is running, so a slow child is distinguishable from a silent
-runner. On failure, the console reports the operation and exit status, followed
-by separate redacted stdout/stderr excerpts (up to 12,000 characters each) and
-their full evidence paths. The full logs are preserved under the failed
-fixture's private attempt directory. The recovery also writes `failure-report.txt`
-when its run evidence directory has been established. No SQL text or password
-is printed in progress messages. Copying the complete console output is the
-first useful report; if a failure names log paths, provide those two logs and
-`failure-report.txt` as well. Do not provide the encrypted credential vault.
+The g03 recovery prints timestamped preflight checkpoints and detailed checks
+for first-gate port 34140. Later ports print concise completion lines instead
+of repeated per-query messages. The Windows initializer and offline bootstrap
+emit a heartbeat every 15 seconds while running. On failure, the console
+reports the operation and exit status, followed by separate redacted
+stdout/stderr excerpts (up to 12,000 characters each) and full evidence paths.
+Full logs remain under each fixture attempt; the recovery also writes
+`failure-report.txt` once its run evidence directory exists. Progress messages
+omit SQL text and passwords. For a successful run, the final stage summary is
+enough to report. If a run fails, provide the failure output and any named logs
+or `failure-report.txt`. Do not provide the encrypted credential vault.
 
 Stage 03 commands use captured SQL/CLI paths and database identity checks.
 Stage 04 dump errors retain stderr and partial backups; restore checks retain
@@ -742,6 +740,22 @@ the same command only after the prior process has exited; verified successful
 fixtures are reused. On any identity, permission, version, or data-integrity
 mismatch, preserve all generations/evidence and stop. Do not run Stages 03–08
 until Stage 02 reports PASS.
+
+#### Owner-reported g03 recovery result
+
+On 2026-12-06, the owner reran the g03 procedure after the `FLUSH PRIVILEGES`
+ordering correction. The prior failed `g03/34140` attempt was retained; the
+replacement was created under `g03/replacements/34140-attempt-01`. The native
+output reports initializer, ACL, bootstrap, loopback startup, authentication,
+SQL mode, grants, empty-schema and identity checks passing for all 15
+instances on ports 34140–34154. It also reports that the hashes of `f` and
+`g02` still match, then records Stage 02 **PASS**. This is owner-reported native
+Windows evidence; no Windows process was run by Codex. Stages 03–08 remain
+**NOT RUN**. During the run the owner reported that the verbose per-query
+output was excessive. The subsequent runner revision condenses the remaining
+per-port detail while retaining the first-instance diagnostic gate, slow-child
+heartbeats, and full failure diagnostics. The Stage 02 final summary remains
+the useful success report.
 
 #### Owner-reported g03 bootstrap failure and correction
 

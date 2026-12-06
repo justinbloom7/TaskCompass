@@ -2441,3 +2441,46 @@ PASS
 
 These results are offline only. No Windows operation, database access,
 fixture change, Stage D implementation, or Git publication was performed.
+
+## 2026-12-06 — Owner-reported native Windows Stage 02 PASS
+
+The owner reran `./scripts/phase14/recover-windows-stage02.sh --g03` after the
+bootstrap-order correction. The reported output confirms the previously failed
+port 34140 attempt remained preserved and its replacement ran under
+`g03/replacements/34140-attempt-01`. All 15 ports (34140–34154) passed system
+table initialization, ACL verification, offline bootstrap, loopback startup,
+root and application authentication, schema/SQL-mode/constraint checks,
+PUBLIC grant checks, exact scoped-grant checks, and empty-schema checks. The
+final preservation hash comparison for generations `f` and `g02` passed. The
+script reported Stage 02 **PASS**, with Stage 01 **PASS** and Stages 03–08
+**NOT RUN**. This is owner-reported native Windows evidence; Codex did not
+execute Windows database operations. Stage C is not yet accepted and weighted
+accepted Phase 1.4 progress remains **12%**.
+
+The owner noted that the successful run's per-query output was excessive. The
+console now suppresses repetitive SQL-operation messages and detailed
+per-check progress for ports after the first-instance gate, while retaining
+port 34140 detail, one fixture completion line per later port, and
+15-second initializer/bootstrap heartbeats. Failure output remains
+operation-specific with exit status, redacted stdout/stderr, and evidence
+paths. Focused offline checks after this console adjustment:
+
+```text
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 15 tests — PASS
+python3 tests/Phase14WindowsPackageTests.py
+Ran 19 tests — PASS (includes concise-output policy, actual source
+reconciliation, and mocked g03 checkpoint sequencing)
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/recover-windows-stage02.sh scripts/phase14/windows-execution.sh
+PASS
+git diff --check
+PASS
+```
+
+The output adjustment has not been executed natively on Windows. The next
+authorized Windows work is Stage 03, using the approved numbered procedure;
+preserve successful Stage 02 fixtures and evidence.

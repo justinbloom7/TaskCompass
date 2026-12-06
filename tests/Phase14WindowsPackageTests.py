@@ -25,6 +25,19 @@ vaultModule = load("phase14_windows_secret_vault", ROOT / "scripts/phase14/Windo
 
 
 class WindowsPackageTests(unittest.TestCase):
+   def testStage02ConsoleCondensesLaterPortDetailsButRetainsHeartbeats(self):
+      runner = execution.WindowsRehearsal()
+      runner.stage = 2
+      output = io.StringIO()
+      with patch("sys.stdout", output):
+         runner.progress("Port 34140: checking first-instance security details.")
+         runner.progress("Port 34141: checking every authenticated SQL operation.")
+         runner.progress("MariaDB initializer for port 34141 is still running (15s elapsed).")
+      lines = output.getvalue().splitlines()
+      self.assertEqual(len(lines), 2)
+      self.assertIn("Port 34140", lines[0])
+      self.assertIn("still running (15s elapsed)", lines[1])
+
    def testEightNumberedEntrypointsAndStageOrder(self):
       files = sorted((ROOT / "scripts/phase14").glob("[0-9][0-9]-windows-*.sh"))
       self.assertEqual(len(files), 8)

@@ -252,6 +252,10 @@ class WindowsRehearsal:
          raise RuntimeError(message)
 
    def progress(self, message):
+      portMatch = re.search(r"\bPort (\d+):", message)
+      if (self.stage == 2 and portMatch is not None and int(portMatch.group(1)) != 34140
+            and "still running" not in message):
+         return
       timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
       print(f"[{timestamp}] Stage {self.stage:02d} — {message}", flush=True)
 

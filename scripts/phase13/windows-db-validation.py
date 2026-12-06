@@ -415,8 +415,6 @@ class WindowsInstance(db.Instance):
       if COMMAND_RECORDER is not None:
          COMMAND_RECORDER(args)
       password = self.admin_secret if admin else secret
-      progress(f"Port {self.port}: running authenticated SQL operation as "
-               f"{'root' if admin else account or '<unspecified>'}; statement text is not echoed.")
       try:
          result = subprocess.run(args, input=(statement + "\n").encode("utf-8"),
                                  env=db.CLIENT_ENV | {"MYSQL_PWD": password},
@@ -433,7 +431,6 @@ class WindowsInstance(db.Instance):
          raise RuntimeError(subprocess_failure(f"MariaDB SQL operation on port {self.port}",
                                                result.returncode, stdout, stderr,
                                                stdoutPath, stderrPath))
-      progress(f"Port {self.port}: SQL operation exited 0.")
       return result.stdout.decode("utf-8")
 
    def identify(self, account="", secret="", admin=False):
