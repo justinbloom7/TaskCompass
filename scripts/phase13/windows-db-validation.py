@@ -32,6 +32,7 @@ COMMAND_RECORDER = None
 DIAGNOSTIC_ROOT = None
 DIAGNOSTIC_SECRETS = ()
 PROGRESS_CALLBACK = None
+VERBOSE = False
 TOOLS = ("TaskCompassMigrate.exe", "TaskCompassSchema3Probe.exe", "TaskCompassDbDiagnostic.exe")
 FAILED_ACL_REVISION = "22dd518062e674e48c3a90de80b8d214d2ad757d"
 INTERRUPTED_RESTART_REVISION = "d5c9d8039746419b9b29fe9eea55252bae6d384b"
@@ -81,6 +82,9 @@ def ps(action, path="", port=0):
                   else "no private evidence root was established")
       raise RuntimeError(f"PowerShell guard action {action} failed (exit status {result.returncode}); "
                          f"{evidence}; stdout: {stdout}; stderr: {stderr}")
+   if VERBOSE:
+      progress(f"PowerShell guard {action} exited 0; result: "
+               f"{output_excerpt(redact_output(result.stdout, DIAGNOSTIC_SECRETS))}")
    return result.stdout.decode("utf-8").strip()
 
 
@@ -139,6 +143,13 @@ def subprocess_failure(operation, returncode, stdout, stderr, stdoutPath, stderr
 def progress(message):
    if PROGRESS_CALLBACK is not None:
       PROGRESS_CALLBACK(message)
+
+
+def report_process_output(operation, stdout, stderr, secrets=()):
+   if VERBOSE:
+      progress(f"{operation} captured output follows.\n--- stdout ---\n"
+               f"{output_excerpt(redact_output(stdout, secrets), 12000)}\n--- stderr ---\n"
+               f"{output_excerpt(redact_output(stderr, secrets), 12000)}")
 
 
 def run_with_progress(args, *, cwd, env, input=None, operation, heartbeat_seconds=15):
@@ -203,6 +214,7 @@ def discover():
               f"{output_excerpt(versionOutput)}")
    db.require(re.search(r"\b" + re.escape(VERSION) + r"\b", versionOutput.decode("utf-8", errors="replace")),
               "Unexpected MariaDB server version.")
+   report_process_output("MariaDB version query", versionOutput, b"")
    return installation_stamp()
 
 
@@ -295,6 +307,8 @@ class WindowsInstance(db.Instance):
                                     stdoutPath, stderrPath))
       progress(f"Port {self.port}: initializer exited 0 after {time.monotonic() - started:.1f}s; "
                f"stdout log {stdoutPath}; stderr log {stderrPath}.")
+      report_process_output(f"Port {self.port} initializer", initializeResult.stdout,
+                            initializeResult.stderr, (*DIAGNOSTIC_SECRETS, self.admin_secret))
       # The Windows initializer can rewrite ACLs on the newly populated tree.
       progress(f"Port {self.port}: validating initialized-data ACLs.")
       db.require(ps("protect-initialized-data", self.data) == "OK",
@@ -339,6 +353,8 @@ class WindowsInstance(db.Instance):
       progress(f"Port {self.port}: offline bootstrap exited 0 after {time.monotonic() - started:.1f}s; "
                f"stdout log {self.root / 'bootstrap.stdout.log'}; "
                f"stderr log {self.root / 'bootstrap.stderr.log'}.")
+      report_process_output(f"Port {self.port} offline bootstrap", bootstrapResult.stdout,
+                            bootstrapResult.stderr, (*DIAGNOSTIC_SECRETS, digest, self.admin_secret))
       self.start()
 
    def server_arguments(self):
@@ -382,6 +398,9 @@ class WindowsInstance(db.Instance):
                                   f"console evidence: {launcherLog}.") from None
             progress(f"Port {self.port}: server ready and authenticated after {time.monotonic() - started:.1f}s; "
                      f"PID {process.pid}.")
+            if VERBOSE:
+               progress(f"Port {self.port}: MariaDB console tail:\n"
+                        f"{output_excerpt(redact_output(launcherLog.read_bytes(), DIAGNOSTIC_SECRETS), 12000)}")
             return
          if attempt and attempt % 10 == 0:
             progress(f"Port {self.port}: still waiting for listener/PID identity "
@@ -415,6 +434,9 @@ class WindowsInstance(db.Instance):
       if COMMAND_RECORDER is not None:
          COMMAND_RECORDER(args)
       password = self.admin_secret if admin else secret
+      if VERBOSE:
+         progress(f"Port {self.port}: starting authenticated SQL operation as "
+                  f"{'root' if admin else account or '<unspecified>'}; statement text is suppressed.")
       try:
          result = subprocess.run(args, input=(statement + "\n").encode("utf-8"),
                                  env=db.CLIENT_ENV | {"MYSQL_PWD": password},
@@ -431,6 +453,9 @@ class WindowsInstance(db.Instance):
          raise RuntimeError(subprocess_failure(f"MariaDB SQL operation on port {self.port}",
                                                result.returncode, stdout, stderr,
                                                stdoutPath, stderrPath))
+      if VERBOSE:
+         progress(f"Port {self.port}: SQL operation exited 0; result: "
+                  f"{output_excerpt(redact_output(result.stdout, (*DIAGNOSTIC_SECRETS, password)), 12000)}")
       return result.stdout.decode("utf-8")
 
    def identify(self, account="", secret="", admin=False):
@@ -471,6 +496,8 @@ class WindowsInstance(db.Instance):
                                                b"<partial backup preserved>", stderr,
                                                stdoutPath, stderrPath)
                             + f"\nPartial backup evidence: {destination}")
+      if VERBOSE:
+         progress(f"Port {self.port}: backup completed ({destination.stat().st_size} bytes) at {destination}.")
 
 
 def stage_build(revision, installation):

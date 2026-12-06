@@ -67,6 +67,8 @@ STAGES = {
    7: ("Database constraints and reader DDL denial", (6,)),
    8: ("Interruption, recovery, and final summary", (7,)),
 }
+VERBOSE_MODE = False
+VERBOSE_SECRETS = ()
 
 
 def load(name, path):
@@ -167,6 +169,19 @@ def checked_process(args, *, cwd=REPO, env=None, input=None, secrets=(), tag="su
       raise RuntimeError(f"{tag} failed (exit status {result.returncode}); command "
                          f"{safeArgs.decode('utf-8', errors='replace')}{evidenceText}; "
                          f"stdout: {output_excerpt(stdout)}; stderr: {output_excerpt(stderr)}")
+   if VERBOSE_MODE:
+      safeSecrets = (*VERBOSE_SECRETS, *secrets)
+      stdout = redact_bytes(result.stdout, safeSecrets)
+      stderr = redact_bytes(result.stderr, safeSecrets)
+      if any(value < 9 or 13 < value < 32 for value in stdout):
+         stdoutText = f"<binary output: {len(stdout)} bytes>"
+      else:
+         stdoutText = output_excerpt(stdout, 12000)
+      if any(value < 9 or 13 < value < 32 for value in stderr):
+         stderrText = f"<binary output: {len(stderr)} bytes>"
+      else:
+         stderrText = output_excerpt(stderr, 12000)
+      print(f"[verbose] {tag} exited 0\nstdout:\n{stdoutText}\nstderr:\n{stderrText}", flush=True)
    return subprocess.CompletedProcess(result.args, result.returncode, stdout, stderr)
 
 
@@ -227,7 +242,7 @@ def atomic_json(path, value):
 
 
 class WindowsRehearsal:
-   def __init__(self):
+   def __init__(self, *, verbose=False):
       self.adapter = None
       self.db = None
       self.review = load("phase14_review", HERE / "ReviewBackup.py")
@@ -246,6 +261,7 @@ class WindowsRehearsal:
       self.lockPath = BASE / "active-stage"
       self._rawDbRun = None
       self._rawInstanceStart = None
+      self.verbose = verbose
 
    def require(self, condition, message):
       if not condition:
@@ -253,7 +269,8 @@ class WindowsRehearsal:
 
    def progress(self, message):
       portMatch = re.search(r"\bPort (\d+):", message)
-      if (self.stage == 2 and portMatch is not None and int(portMatch.group(1)) != 34140
+      if (not self.verbose and self.stage == 2 and portMatch is not None
+            and int(portMatch.group(1)) != 34140
             and "still running" not in message):
          return
       timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
@@ -290,6 +307,9 @@ class WindowsRehearsal:
          detail = output.decode("utf-8", errors="replace").strip()
          raise RuntimeError(f"{tag} exited {result.returncode}, expected {expected}; stdout evidence "
                             f"{stdoutPath}, stderr evidence {stderrPath}: {detail or '<empty>'}")
+      if self.verbose:
+         self.progress(f"{tag} exited {result.returncode}; stdout:\n{output_excerpt(stdout, 12000)}\n"
+                       f"stderr:\n{output_excerpt(stderr, 12000)}")
       return result
 
    def save(self, name, value):
@@ -307,6 +327,7 @@ class WindowsRehearsal:
       self.adapter = load("phase14_windows_backend", HERE.parent / "phase13" / "windows-db-validation.py")
       self.db = self.adapter.db
       self.adapter.PROGRESS_CALLBACK = self.progress
+      self.adapter.VERBOSE = self.verbose
       if BASE.exists():
          self.adapter.COMMAND_RECORDER = self.record_command
          self.adapter.DIAGNOSTIC_ROOT = (self.evidence if self.evidence is not None
@@ -357,6 +378,8 @@ class WindowsRehearsal:
       secrets = self.vault.read()
       self.adminPassword = secrets["isolatedAdministrator"]
       self.fixturePassword = secrets["fixtureAccounts"]
+      global VERBOSE_SECRETS
+      VERBOSE_SECRETS = self.secret_values()
       self.adapter.DIAGNOSTIC_SECRETS = self.secret_values()
       self.setup_adapter()
       self.adapter.account_secret = lambda _purpose: self.adminPassword
@@ -621,6 +644,13 @@ class WindowsRehearsal:
                excerpt = output_excerpt(log.read())
                raise RuntimeError(f"Stage 01 command {args[0]} failed (exit status {result.returncode}); "
                                   f"combined stdout/stderr evidence: {buildLog}.\n{excerpt}")
+            if self.verbose:
+               log.flush()
+               position = log.tell()
+               log.seek(0)
+               self.progress(f"Stage 01 command {args[0]} exited 0; combined output:\n"
+                             f"{output_excerpt(log.read(), 12000)}")
+               log.seek(position)
       self.require("QMYSQL loadable: yes" in buildLog.read_text(encoding="utf-8"),
                    "The build report does not confirm a loadable native QMYSQL plugin.")
       archive = checked_process(["git", "archive", "--format=tar", LEGACY_PIN], cwd=REPO,
@@ -662,6 +692,13 @@ class WindowsRehearsal:
                raise RuntimeError(f"Stage 01 historical build command {args[0]} failed "
                                   f"(exit status {result.returncode}); combined stdout/stderr evidence: "
                                   f"{legacyBuildLog}.\n{excerpt}")
+            if self.verbose:
+               log.flush()
+               position = log.tell()
+               log.seek(0)
+               self.progress(f"Stage 01 historical build command {args[0]} exited 0; combined output:\n"
+                             f"{output_excerpt(log.read(), 12000)}")
+               log.seek(position)
       preview = checked_process([self.binary, "--print-migration", "4"], cwd=REPO,
                                 tag="Stage 01 embedded migration preview", evidence=self.evidence).stdout
       self.save("004-preview.sql", preview)
@@ -1548,6 +1585,9 @@ class WindowsRehearsal:
          self.require(result.returncode == 1 and matches == [str(code).encode("ascii") for code in codes],
                       f"{tag}: expected SQL errors {codes}, received {matches}; stdout evidence {stdoutPath}; "
                       f"stderr evidence {stderrPath}; stderr: {output_excerpt(stderr)}")
+      if self.verbose:
+         self.progress(f"{tag} on port {port} exited {result.returncode}; stdout:\n"
+                       f"{output_excerpt(stdout, 12000)}\nstderr:\n{output_excerpt(stderr, 12000)}")
       return stdout
 
    def cli(self, port, account, tag, *args, expected=0, contains=None, legacy=False):
@@ -1574,6 +1614,9 @@ class WindowsRehearsal:
                    f"{tag}: exit {result.returncode}, expected {expected}: "
                    f"stdout evidence {stdoutPath}; stderr evidence {stderrPath}: "
                    f"{output.decode('utf-8', errors='replace').strip() or '<empty>'}")
+      if self.verbose:
+         self.progress(f"{tag} on port {port} exited {result.returncode}; stdout:\n"
+                       f"{output_excerpt(stdout, 12000)}\nstderr:\n{output_excerpt(stderr, 12000)}")
       return self.evidence / f"{tag}.out"
 
    def dump(self, port, account, tag, *, rowsOnly=False):
@@ -1898,23 +1941,38 @@ class WindowsRehearsal:
       self.run(number)
 
 
+def parse_execution_request(arguments):
+   legacyRequests = {"--diagnose-stage02-grants", "--recover-stage02-public-grants",
+                     "--resume-stage02-after-shutdown"}
+   if len(arguments) == 1 and arguments[0] in legacyRequests:
+      return arguments[0], None, False
+   if arguments and arguments[0] == "--recover-stage02-g03" \
+         and arguments[1:] in ([], ["--verbose"]):
+      return "--recover-stage02-g03", None, len(arguments) == 2
+   if arguments and arguments[0] in {f"{value:02d}" for value in STAGES} \
+         and arguments[1:] in ([], ["--verbose"]):
+      return "stage", int(arguments[0]), len(arguments) == 2
+   raise ValueError("Provide a numbered stage 01–08 or --recover-stage02-g03, "
+                    "optionally followed by --verbose.")
+
+
 def main():
-   if sys.argv[1:] == ["--diagnose-stage02-grants"]:
+   global VERBOSE_MODE
+   action, number, verbose = parse_execution_request(sys.argv[1:])
+   VERBOSE_MODE = verbose
+   if action == "--diagnose-stage02-grants":
       WindowsRehearsal().diagnose_stage02_grants()
       return
-   if sys.argv[1:] == ["--recover-stage02-public-grants"]:
+   if action == "--recover-stage02-public-grants":
       WindowsRehearsal().recover_stage02_default_public_grants()
       return
-   if sys.argv[1:] == ["--resume-stage02-after-shutdown"]:
+   if action == "--resume-stage02-after-shutdown":
       WindowsRehearsal().resume_stage02_after_shutdown()
       return
-   if sys.argv[1:] == ["--recover-stage02-g03"]:
-      WindowsRehearsal().recover_stage02_g03()
+   if action == "--recover-stage02-g03":
+      WindowsRehearsal(verbose=verbose).recover_stage02_g03()
       return
-   if len(sys.argv) != 2 or sys.argv[1] not in {f"{value:02d}" for value in STAGES}:
-      raise ValueError("Provide exactly one two-digit stage number from 01 through 08.")
-   runner = WindowsRehearsal()
-   number = int(sys.argv[1])
+   runner = WindowsRehearsal(verbose=verbose)
    runner.run(number)
 
 

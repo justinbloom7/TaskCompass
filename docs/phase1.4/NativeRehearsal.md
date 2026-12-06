@@ -706,6 +706,16 @@ omit SQL text and passwords. For a successful run, the final stage summary is
 enough to report. If a run fails, provide the failure output and any named logs
 or `failure-report.txt`. Do not provide the encrypted credential vault.
 
+Concise output is the default. All eight numbered scripts accept an optional
+`--verbose` argument; the g03 recovery accepts `--g03 --verbose`. Verbose mode
+prints the otherwise-suppressed per-port and SQL progress, successful SQL and
+application output, and captured initializer/bootstrap output. It does not
+print SQL statement text, passwords, or the encrypted vault. Failure output is
+detailed regardless of this option. For example, the next schema-3 stage can
+be run as `./scripts/phase14/03-windows-schema3.sh --verbose` when detailed
+successful-step output is useful. The recovery's verbose form is
+`./scripts/phase14/recover-windows-stage02.sh --g03 --verbose`.
+
 Stage 03 commands use captured SQL/CLI paths and database identity checks.
 Stage 04 dump errors retain stderr and partial backups; restore checks retain
 SQL output and identity/checksum evidence. Stage 05 keeps both strict and

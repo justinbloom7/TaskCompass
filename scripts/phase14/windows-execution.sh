@@ -21,7 +21,7 @@ phase14WindowsPython() {
 }
 
 phase14WindowsStage() {
-   phase14WindowsPython "$1"
+   phase14WindowsPython "$@"
 }
 
 phase14WindowsDiagnostic() {

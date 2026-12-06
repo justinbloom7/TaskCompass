@@ -38,12 +38,31 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertIn("Port 34140", lines[0])
       self.assertIn("still running (15s elapsed)", lines[1])
 
+   def testVerboseOptionAcceptedForStagesAndG03Recovery(self):
+      self.assertEqual(execution.parse_execution_request(["03"]), ("stage", 3, False))
+      self.assertEqual(execution.parse_execution_request(["03", "--verbose"]),
+                       ("stage", 3, True))
+      self.assertEqual(execution.parse_execution_request(["--recover-stage02-g03", "--verbose"]),
+                       ("--recover-stage02-g03", None, True))
+      with self.assertRaises(ValueError):
+         execution.parse_execution_request(["03", "--verbose", "unexpected"])
+      concise = execution.WindowsRehearsal()
+      detailed = execution.WindowsRehearsal(verbose=True)
+      concise.stage = detailed.stage = 2
+      self.assertFalse(concise.verbose)
+      self.assertTrue(detailed.verbose)
+      output = io.StringIO()
+      with patch("sys.stdout", output):
+         detailed.progress("Port 34141: detailed fixture check.")
+      self.assertIn("Port 34141", output.getvalue())
+
    def testEightNumberedEntrypointsAndStageOrder(self):
       files = sorted((ROOT / "scripts/phase14").glob("[0-9][0-9]-windows-*.sh"))
       self.assertEqual(len(files), 8)
       for number, path in enumerate(files, 1):
          self.assertTrue(path.stat().st_mode & 0o111, path.name)
          self.assertIn(f'phase14WindowsStage "{number:02d}"', path.read_text(encoding="utf-8"))
+         self.assertIn("[--verbose]", path.read_text(encoding="utf-8"))
       self.assertEqual(tuple(execution.STAGES), tuple(range(1, 9)))
       self.assertEqual(execution.STAGES[6][1], (5,))
       self.assertEqual(execution.STAGES[8][1], (7,))

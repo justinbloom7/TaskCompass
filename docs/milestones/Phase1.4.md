@@ -2484,3 +2484,38 @@ PASS
 The output adjustment has not been executed natively on Windows. The next
 authorized Windows work is Stage 03, using the approved numbered procedure;
 preserve successful Stage 02 fixtures and evidence.
+
+## 2026-12-06 — Optional verbose Windows rehearsal mode
+
+Following the owner's report that default Stage 02 console output was too
+large, the default remains concise. Added an explicit `--verbose` option to
+each numbered Windows Stage C script and to the g03 recovery command. Verbose
+mode restores detailed later-port and SQL progress and prints successful
+captured SQL/application/initializer/bootstrap output; SQL statements,
+passwords, and encrypted credentials remain suppressed. Failures include
+detailed output regardless of mode. The operator may choose verbose mode when
+investigating a failure or when successful operation-level output is useful.
+
+Offline verification:
+
+```text
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 15 tests — PASS
+python3 tests/Phase14WindowsPackageTests.py
+Ran 20 tests — PASS (verbose argument parsing, detailed-output bypass,
+concise default, source reconciliation, and mocked checkpoint flow)
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/recover-windows-stage02.sh scripts/phase14/0*-windows-*.sh
+PASS
+git diff --check
+PASS
+```
+
+Verbose behavior has not been run on native Windows. Stage 02 remains
+owner-reported **PASS**; Stages 03–08 remain **NOT RUN**. The owner can use
+`./scripts/phase14/03-windows-schema3.sh --verbose` for Stage 03 after the
+reviewed change is published. No database or fixture operation was run, and
+no Git publication or Stage D work was performed.
