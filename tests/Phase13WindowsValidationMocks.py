@@ -121,7 +121,33 @@ class WindowsFixtureGuards(unittest.TestCase):
                                admin_secret="a")
          self.assertEqual(events, ["verify", "fixture-init.exe", "protect-initialized-data",
                                   "verify", "fixture-server.exe", "start"])
-         self.assertIn("REVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC;\n-- end.", bootstrapInput[0])
+         sql = bootstrapInput[0]
+         self.assertIn("FLUSH PRIVILEGES;\nREVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC;\n-- end.", sql)
+         self.assertLess(sql.index("UPDATE mysql.global_priv"), sql.index("FLUSH PRIVILEGES;"))
+
+   def test_bootstrapReactivatesGrantTablesBeforePublicGrantRevocation(self):
+      with tempfile.TemporaryDirectory() as directory:
+         instance = win.WindowsInstance(Path(directory), 34140)
+         captured = []
+         def run(args, **kwargs):
+            if "--bootstrap" in args:
+               captured.append(kwargs["input"].decode("ascii"))
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+         with patch.object(win, "listener", return_value=[]), \
+              patch.object(win, "account_secret", return_value="fixture-secret"), \
+              patch.object(win, "native_password_hash", return_value="*0123456789ABCDEF"), \
+              patch.object(win, "protected_new", side_effect=lambda path: path.mkdir()), \
+              patch.object(win, "private"), \
+              patch.object(win, "ps", return_value="OK"), \
+              patch.object(win, "BINS", {"init": "fixture-init.exe", "server": "fixture-server.exe"}), \
+              patch.object(win, "run_with_progress", side_effect=run), \
+              patch.object(instance, "start"):
+            instance.provision(bootstrap_sql="REVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC;\n",
+                               admin_secret="fixture-secret")
+         sql = captured[0]
+         self.assertLess(sql.index("UPDATE mysql.global_priv"), sql.index("FLUSH PRIVILEGES;"))
+         self.assertLess(sql.index("FLUSH PRIVILEGES;"), sql.index("REVOKE ALL PRIVILEGES"))
+         self.assertNotIn("fixture-secret", sql)
 
    def test_bootstrap_failure_preserves_redacted_diagnostics_and_partial_fixture(self):
       with tempfile.TemporaryDirectory() as directory:

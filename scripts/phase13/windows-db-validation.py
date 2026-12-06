@@ -307,6 +307,10 @@ class WindowsInstance(db.Instance):
              "UPDATE mysql.global_priv SET Host='127.0.0.1', Priv=JSON_SET(Priv,"
              "'$.plugin','mysql_native_password','$.auth_or',JSON_ARRAY(JSON_OBJECT()),"
              f"'$.authentication_string','{digest}') WHERE User='root' AND Host='localhost';\n"
+             # --bootstrap enables skip-grant-tables. Direct system-table edits
+             # are allowed, but account-management statements such as REVOKE
+             # are rejected until FLUSH PRIVILEGES reactivates grant tables.
+             "FLUSH PRIVILEGES;\n"
              f"{bootstrap_sql}-- end.")
       bootstrapCommand = [BINS["server"], f"--defaults-file={self.config}", "--bootstrap",
                           "--skip-networking", "--console"]

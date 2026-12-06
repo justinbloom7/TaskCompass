@@ -742,3 +742,28 @@ the same command only after the prior process has exited; verified successful
 fixtures are reused. On any identity, permission, version, or data-integrity
 mismatch, preserve all generations/evidence and stop. Do not run Stages 03–08
 until Stage 02 reports PASS.
+
+#### Owner-reported g03 bootstrap failure and correction
+
+On 2026-12-06, the owner ran the approved g03 command. Native initialization
+and initialized-data ACL verification passed for port 34140. Offline bootstrap
+then exited 1 with MariaDB error 1290: the server was running with
+`--skip-grant-tables`, so it could not execute the next statement. The native
+log identifies the error but not its SQL statement. Comparing the exact
+bootstrap input with its order identifies the first grant-managed operation:
+the code directly edited `mysql.global_priv`, then ran `REVOKE` before
+reactivating the grant tables. This is the confirmed source defect consistent
+with the reported error. MariaDB documents that `--skip-grant-tables` starts
+without grant tables and that `FLUSH PRIVILEGES` reactivates them
+([option reference](https://mariadb.com/docs/server/server-management/starting-and-stopping-mariadb/mariadbd-options#skip-grant-tables),
+[FLUSH reference](https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/flush-commands/flush)).
+
+The bootstrap SQL now runs `FLUSH PRIVILEGES` immediately after the initial
+direct system-table edits and before the approved PUBLIC-grant revocations.
+The failed `g03/34140` directory and its initialization/bootstrap logs remain
+preserved. On continuation, the existing incomplete-port checkpoint creates a
+new unique attempt under `g03/replacements/` for port 34140; it does not erase
+or reuse the failed datadir and does not replace validated ports. Stage 02
+remains **BLOCKED** until this corrected sequence passes natively. The owner
+provided sufficient stdout to diagnose this failure; no extra evidence file is
+needed at this point.

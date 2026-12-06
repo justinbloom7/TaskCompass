@@ -2382,3 +2382,62 @@ console output if the command stops. If the report names `failure-report.txt`,
 initializer/bootstrap logs, or `launcher.log`, those files can be supplied for
 additional detail. Do not provide the DPAPI credential vault. No Stage D work,
 database operation, fixture operation, or Git publication occurred.
+
+## 2026-12-06 — Native g03 bootstrap failure and fix
+
+The owner executed `./scripts/phase14/recover-windows-stage02.sh --g03` on
+native Windows. Reported results: Stage 01 remains PASS; g03 preflight passed;
+port 34140 initialization exited 0 in 2.8 seconds; initialized-data ACL
+verification passed; offline bootstrap exited 1; Stage 02 is **BLOCKED** and
+Stages 03–08 are **NOT RUN**. The failed `g03/34140` attempt remains preserved.
+
+The decisive reported server error was:
+
+```text
+ERROR: 1290 The MariaDB server is running with the --skip-grant-tables option so it cannot execute this statement
+```
+
+The native error did not include a query or SQL line number. Source-order
+analysis identifies the first grant-managed statement after the direct
+`mysql.global_priv` edits as `REVOKE ... FROM PUBLIC`; the bootstrap invoked
+`mysqld --bootstrap`, which is running with grant tables disabled. MariaDB
+documents that `FLUSH PRIVILEGES` re-enables those tables under
+`--skip-grant-tables` ([server option](https://mariadb.com/docs/server/server-management/starting-and-stopping-mariadb/mariadbd-options#skip-grant-tables),
+[FLUSH PRIVILEGES](https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/flush-commands/flush)).
+This confirms a bootstrap SQL ordering defect; no environment, ACL, credential,
+or fixture identity failure was reported.
+
+Correction: the offline bootstrap now issues `FLUSH PRIVILEGES;` after the
+initial direct grant-table cleanup/root-host-and-authentication update and
+before the approved PUBLIC-grant revocation statements. This leaves the
+security checks and approved grant removal intact. Focused tests assert the
+statement order and that fixture credentials are not present in the generated
+bootstrap input. No migration SQL or schema was changed.
+
+The existing checkpoint behavior retains the failed `g03/34140` tree and
+creates a new isolated per-port attempt under `g03/replacements/` when the
+owner resumes with the already-authorized recovery procedure. It does not
+replace successful checkpoints or touch generations `f` and `g02`. No recovery
+was rerun here. Stage 02 remains **BLOCKED** pending the owner-published source
+and native Windows verification.
+
+Focused validation after the correction:
+
+```text
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 15 tests in 0.011s — PASS
+python3 tests/Phase14WindowsPackageTests.py
+Ran 18 tests in 0.037s — PASS (actual working-tree source reconciliation and
+mocked checkpoint sequence)
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests in 0.002s — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/recover-windows-stage02.sh scripts/phase14/windows-execution.sh
+PASS
+git diff --check
+PASS
+```
+
+These results are offline only. No Windows operation, database access,
+fixture change, Stage D implementation, or Git publication was performed.
