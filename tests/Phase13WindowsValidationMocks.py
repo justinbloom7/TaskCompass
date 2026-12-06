@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SOURCE = Path(__file__).resolve().parents[1] / "scripts/phase13/windows-db-validation.py"
 SPEC = importlib.util.spec_from_file_location("phase13_windows", SOURCE)
@@ -108,19 +108,127 @@ class WindowsFixtureGuards(unittest.TestCase):
             events.append(args[0])
             if "--bootstrap" in args:
                bootstrapInput.append(kwargs["input"].decode("ascii"))
+            return subprocess.CompletedProcess(args, 0, b"", b"")
          with patch.object(win, "listener", return_value=[]), \
               patch.object(win, "account_secret", return_value="a"), \
               patch.object(win, "protected_new", side_effect=lambda path: path.mkdir()), \
               patch.object(win, "private", side_effect=lambda path: events.append("verify")), \
               patch.object(win, "ps", side_effect=lambda action, path: events.append(action) or "OK"), \
               patch.object(win, "BINS", {"init": "fixture-init.exe", "server": "fixture-server.exe"}), \
-              patch.object(win.db, "run", side_effect=record_run), \
+              patch.object(win, "run_with_progress", side_effect=record_run), \
               patch.object(instance, "start", side_effect=lambda: events.append("start")):
             instance.provision(bootstrap_sql="REVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC;\n",
                                admin_secret="a")
          self.assertEqual(events, ["verify", "fixture-init.exe", "protect-initialized-data",
                                   "verify", "fixture-server.exe", "start"])
          self.assertIn("REVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC;\n-- end.", bootstrapInput[0])
+
+   def test_bootstrap_failure_preserves_redacted_diagnostics_and_partial_fixture(self):
+      with tempfile.TemporaryDirectory() as directory:
+         instance = win.WindowsInstance(Path(directory), 34140)
+         digest = "*0123456789ABCDEF"
+         def run(args, **kwargs):
+            if "--bootstrap" in args:
+               return subprocess.CompletedProcess(args, 1, f"failed {digest}\r\n".encode("ascii"),
+                                                  f"denied {digest}\r\n".encode("ascii"))
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+         with patch.object(win, "listener", return_value=[]), \
+              patch.object(win, "account_secret", return_value="fixture-secret"), \
+              patch.object(win, "native_password_hash", return_value=digest), \
+              patch.object(win, "protected_new", side_effect=lambda path: path.mkdir()), \
+              patch.object(win, "private"), \
+              patch.object(win, "ps", return_value="OK"), \
+              patch.object(win, "DIAGNOSTIC_SECRETS", ("admin-secret", "fixture-secret")), \
+              patch.object(win, "BINS", {"init": "fixture-init.exe", "server": "fixture-server.exe"}), \
+              patch.object(win, "run_with_progress", side_effect=run), \
+              patch.object(instance, "start") as start:
+            with self.assertRaisesRegex(RuntimeError, "offline bootstrap for port 34140 failed") as caught:
+               instance.provision(admin_secret="fixture-secret")
+         self.assertNotIn(digest, str(caught.exception))
+         self.assertIn("stdout evidence", str(caught.exception))
+         self.assertIn("stderr evidence", str(caught.exception))
+         self.assertIn("--- redacted stdout ---", str(caught.exception))
+         self.assertIn("--- redacted stderr ---", str(caught.exception))
+         self.assertEqual((instance.root / "bootstrap.stdout.log").read_bytes(),
+                          b"failed <redacted>\r\n")
+         self.assertEqual((instance.root / "bootstrap.stderr.log").read_bytes(),
+                          b"denied <redacted>\r\n")
+         self.assertNotIn(b"fixture-secret", (instance.root / "bootstrap.stdout.log").read_bytes())
+         self.assertNotIn(b"fixture-secret", (instance.root / "bootstrap.stderr.log").read_bytes())
+         self.assertTrue(instance.data.is_dir())
+         start.assert_not_called()
+
+   def test_initializer_failureCapturesRedactedOutputAndStopsBeforeBootstrap(self):
+      with tempfile.TemporaryDirectory() as directory:
+         instance = win.WindowsInstance(Path(directory), 34140)
+         calls = []
+         def run(args, **kwargs):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 2, b"init admin-secret\r\n",
+                                               b"initializer failed fixture-secret\r\n")
+         with patch.object(win, "listener", return_value=[]), \
+              patch.object(win, "account_secret", return_value="fixture-secret"), \
+              patch.object(win, "protected_new", side_effect=lambda path: path.mkdir()), \
+              patch.object(win, "private"), \
+              patch.object(win, "ps", return_value="OK"), \
+              patch.object(win, "DIAGNOSTIC_SECRETS", ("admin-secret", "fixture-secret")), \
+              patch.object(win, "BINS", {"init": "fixture-init.exe", "server": "fixture-server.exe"}), \
+              patch.object(win, "run_with_progress", side_effect=run), \
+              patch.object(instance, "start") as start:
+            with self.assertRaisesRegex(RuntimeError, "initializer for port 34140 failed \(exit status 2\)") as caught:
+               instance.provision(admin_secret="admin-secret")
+         self.assertEqual(len(calls), 1)
+         self.assertIn("--verbose-bootstrap", calls[0])
+         self.assertNotIn("admin-secret", str(caught.exception))
+         self.assertNotIn("fixture-secret", str(caught.exception))
+         self.assertIn("exit status 2", str(caught.exception))
+         self.assertIn("stdout evidence", str(caught.exception))
+         self.assertIn("stderr evidence", str(caught.exception))
+         self.assertTrue(instance.data.is_dir())
+         output = (instance.root / "initialize.stdout.log").read_bytes()
+         error = (instance.root / "initialize.stderr.log").read_bytes()
+         self.assertNotIn(b"admin-secret", output + error)
+         self.assertNotIn(b"fixture-secret", output + error)
+         self.assertIn(b"<redacted>", output + error)
+         start.assert_not_called()
+
+   def test_initializerHeartbeatReportsLongOperation(self):
+      messages = []
+      process = type("Process", (), {"returncode": 0,
+                                    "communicate": lambda self, **_kwargs: None})()
+      communicate = Mock(side_effect=[subprocess.TimeoutExpired("initializer", 15),
+                                      (b"ready\n", b"")])
+      process.communicate = communicate
+      with patch.object(win.subprocess, "Popen", return_value=process), \
+           patch.object(win, "PROGRESS_CALLBACK", messages.append):
+         result = win.run_with_progress(["initializer"], cwd=".", env={},
+                                        operation="MariaDB initializer for port 34140",
+                                        heartbeat_seconds=15)
+      self.assertEqual(result.returncode, 0)
+      self.assertEqual(result.stdout, b"ready\n")
+      self.assertTrue(any("still running (" in message and "34140" in message
+                          for message in messages))
+
+   def test_sql_failure_captures_redacted_output_and_status(self):
+      with tempfile.TemporaryDirectory() as directory:
+         instance = win.WindowsInstance(Path(directory), 34140)
+         instance.root.mkdir()
+         instance.admin_secret = "admin-secret"
+         failure = subprocess.CompletedProcess(
+            ["fixture-client"], 1, b"query admin-secret\r\n", b"denied fixture-secret\r\n")
+         with patch.object(instance, "args", return_value=["fixture-client"]), \
+              patch.object(win, "private"), \
+              patch.object(win.subprocess, "run", return_value=failure):
+            with self.assertRaisesRegex(RuntimeError, "exit status 1") as caught:
+               instance.sql("SELECT 1", secret="fixture-secret")
+         message = str(caught.exception)
+         self.assertNotIn("admin-secret", message)
+         self.assertNotIn("fixture-secret", message)
+         diagnostics = instance.root / "diagnostics"
+         captured = b"".join(path.read_bytes() for path in diagnostics.iterdir())
+         self.assertNotIn(b"admin-secret", captured)
+         self.assertNotIn(b"fixture-secret", captured)
+         self.assertIn(b"<redacted>", captured)
 
    def test_simple_password_hash_is_computed_without_a_child(self):
       with patch.object(win.db, "run", side_effect=AssertionError("unexpected child")):

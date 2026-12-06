@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Offline packaging, checkpoint, and credential-vault checks."""
 import importlib.util
+import io
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -39,6 +41,7 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertTrue(recovery.stat().st_mode & 0o111)
       recoverySource = recovery.read_text(encoding="utf-8")
       self.assertIn("phase14WindowsRecovery", recoverySource)
+      self.assertIn("--g03", recoverySource)
       self.assertIn("--resume-after-shutdown", recoverySource)
 
    def testCompletedCheckpointsSkipAndInterruptedOnesBlock(self):
@@ -48,6 +51,125 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(execution.next_status({"status": "NOT RUN"}, "RUNNING", ["NOT RUN"]), "BLOCKED")
       self.assertEqual(execution.status_summary({"stages": {"1": {"status": "RUNNING"}}})["01"], "BLOCKED")
       self.assertEqual(execution.status_summary({})["08"], "NOT RUN")
+
+   def testG03ProvisioningRetainsVerifiedFixtureCheckpoint(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         generation = base / "g03"
+         first = generation / "34140"
+         marker = first / "phase14-provisioned.json"
+         first.mkdir(parents=True)
+         marker.write_text('{"generation":"g03","port":34140}\n', encoding="utf-8")
+         evidence = base / "evidence/02-g03-test"
+         evidence.mkdir(parents=True)
+         calls = []
+         runner = execution.WindowsRehearsal()
+         runner.stage = 2
+         runner.evidence = evidence
+         runner.state = {"fixtureGenerations": {"34140": "g03", "34141": "g03"}}
+         runner.db = type("Database", (), {
+            "load": staticmethod(lambda path: json.loads(
+               Path(path).read_text(encoding="utf-8")))})()
+         runner.verify_existing_fixture = lambda port: calls.append(("verify", port))
+         def create(root, port):
+            calls.append(("create", port))
+            target = root / str(port)
+            target.mkdir(parents=True)
+            (target / "phase14-provisioned.json").write_text(
+               json.dumps({"generation": root.name, "port": port}) + "\n",
+               encoding="utf-8")
+         runner.create_fixture = create
+         statePath = base / "results.json"
+         with patch.object(execution, "BASE", base), patch.object(execution, "STATE_PATH", statePath):
+            runner.provision_fixture_set(generation, (34140, 34141), final=False)
+         self.assertEqual(calls, [("verify", 34140), ("create", 34141)])
+         self.assertTrue(marker.is_file())
+         self.assertEqual(runner.state["fixtureGenerations"]["34140"], "g03")
+
+   def testG03RecoveryPreflightRunsOneFixtureThenRemainingFourteen(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         evidenceRoot = base / "evidence"
+         evidenceRoot.mkdir(parents=True)
+         for name in ("f", "g02"):
+            root = base / name
+            root.mkdir()
+            (root / "preserved.bin").write_bytes(name.encode("ascii"))
+         installation = {"server": {"path": "mariadb.exe"}}
+         (base / "installation.json").write_text(json.dumps(installation), encoding="utf-8")
+         state = {"sourceRevision": "old", "buildRevision": "old",
+                  "stages": {"1": {"status": "PASS", "evidenceDirectory": "01"},
+                             "2": {"status": "RUNNING", "resumeCheckpoint":
+                                   "verified-shutdown-before-g02-provisioning",
+                                   "priorFailures": [{"status": "FAIL"}]}},
+                  "fixtureGenerations": {str(port): "g02" for port in execution.PORTS}}
+         active = base / "active-stage"
+         active.mkdir()
+         (active / "owner.json").write_text(json.dumps({
+            "stage": 2, "processId": 4242, "sourceRevision": "old",
+            "continuation": "verified-shutdown-before-g02-provisioning"}), encoding="utf-8")
+         runner = execution.WindowsRehearsal()
+         runner.state = state
+         runner.lockPath = active
+         runner.db = type("Database", (), {
+            "load": staticmethod(lambda path: json.loads(Path(path).read_text(encoding="utf-8"))),
+            "save": staticmethod(lambda path, value: Path(path).write_text(
+               json.dumps(value, indent=3, sort_keys=True) + "\n", encoding="utf-8"))})()
+         adapter = type("Adapter", (), {
+            "OWNER": "S-1-5-21-1",
+            "ps": lambda self, action, path="", port=0: json.dumps(
+               {"exists": False, "processId": port}) if action == "process-status" else "[]",
+            "discover": lambda self: installation,
+            "private": lambda self, path: None,
+            "protected_new": lambda self, path: Path(path).mkdir(),
+         })()
+         runner.adapter = adapter
+         runner.adminPassword = "admin-secret"
+         runner.fixturePassword = "fixture-secret"
+         calls = []
+         def provision(root, ports, *, final=True):
+            calls.append(tuple(ports))
+            for port in ports:
+               target = root / str(port)
+               target.mkdir()
+               (target / "phase14-provisioned.json").write_text(
+                  json.dumps({"port": port, "schema": execution.schema_for_port(port),
+                              "datadir": str(target / "data"), "generation": root.name}) + "\n",
+                  encoding="utf-8")
+         runner.provision_fixture_set = provision
+         with patch.object(execution, "BASE", base), \
+              patch.object(execution, "STATE_PATH", base / "results.json"), \
+              patch.object(execution, "VAULT_PATH", base / "credential-vault.dpapi"), \
+              patch.object(runner, "check_platform"), \
+              patch.object(runner, "setup_adapter"), \
+              patch.object(runner, "assert_run_pin", return_value="new"), \
+              patch.object(execution, "git_changed_paths", return_value={"scripts/phase14/WindowsExecution.py"}), \
+              patch.object(runner, "load_secrets"), \
+              patch.object(runner, "verify_stage01_artifacts", return_value={
+                 "migration004": execution.digest(execution.REPO / execution.MIGRATION_004_PATH)}):
+            runner.recover_stage02_g03()
+         self.assertEqual(calls, [(34140,), tuple(execution.PORTS[1:])])
+         self.assertEqual(state["stages"]["2"]["status"], "PASS")
+         self.assertTrue((base / "f/preserved.bin").is_file())
+         self.assertTrue((base / "g02/preserved.bin").is_file())
+         self.assertFalse(active.exists())
+
+   def testG03RecoveryValidatesPort34140BeforeRemainingFixtures(self):
+      source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
+      first = source.index("self.provision_fixture_set(generationRoot, (34140,), final=False)")
+      remaining = source.index("self.provision_fixture_set(generationRoot, PORTS[1:])")
+      self.assertLess(first, remaining)
+      self.assertIn("first-instance-34140-validated.json", source)
+      self.assertIn("firstInstanceValidated", source)
+
+   def testCredentialRedactionHandlesSubprocessChunkBoundaries(self):
+      source = io.BytesIO(b"before-fixture-secret-after-admin-secret-end")
+      destination = io.BytesIO()
+      execution.copy_redacted_stream(source, destination, ("fixture-secret", "admin-secret"), chunkSize=7)
+      result = destination.getvalue()
+      self.assertEqual(result, b"before-<redacted>-after-<redacted>-end")
+      self.assertNotIn(b"fixture-secret", result)
+      self.assertNotIn(b"admin-secret", result)
 
    def testStage01PassEvidenceRemainsRequiredAndUnchangedForStage02Recovery(self):
       with tempfile.TemporaryDirectory() as directory:
@@ -201,7 +323,7 @@ class WindowsPackageTests(unittest.TestCase):
    def testInitializedDataAclGuardAllowsOnlyApprovedPhase14Generations(self):
       guard = (ROOT / "scripts/phase13/windows-db-guard.ps1").read_text(encoding="utf-8")
       self.assertIn("build-phase14-native-windows", guard)
-      self.assertIn("(?:f|g02|g06|g08)", guard)
+      self.assertIn("g03(?:\\\\replacements", guard)
       self.assertIn("3414[0-9]|3415[0-4]", guard)
       self.assertIn("Unexpected initialized data path", guard)
       self.assertIn("'process-status'", guard)

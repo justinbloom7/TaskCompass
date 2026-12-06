@@ -2087,3 +2087,298 @@ The next command is still the guarded continuation:
 
 Stage 02 remains **BLOCKED** until that native run reports PASS. Stage C remains
 unaccepted; weighted accepted progress remains **12%**.
+
+## 2026-12-06 — Owner-reported Windows Stage 02 bootstrap failure
+
+The owner ran the guarded `--resume-after-shutdown` continuation. It preserved
+shutdown evidence at
+`build-phase14-native-windows/evidence/02-resume-after-shutdown-20261206T051727Z-13016`,
+then began fixture provisioning. MariaDB's initializer printed
+`Creation of the database was successful`; the subsequent `mysqld.exe
+--bootstrap` for `g02/34140` exited with status 1. The owner-reported summary
+remains Stage 01 **PASS**, Stage 02 **BLOCKED**, Stages 03–08 **NOT RUN**.
+
+**Confirmed failure:** the Phase 1.3 Windows adapter supplied
+`stdout=DEVNULL, stderr=DEVNULL` to the bootstrap process. Thus the detailed
+MariaDB error was discarded, and the reported `CalledProcessError` contains no
+diagnostic output. The underlying bootstrap/SQL/environment cause is unknown;
+no claim is made that MariaDB 13 compatibility, fixture contents, or the
+migration itself caused this. The failure is classified as a fixture
+provisioning diagnostic defect; the native bootstrap outcome is an unresolved
+environment/implementation failure pending evidence.
+
+**Preservation status:** the failing code path does not call `start()` or write
+the fixture-set completion marker after bootstrap exits nonzero. The initialized
+`g02/34140` directory is therefore partial and must be preserved. The prior
+`f` generation and shutdown evidence remain preserved. Other `g02` ports may
+not yet exist. Do not rerun provisioning against `g02`, remove it, shut down
+any server, or alter the active-stage lock/evidence. The lost process output
+cannot be reconstructed by this Linux session, which has no access to the
+owner's Windows files.
+
+### Correction prepared
+
+The Windows adapter now captures bootstrap stdout/stderr and writes them to
+exclusive `bootstrap.stdout.log` and `bootstrap.stderr.log` files in the
+already private fixture root. It redacts both the supplied fixture password
+and derived authentication hash, preserves raw line-ending bytes, and raises a
+sanitized error naming the evidence files and exit status. On failure it leaves
+the partial fixture untouched and never starts the server. If either evidence
+filename already exists, exclusive creation fails closed instead of
+overwriting it. The focused offline regression simulates a failure whose
+output echoes the hash and checks redaction, CRLF preservation, fixture
+retention, and no server start.
+
+This source correction improves diagnostics but does not make the current
+partial `g02` safe to retry. Further native execution requires a read-only
+identity/evidence review and explicit authorization of a recovery procedure
+for that partial generation or a separately designated fresh target. No
+Windows command is authorized by this entry. Stage C acceptance and weighted
+accepted progress remain **12%**; this owner-reported bootstrap attempt is not
+a passing Stage 02 result.
+
+Focused Linux verification after the correction:
+
+```text
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 11 tests — PASS
+python3 tests/Phase14WindowsPackageTests.py
+Ran 14 tests — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py tests/Phase13WindowsValidationMocks.py
+PASS
+git diff --check
+PASS
+```
+
+The initial run of `Phase13WindowsValidationMocks.py` exposed a stale success
+mock returning `None` instead of a completed process result. The fixture was
+corrected to model captured subprocess output and rerun; no production
+expectation was weakened. These are offline tests only and provide no native
+Windows result. No database command or fixture operation was run from Linux.
+
+## 2026-12-06 — Approved g03 recovery redesign and Windows subprocess audit
+
+The owner authorized fresh isolated generation `g03` on loopback ports
+34140–34154, preserving both generation `f` and partial `g02`. Stage 02 remains
+**BLOCKED** until native Windows provisioning succeeds. The previous
+`--resume-after-shutdown` handoff is superseded and its launcher now refuses to
+continue. Stage 01 remains owner-reported **PASS** and will be verified by
+evidence/binary hashes, not rebuilt.
+
+### Root cause and limitations of the reported bootstrap stop
+
+The 2026-12-06 owner output shows initialization reported success, followed by
+`mysqld.exe --bootstrap` exit status 1 for `g02/34140`. The detailed error is
+unknown: the earlier adapter passed both stdout and stderr to `DEVNULL` and
+also passed `--log-error=NUL`. The prior failure cannot be reproduced from
+Linux and its discarded process output cannot be recovered. No native database
+root cause is asserted. The initialized `g02/34140` remains partial; the code
+path never starts that server or creates the completed fixture marker.
+
+### Native MariaDB requirements review
+
+Reviewed the full Windows fixture path against the MariaDB Windows system-table
+installation and server option documentation. The documented Windows utility
+supports `--datadir`, `--port`, `--skip-networking`, `--verbose-bootstrap`,
+and `--config`; the latter is a template copied into the data directory as
+`my.ini`, with generated settings appended. The adapter sends absolute Windows
+paths as individual process arguments, uses no shell, omits `--service`, and
+does not expose the password using the utility's documented `--password`
+argument. Root authentication is set using offline bootstrap SQL through
+stdin. See [MariaDB Windows system-table installation](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/installing-system-tables-mariadb-install-db/mariadb-install-db-exe).
+
+The server config is the reviewed private option file. It explicitly sets
+datadir, PID, log, temporary directory, loopback binding, selected port,
+name resolution, local-infile, and strict SQL mode. `--defaults-file` is the
+first server argument. Bootstrap now uses `--console` instead of the prior
+`--log-error=NUL` override so errors are routed to captured stdout/stderr.
+MariaDB's Windows option documentation specifies that `--console` routes
+messages to stdout/stderr and takes precedence over `--log-error`
+([MariaDB server options](https://mariadb.com/docs/server/server-management/starting-and-stopping-mariadb/mariadbd-options#console)).
+The installed native executable itself has not been rerun after this change;
+the exact 13.0.2 version is checked against Stage 01's saved installation
+stamp and queried again by the g03 recovery.
+
+The verified lifecycle checks remain strict: post-initialization ACL ownership
+and reparse checks; no registered service; server-owned loopback listener and
+PID; root and application-account identity; expected schema and MariaDB
+version; SQL mode, foreign-key and CHECK enforcement; no default `test`
+schema or owner-reported default PUBLIC grants on `test`/`test_%`; exact scoped
+account grants; and empty fixture schemas. No compatibility assertions were
+weakened.
+
+### Subprocess and recovery corrections
+
+Reviewed every `subprocess.run`/`Popen` call in the Windows Stage C package,
+including the Stage 03–08 CLI and SQL paths. Confirmed additional diagnostic
+gaps: initialization did not capture streams, provisioning SQL could lose
+error detail, dump stderr was inherited, PowerShell guard failures lacked
+retained output paths, server-start failures reported only a generic message,
+and historical desktop output was not credential-redacted.
+
+The corrected package captures initializer output with `--verbose-bootstrap`,
+records exit status and redacted stdout/stderr, and stops after each failed
+operation. Bootstrap uses `--console`; fixture password and derived root hash
+are redacted, partial datadirs are preserved, and a failed instance is never
+started. Provisioning SQL diagnostics are captured with administrator and
+fixture credentials redacted. Version, process-start, SQL and dump failures
+include status and evidence paths; failed partial dumps remain preserved.
+PowerShell guard output is saved under protected evidence. Stage build, SQL,
+application, and reporter failures include output and evidence locations.
+Database passwords remain in the environment or SQL input, not process command
+lines or command records. Historical desktop output is streamed through
+chunk-boundary-safe redaction before storage.
+
+The g03 recovery validates the stale runner process, lock owner, clean reviewed
+source revision, unchanged Migration 004 bytes, Stage 01 binary/evidence
+hashes, installed MariaDB stamp, port/process identities, and hashes of `f`
+and `g02` before provisioning. It provisions only port 34140 first. Only after
+initialization, startup, authentication, exact grants, identity, PUBLIC/test
+absence, SQL mode and empty-schema checks pass does it proceed with ports
+34141–34154.
+
+Each port records a completion marker only after full validation. Continuation
+reauthenticates completed markers and checks process/listener identity before
+reusing them. Missing ports continue without replacing successful fixtures.
+An incomplete unmarked port is left intact and receives a unique new attempt
+under `g03/replacements/`; previous partial attempts remain preserved. An
+active process/listener without a valid marker blocks and is not stopped.
+Before Stage 02 passes, the runner compares sealed `f` and `g02` tree hashes
+with their pre-recovery snapshots.
+
+Stage 03 uses captured SQL/CLI paths and database identity checks. Stage 04
+captures dump stderr and preserves failed partial backups; restore errors
+retain SQL and identity/checksum evidence. Stage 05 keeps strict and
+`PAD_CHAR_TO_FULL_LENGTH` modes and exact expected constraint errors. Stage 06
+retains restore and historical CLI output, runs the sole manual GUI checkpoint,
+sanitizes desktop output, and compares database rows before and after. Stage 07
+preserves constraint errors, including direct reader DDL denial and proof no
+table was created. Stage 08 retains interruption plans, backups, journal
+state, exit-86 output, and replay refusals; it does not automatically repair or
+resume interrupted SQL. Unexpected results stop while preserving evidence and
+the active lock.
+
+### Focused offline verification
+
+```text
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 13 tests — PASS (including initializer, bootstrap, and SQL failure diagnostics/redaction)
+python3 tests/Phase14WindowsPackageTests.py
+Ran 18 tests — PASS (actual repository source reconciliation, Linux-pin migration-byte equality, g03 first-port sequencing, checkpoint reuse, and credential redaction)
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/recover-windows-stage02.sh scripts/phase14/windows-execution.sh
+PASS
+git diff --check
+PASS
+```
+
+The g03 success-path test uses isolated temporary directories and mocked native
+adapters; it verifies the 34140 call precedes exactly the remaining fourteen
+ports, completed fixture state is reused, and the preserved fixture test trees
+stay unchanged. Source reconciliation inspected the actual working-tree diff
+from the Linux test pin and actual Migration 004 bytes; it does not simulate a
+clean published Windows revision. Tests do not establish native Windows,
+MariaDB 13.0.2, ACL, or PowerShell behavior. No database operations, fixture
+provisioning, package installation, development/user DB access, or Git
+publication were performed on Linux.
+
+During focused development, the first simulated initializer-failure test
+exposed that a mocked output containing the fixture password was not redacted
+by the initializer path; the code now applies the full session secret set to
+all child output. The first chunk-boundary test also found that a secret split
+across a stream flush boundary could escape redaction; the streaming filter
+now retains a boundary-spanning match before writing. Both affected focused
+suites were rerun successfully. These were test-infrastructure defects and no
+assertions were weakened.
+
+### Stage C Windows status
+
+Existing successful Linux stages remain retained; no Linux native test was
+repeated. Windows results remain Stage 01 **PASS** (owner-reported), Stage 02
+**BLOCKED**, and Stages 03–08 **NOT RUN**. The reviewed g03 source is local and
+awaits owner publication. After publication, only the documented
+`./scripts/phase14/recover-windows-stage02.sh --g03` command is needed; the
+existing isolated recovery authorization covers it. Stop on mismatches and
+preserve all state. Stage D has not begun. Weighted accepted Phase 1.4
+progress remains **12%**.
+
+### Final focused recheck before owner review
+
+After the complete recovery-path and remaining-stage review, the focused checks
+were rerun against the final local source tree:
+
+```text
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 13 tests in 0.011s — PASS
+python3 tests/Phase14WindowsPackageTests.py
+Ran 18 tests in 0.037s — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests in 0.002s — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/recover-windows-stage02.sh scripts/phase14/windows-execution.sh
+PASS
+git diff --check
+PASS
+```
+
+The g03 PASS line printed during `Phase14WindowsPackageTests.py` is from the
+mocked temporary-directory success-path test only. Native Windows Stage 02
+remains **BLOCKED**; no Windows execution can be performed from this Linux
+session. The repository source reconciliation test reads the actual local Git
+diff from the pinned Linux-tested revision and checks the unchanged migration
+SQL digest. The exact published revision must still pass the runtime source
+gate on Windows. No file publication, database operation, fixture operation,
+Stage D work, or Git publication was performed.
+
+## 2026-12-06 — Operator-visible Stage 02 progress and diagnostics
+
+The owner requested more console feedback for the next Windows recovery attempt
+so the native run can be diagnosed from copied stdout without requiring an
+initial evidence-file request. Stage 02 remains **BLOCKED** until native
+provisioning passes; Stage 01 remains owner-reported **PASS**. No Windows or
+database operation was run from this Linux session.
+
+The g03 runner now emits timestamped Stage 02 progress for checkpoint/lock
+validation, prior-process exit, MariaDB installation and source checks,
+credential/Stage 01 integrity, preserved generation hashes, process identity,
+first-instance gating, and final fixture/hash verification. Per-port messages
+identify initialization attempt paths, ACL checks, server startup and periodic
+readiness checks, authenticated SQL operations, grants, schema checks, and
+reused completion markers. The initializer and offline bootstrap now use a
+captured subprocess loop that emits a heartbeat every 15 seconds while still
+capturing both streams. Failure output states the operation and exit status,
+then prints separate redacted stdout and stderr excerpts up to 12,000
+characters, with full log paths; g03 also writes a failure report after its run
+evidence directory exists. Secrets remain redacted and progress output omits
+SQL statement text.
+
+Focused verification:
+
+```text
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 14 tests in 0.011s — PASS (includes simulated slow-child heartbeat and
+initializer/bootstrap failure status, stream/path reporting, and redaction)
+python3 tests/Phase14WindowsPackageTests.py
+Ran 18 tests in 0.032s — PASS (mocked g03 sequence prints ordered timestamped
+checkpoints and retains successful fixtures)
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests in 0.002s — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/recover-windows-stage02.sh scripts/phase14/windows-execution.sh
+PASS
+git diff --check
+PASS
+```
+
+The mocked g03 console output is not native validation. Windows Stage 02 remains
+**BLOCKED**, Stages 03–08 remain **NOT RUN**, and accepted Phase 1.4 progress
+remains **12%**. After owner publication, the operator should paste the full
+console output if the command stops. If the report names `failure-report.txt`,
+initializer/bootstrap logs, or `launcher.log`, those files can be supplied for
+additional detail. Do not provide the DPAPI credential vault. No Stage D work,
+database operation, fixture operation, or Git publication occurred.

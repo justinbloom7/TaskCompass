@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -85,14 +86,27 @@ def digest(path):
    return value.hexdigest()
 
 
+def tree_hashes(root):
+   if root.is_symlink() or not root.is_dir():
+      raise RuntimeError(f"Missing or unsafe preserved fixture root: {root}")
+   result = {}
+   for path in sorted(root.rglob("*")):
+      if path.is_symlink():
+         raise RuntimeError(f"Reparse/symbolic entry in preserved fixture; stop: {path}")
+      relative = path.relative_to(root).as_posix()
+      if path.is_file():
+         result[relative] = digest(path)
+      elif not path.is_dir():
+         raise RuntimeError(f"Unexpected non-file fixture entry; stop: {path}")
+   return result
+
+
 def git_changed_paths(baseRevision, targetRevision=None):
    command = ["git", "diff", "--name-only", baseRevision]
    if targetRevision is not None:
       command.append(targetRevision)
-   result = subprocess.run(command,
-                           cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           encoding="utf-8", check=True)
-   return set(result.stdout.splitlines())
+   result = checked_process(command, cwd=REPO, tag="Git source reconciliation")
+   return set(result.stdout.decode("utf-8").splitlines())
 
 
 def shutdown_confirmed(commandReturned, listenerPresent, pidFilePresent, fixtureProcessCount):
@@ -112,6 +126,72 @@ def status_summary(state):
       status = state.get("stages", {}).get(str(number), {}).get("status", "NOT RUN")
       result[f"{number:02d}"] = "BLOCKED" if status == "RUNNING" else status
    return result
+
+
+def redact_bytes(value, secrets):
+   output = value if isinstance(value, bytes) else str(value).encode("utf-8")
+   for secret in secrets:
+      if secret:
+         encoded = secret if isinstance(secret, bytes) else str(secret).encode("utf-8")
+         output = output.replace(encoded, b"<redacted>")
+   return output
+
+
+def output_excerpt(value, limit=4096):
+   text = value.decode("utf-8", errors="replace").strip()
+   if len(text) > limit:
+      text = "...<truncated>...\n" + text[-limit:]
+   return text or "<empty>"
+
+
+def checked_process(args, *, cwd=REPO, env=None, input=None, secrets=(), tag="subprocess", evidence=None):
+   try:
+      result = subprocess.run(args, cwd=cwd, env=env, input=input,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+   except OSError as error:
+      safeArgs = redact_bytes(json.dumps([str(value) for value in args]).encode("utf-8"), secrets)
+      raise RuntimeError(f"{tag} could not start: {error}; command "
+                         f"{safeArgs.decode('utf-8', errors='replace')}; exit status unavailable.") from None
+   stdout = redact_bytes(result.stdout, secrets)
+   stderr = redact_bytes(result.stderr, secrets)
+   if result.returncode != 0:
+      safeArgs = redact_bytes(json.dumps([str(value) for value in args]).encode("utf-8"), secrets)
+      evidenceText = ""
+      if evidence is not None and evidence.is_dir() and not evidence.is_symlink():
+         failureDir = evidence / ("process-failure-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+                                  + f"-{os.getpid()}-{time.time_ns()}")
+         failureDir.mkdir(exist_ok=False)
+         (failureDir / "stdout.log").write_bytes(stdout)
+         (failureDir / "stderr.log").write_bytes(stderr)
+         evidenceText = f"; stdout evidence {failureDir / 'stdout.log'}; stderr evidence {failureDir / 'stderr.log'}"
+      raise RuntimeError(f"{tag} failed (exit status {result.returncode}); command "
+                         f"{safeArgs.decode('utf-8', errors='replace')}{evidenceText}; "
+                         f"stdout: {output_excerpt(stdout)}; stderr: {output_excerpt(stderr)}")
+   return subprocess.CompletedProcess(result.args, result.returncode, stdout, stderr)
+
+
+def copy_redacted_stream(source, destination, secrets, *, chunkSize=4096):
+   encodedSecrets = [value if isinstance(value, bytes) else str(value).encode("utf-8")
+                     for value in secrets if value]
+   overlap = max((len(value) for value in encodedSecrets), default=1) - 1
+   pending = b""
+   while True:
+      chunk = source.read(chunkSize)
+      if not chunk:
+         break
+      pending += chunk
+      flushLength = len(pending) - overlap
+      if flushLength > 0:
+         earliestBoundary = flushLength
+         for start in range(max(0, flushLength - overlap), flushLength):
+            if any(pending.startswith(secret, start) for secret in encodedSecrets):
+               earliestBoundary = min(earliestBoundary, start)
+         flushLength = earliestBoundary
+      if flushLength > 0:
+         destination.write(redact_bytes(pending[:flushLength], encodedSecrets))
+         pending = pending[flushLength:]
+   destination.write(redact_bytes(pending, encodedSecrets))
+   destination.flush()
 
 
 def next_status(current, requested, dependencies):
@@ -171,6 +251,10 @@ class WindowsRehearsal:
       if not condition:
          raise RuntimeError(message)
 
+   def progress(self, message):
+      timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+      print(f"[{timestamp}] Stage {self.stage:02d} — {message}", flush=True)
+
    def check_platform(self):
       self.require(sys.platform == "win32" and os.environ.get("MSYSTEM") == "UCRT64",
                    "Use native MSYS2 UCRT64 and /ucrt64/bin/python.exe.")
@@ -178,18 +262,30 @@ class WindowsRehearsal:
                    "The numbered Bash launcher must disable MSYS argument conversion.")
 
    def record_command(self, args):
+      rendered = json.dumps([str(value) for value in args], ensure_ascii=False).encode("utf-8")
+      rendered = redact_bytes(rendered, self.secret_values())
       with (BASE / "commands.jsonl").open("a", encoding="utf-8", newline="\n") as stream:
-         stream.write(json.dumps([str(value) for value in args], ensure_ascii=False) + "\n")
+         stream.write(rendered.decode("utf-8") + "\n")
+
+   def secret_values(self):
+      return tuple(value for value in (self.adminPassword, self.fixturePassword) if value)
 
    def capture(self, tag, args, *, env=None, expected=0, contains=None, cwd=REPO):
       self.record_command(args)
-      result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-      self.save(tag + ".out", result.stdout)
-      self.save(tag + ".err", result.stderr)
-      output = result.stdout + result.stderr
+      try:
+         result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+      except OSError as error:
+         raise RuntimeError(f"{tag} could not start: {error}; evidence directory {self.evidence}; "
+                            "exit status unavailable.") from None
+      stdout = redact_bytes(result.stdout, self.secret_values())
+      stderr = redact_bytes(result.stderr, self.secret_values())
+      stdoutPath = self.save(tag + ".out", stdout)
+      stderrPath = self.save(tag + ".err", stderr)
+      output = stdout + stderr
       if result.returncode != expected or (contains is not None and contains not in output):
          detail = output.decode("utf-8", errors="replace").strip()
-         raise RuntimeError(f"{tag} exited {result.returncode}, expected {expected}: {detail}")
+         raise RuntimeError(f"{tag} exited {result.returncode}, expected {expected}; stdout evidence "
+                            f"{stdoutPath}, stderr evidence {stderrPath}: {detail or '<empty>'}")
       return result
 
    def save(self, name, value):
@@ -206,6 +302,11 @@ class WindowsRehearsal:
          return
       self.adapter = load("phase14_windows_backend", HERE.parent / "phase13" / "windows-db-validation.py")
       self.db = self.adapter.db
+      self.adapter.PROGRESS_CALLBACK = self.progress
+      if BASE.exists():
+         self.adapter.COMMAND_RECORDER = self.record_command
+         self.adapter.DIAGNOSTIC_ROOT = (self.evidence if self.evidence is not None
+                                         and self.evidence.is_dir() else BASE / "evidence")
       self.adapter.OWNER = self.adapter.ps("identity")
       self.require(re.fullmatch(r"S-1(?:-\d+)+", self.adapter.OWNER) is not None,
                    "Could not establish the Windows owner SID.")
@@ -222,6 +323,9 @@ class WindowsRehearsal:
    def install_backend_log(self):
       if self._rawDbRun is not None or not BASE.exists():
          return
+      self.adapter.COMMAND_RECORDER = self.record_command
+      self.adapter.DIAGNOSTIC_ROOT = (self.evidence if self.evidence is not None
+                                      and self.evidence.is_dir() else BASE / "evidence")
       self._rawDbRun = self.db.run
       def logged_run(args, **kwargs):
          self.record_command(args)
@@ -249,6 +353,7 @@ class WindowsRehearsal:
       secrets = self.vault.read()
       self.adminPassword = secrets["isolatedAdministrator"]
       self.fixturePassword = secrets["fixtureAccounts"]
+      self.adapter.DIAGNOSTIC_SECRETS = self.secret_values()
       self.setup_adapter()
       self.adapter.account_secret = lambda _purpose: self.adminPassword
       return secrets
@@ -295,28 +400,27 @@ class WindowsRehearsal:
          self.require(digest(BASE / relative) == binaryHashes[name],
                      f"Stage 01 binary changed before recovery: {name}")
       migration = (REPO / MIGRATION_004_PATH).read_bytes()
+      embedded = checked_process([self.binary, "--print-migration", "4"], cwd=REPO,
+                                 tag="Stage 01 embedded migration verification", evidence=self.evidence).stdout
       self.require(digest(REPO / MIGRATION_004_PATH) == binaryHashes["migration004"]
-                   and subprocess.run([self.binary, "--print-migration", "4"], cwd=REPO,
-                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                      check=True).stdout == migration,
+                   and embedded == migration,
                    "Built migration bytes changed since Stage 01.")
       return binaryHashes
 
    def assert_run_pin(self):
-      result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, check=True)
-      pin = result.stdout.decode("ascii").strip()
-      status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
-      self.require(not status.stdout, "Use a clean reviewed checkout so the execution pin is reproducible.")
-      self.require(subprocess.run(["git", "merge-base", "--is-ancestor", LINUX_PIN, pin], cwd=REPO).returncode == 0,
-                   "Checkout does not contain the tested Linux migration source pin.")
+      pin = checked_process(["git", "rev-parse", "HEAD"], cwd=REPO,
+                            tag="Git source revision check").stdout.decode("ascii").strip()
+      status = checked_process(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
+                               tag="Git clean-checkout check").stdout
+      self.require(not status, "Use a clean reviewed checkout so the execution pin is reproducible.")
+      checked_process(["git", "merge-base", "--is-ancestor", LINUX_PIN, pin], cwd=REPO,
+                      tag="Linux-tested source ancestry check")
       changed = git_changed_paths(LINUX_PIN, pin)
       unreviewed = changed - APPROVED_SOURCE_CHANGES
       self.require(not unreviewed,
                    f"Unreviewed source changes since Linux test pin: {sorted(unreviewed)}")
-      testedMigration = subprocess.run(["git", "show", f"{LINUX_PIN}:{MIGRATION_004_PATH}"],
-                                       cwd=REPO, stdout=subprocess.PIPE, check=True).stdout
+      testedMigration = checked_process(["git", "show", f"{LINUX_PIN}:{MIGRATION_004_PATH}"],
+                                        cwd=REPO, tag="Linux-tested migration SQL read").stdout
       currentMigration = (REPO / MIGRATION_004_PATH).read_bytes()
       self.require(currentMigration == testedMigration,
                    "Migration 004 differs from the SQL tested at the Linux source pin.")
@@ -474,12 +578,10 @@ class WindowsRehearsal:
       self.save_state()
 
    def stage01(self):
-      currentRevision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                       check=True).stdout.decode("ascii").strip()
-      currentStatus = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                     check=True).stdout
+      currentRevision = checked_process(["git", "rev-parse", "HEAD"], cwd=REPO,
+                            tag="Stage 01 Git revision check", evidence=self.evidence).stdout.decode("ascii").strip()
+      currentStatus = checked_process(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
+                                      tag="Stage 01 Git checkout check", evidence=self.evidence).stdout
       self.require(currentRevision == self.state["sourceRevision"] and not currentStatus,
                    "Stage 01 source differs from its clean reviewed checkpoint.")
       self.setup_adapter(initial=not (BASE / "installation.json").is_file())
@@ -495,7 +597,7 @@ class WindowsRehearsal:
       env = self.db.CLIENT_ENV.copy()
       env["CMAKE_PREFIX_PATH"] = os.environ.get("CMAKE_PREFIX_PATH", "")
       self.require(bool(env["CMAKE_PREFIX_PATH"]), "Set CMAKE_PREFIX_PATH to the native UCRT64 prefix.")
-      with buildLog.open("xb") as log:
+      with buildLog.open("x+b") as log:
          for args in (["cmake", "-G", "Ninja", "-S", str(REPO), "-B", str(build),
                        "-DCMAKE_BUILD_TYPE=Debug", "-DBUILD_TESTING=ON"],
                       ["cmake", "--build", str(build), "--parallel", "2", "--target",
@@ -504,11 +606,21 @@ class WindowsRehearsal:
                       ["ctest", "--test-dir", str(build), "-R", "^(QtTimeZoneRulesTests|MigrationSqlPreview)$",
                        "--output-on-failure"]):
             self.record_command(args)
-            subprocess.run(args, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+            try:
+               result = subprocess.run(args, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT)
+            except OSError as error:
+               raise RuntimeError(f"Stage 01 command could not start: {args[0]}: {error}; "
+                                  f"combined stdout/stderr evidence: {buildLog}; exit status unavailable.") from None
+            if result.returncode != 0:
+               log.flush()
+               log.seek(0)
+               excerpt = output_excerpt(log.read())
+               raise RuntimeError(f"Stage 01 command {args[0]} failed (exit status {result.returncode}); "
+                                  f"combined stdout/stderr evidence: {buildLog}.\n{excerpt}")
       self.require("QMYSQL loadable: yes" in buildLog.read_text(encoding="utf-8"),
                    "The build report does not confirm a loadable native QMYSQL plugin.")
-      archive = subprocess.run(["git", "archive", "--format=tar", LEGACY_PIN], cwd=REPO,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+      archive = checked_process(["git", "archive", "--format=tar", LEGACY_PIN], cwd=REPO,
+                                tag="Stage 01 legacy source archive", evidence=self.evidence).stdout
       legacySource = BASE / "legacy-source"
       legacySource.mkdir()
       with tarfile.open(fileobj=__import__("io").BytesIO(archive), mode="r:") as bundle:
@@ -526,15 +638,28 @@ class WindowsRehearsal:
                with target.open("xb") as output:
                   shutil.copyfileobj(source, output)
       legacyBuild = BASE / "legacy-build"
-      with (self.evidence / "legacy-build.log").open("xb") as log:
+      legacyBuildLog = self.evidence / "legacy-build.log"
+      with legacyBuildLog.open("x+b") as log:
          for args in (["cmake", "-G", "Ninja", "-S", str(legacySource), "-B", str(legacyBuild),
                        "-DCMAKE_BUILD_TYPE=Debug", "-DBUILD_TESTING=OFF"],
                       ["cmake", "--build", str(legacyBuild), "--parallel", "2", "--target",
                        "TaskCompassMigrate", "TaskCompass"]):
             self.record_command(args)
-            subprocess.run(args, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
-      preview = subprocess.run([self.binary, "--print-migration", "4"], cwd=REPO,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+            try:
+               result = subprocess.run(args, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT)
+            except OSError as error:
+               raise RuntimeError(f"Stage 01 historical build could not start: {args[0]}: {error}; "
+                                  f"combined stdout/stderr evidence: {self.evidence / 'legacy-build.log'}; "
+                                  "exit status unavailable.") from None
+            if result.returncode != 0:
+               log.flush()
+               log.seek(0)
+               excerpt = output_excerpt(log.read())
+               raise RuntimeError(f"Stage 01 historical build command {args[0]} failed "
+                                  f"(exit status {result.returncode}); combined stdout/stderr evidence: "
+                                  f"{legacyBuildLog}.\n{excerpt}")
+      preview = checked_process([self.binary, "--print-migration", "4"], cwd=REPO,
+                                tag="Stage 01 embedded migration preview", evidence=self.evidence).stdout
       self.save("004-preview.sql", preview)
       self.require(preview == (REPO / "migrations/mariadb/004_AllocationsAndPreferences.sql").read_bytes(),
                    "Embedded migration 004 bytes differ from reviewed SQL.")
@@ -553,10 +678,10 @@ class WindowsRehearsal:
    def ready(self, expectedStage):
       self.require(self.state.get("sourceRevision") == self.state.get("buildRevision"),
                    "Current source revision differs from the built review pin.")
-      currentPin = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, check=True).stdout.decode("ascii").strip()
-      currentStatus = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+      currentPin = checked_process(["git", "rev-parse", "HEAD"], cwd=REPO,
+                                   tag="Stage readiness Git revision check", evidence=self.evidence).stdout.decode("ascii").strip()
+      currentStatus = checked_process(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
+                                      tag="Stage readiness Git checkout check", evidence=self.evidence).stdout
       self.require(currentPin == self.state["sourceRevision"] and not currentStatus,
                    "Checkout changed after the reviewed native build; preserve evidence and stop.")
       self.require(self.status(expectedStage).get("status") == "RUNNING", "Stage state is not RUNNING.")
@@ -567,11 +692,11 @@ class WindowsRehearsal:
       self.setup_adapter()
       self.require(self.state["sourceRevision"] == self.state["buildRevision"],
                    "Stage 01 source revision does not match this provisioning run.")
-      currentPin = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, check=True).stdout.decode("ascii").strip()
+      currentPin = checked_process(["git", "rev-parse", "HEAD"], cwd=REPO,
+                                   tag="Stage 02 Git revision check", evidence=self.evidence).stdout.decode("ascii").strip()
       self.require(currentPin == self.state["sourceRevision"], "Source revision changed after Stage 01.")
-      currentStatus = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+      currentStatus = checked_process(["git", "status", "--porcelain", "--untracked-files=all"], cwd=REPO,
+                                      tag="Stage 02 Git checkout check", evidence=self.evidence).stdout
       self.require(not currentStatus, "Checkout has uncommitted changes after Stage 01.")
       stamp = self.adapter.discover()
       self.require(stamp == self.db.load(BASE / "installation.json"), "MariaDB installation changed after Stage 01.")
@@ -583,6 +708,7 @@ class WindowsRehearsal:
       service = self.adapter.account_secret("one application password reused only by these isolated fixtures")
       self.adminPassword = admin
       self.fixturePassword = service
+      self.adapter.DIAGNOSTIC_SECRETS = self.secret_values()
       self.adapter.account_secret = lambda _purpose: self.adminPassword
       self.vault = self.vaultModule.SecretVault(VAULT_PATH)
       self.vault.create({"isolatedAdministrator": admin, "fixtureAccounts": service})
@@ -595,9 +721,12 @@ class WindowsRehearsal:
       self.save_state()
       self.provision_fixture_set(fixtureRoot)
 
-   def provision_fixture_set(self, fixtureRoot):
-      for port in PORTS:
-         self.create_fixture(fixtureRoot, port)
+   def provision_fixture_set(self, fixtureRoot, ports=PORTS, *, final=True):
+      generation = fixtureRoot.relative_to(BASE).as_posix()
+      for port in ports:
+         self.provision_fixture_checkpoint(fixtureRoot, generation, port)
+      if not final:
+         return
       representative = self.db.load(self.generation_root(34140) / "34140" / "phase14-provisioned.json")
       self.save("server-evidence.tsv",
                 f"SERVER\t{representative['serverVersion']}\twindows\t34140\t{SCHEMA}\n")
@@ -605,6 +734,113 @@ class WindowsRehearsal:
                 "--output-dir", str(self.evidence), "--context", "phase14-stage-c-windows-fixtures",
                 "--server-evidence", str(self.evidence / "server-evidence.tsv")]
       self.capture("environment-report", report, env=self.db.CLIENT_ENV)
+
+   def provision_fixture_checkpoint(self, generationRoot, generation, port):
+      target = generationRoot / str(port)
+      currentGeneration = self.state.get("fixtureGenerations", {}).get(str(port))
+      if currentGeneration:
+         mappedRoot = self.checked_generation_root(currentGeneration)
+         mappedTarget = mappedRoot / str(port)
+      else:
+         mappedRoot = generationRoot
+         mappedTarget = target
+
+      marker = mappedTarget / "phase14-provisioned.json"
+      self.require(not mappedTarget.is_symlink(),
+                   f"Fixture {port} target is a symbolic link; preserve and inspect it.")
+      if marker.is_file() and not marker.is_symlink():
+         self.progress(f"Port {port}: checking sealed completion marker and reauthenticating existing fixture.")
+         self.verify_existing_fixture(port)
+         self.save(f"fixture-{port}-checkpoint-reused.json", json.dumps(
+            {"port": port, "generation": currentGeneration or generation,
+             "markerSha256": digest(marker), "result": "verified-existing"},
+            indent=3, sort_keys=True) + "\n")
+         return
+
+      if mappedTarget.exists() or mappedTarget.is_symlink():
+         # Preserve every failed attempt and retry only this port in a new
+         # private child generation under the explicitly approved g03 root.
+         self.require(generation == "g03" and (BASE / "g03").is_dir(),
+                      f"Incomplete fixture {port} at {mappedTarget}; preserve it and request recovery review.")
+         priorGeneration = currentGeneration or generation
+         mappedRoot = self.next_g03_attempt(port)
+         currentGeneration = mappedRoot.relative_to(BASE).as_posix()
+         self.state["fixtureGenerations"][str(port)] = currentGeneration
+         self.state.setdefault("fixtureGenerationHistory", []).append({
+            "port": port, "from": priorGeneration, "to": currentGeneration,
+            "reason": "preserved incomplete per-port attempt; continue within approved g03 recovery"})
+         self.save_state()
+         mappedTarget = mappedRoot / str(port)
+
+      if not currentGeneration:
+         self.state["fixtureGenerations"][str(port)] = generation
+         self.save_state()
+      self.progress(f"Port {port}: provisioning new private attempt at {mappedTarget}; prior attempts are preserved.")
+      self.create_fixture(mappedRoot, port)
+      marker = mappedTarget / "phase14-provisioned.json"
+      self.require(marker.is_file() and not marker.is_symlink(),
+                   f"Fixture {port} did not produce its completion marker: {marker}")
+      self.save(f"fixture-{port}-checkpoint.json", json.dumps(
+         {"port": port, "generation": currentGeneration or generation,
+          "markerSha256": digest(marker), "result": "initialized-authenticated-and-validated"},
+         indent=3, sort_keys=True) + "\n")
+      self.save_state()
+
+   def next_g03_attempt(self, port):
+      replacements = BASE / "g03" / "replacements"
+      if replacements.exists():
+         self.adapter.private(replacements)
+      else:
+         replacements.mkdir()
+         self.adapter.private(replacements)
+      pattern = re.compile(rf"{port}-attempt-(\d+)")
+      indexes = []
+      for child in replacements.iterdir():
+         self.require(not child.is_symlink() and child.is_dir(),
+                      f"Unexpected replacement fixture entry; preserve it: {child}")
+         match = pattern.fullmatch(child.name)
+         self.require(match is not None,
+                      f"Unexpected replacement fixture name; preserve it: {child}")
+         indexes.append(int(match.group(1)))
+      index = max(indexes, default=0) + 1
+      attempt = replacements / f"{port}-attempt-{index:02d}"
+      self.adapter.protected_new(attempt)
+      return attempt
+
+   def checked_generation_root(self, generation):
+      self.require(isinstance(generation, str)
+                   and re.fullmatch(r"(?:f|g02|g03|g06|g08)(?:/replacements/\d+-attempt-\d+)?",
+                                    generation) is not None,
+                   f"Unrecognized fixture generation mapping: {generation!r}")
+      root = BASE / generation
+      self.require(root.resolve(strict=False).is_relative_to(BASE.resolve(strict=False)),
+                   "Fixture generation path escaped the evidence root.")
+      for parent in [root, *root.parents]:
+         if parent == BASE.parent:
+            break
+         self.require(not parent.is_symlink(), f"Fixture generation path contains a symbolic link: {parent}")
+      return root
+
+   def verify_existing_fixture(self, port):
+      instance = self.fixture(port)
+      marker = self.db.load(instance.root / "phase14-provisioned.json")
+      self.require(marker.get("port") == port and marker.get("schema") == schema_for_port(port)
+                   and marker.get("datadir") == str(instance.data)
+                   and marker.get("generation") == instance.root.parent.name,
+                   f"Fixture {port} checkpoint marker identity differs.")
+      adminIdentity = instance.identify(admin=True)
+      self.require(adminIdentity == marker.get("adminIdentity"),
+                   f"Fixture {port} administrator authentication changed.")
+      for account, identity in marker.get("accounts", {}).items():
+         self.require(instance.identify(account, self.fixturePassword) == identity,
+                      f"Fixture {port} account authentication changed for {account}.")
+      self.require(instance.sql("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='test';",
+                                admin=True, schema=False).strip() == "0",
+                   f"Fixture {port} default test schema reappeared.")
+      publicGrants = instance.sql("SHOW GRANTS FOR PUBLIC;", admin=True, schema=False)
+      self.require(not self.provision.hasDefaultPublicTestGrants(publicGrants),
+                   f"Fixture {port} default PUBLIC test grants reappeared.")
+      return instance
 
    def diagnose_stage02_grants(self):
       self.check_platform()
@@ -993,6 +1229,193 @@ class WindowsRehearsal:
       print("Stage 02 replacement PASS. Original failed generation f is preserved.")
       self.print_summary()
 
+   def recover_stage02_g03(self):
+      try:
+         self._recover_stage02_g03()
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+         if self.evidence is not None and self.evidence.is_dir() and not self.evidence.is_symlink():
+            reportPath = self.save("failure-report.txt", f"Stage 02 g03 recovery stopped.\n{error}\n")
+            self.progress(f"STOPPED: {error}. Failure report: {reportPath}")
+         if isinstance(self.state, dict):
+            record = self.state.get("stages", {}).get("2")
+            if record is not None and record.get("status") == "RUNNING":
+               record["lastFailure"] = str(error)
+               self.save_state()
+         raise
+
+   def _recover_stage02_g03(self):
+      self.stage = 2
+      self.progress("Starting g03 recovery; generations f and g02 are read-only preservation targets.")
+      self.check_platform()
+      self.progress("Checking Stage 02 interrupted checkpoint and recovery lock.")
+      self.load_state()
+      record = self.status(2)
+      self.require(record.get("status") == "RUNNING",
+                   "Stage 02 is not at its preserved interrupted recovery checkpoint.")
+      self.require(not self.lockPath.is_symlink() and self.lockPath.is_dir(),
+                   "The interrupted Stage 02 recovery lock is missing or unsafe; preserve state.")
+      ownerPath = self.lockPath / "owner.json"
+      self.require(ownerPath.is_file() and not ownerPath.is_symlink(),
+                   "The interrupted recovery owner record is missing or unsafe.")
+      previousOwner = json.loads(ownerPath.read_text(encoding="utf-8"))
+      previousPid = int(previousOwner.get("processId", 0))
+      self.require(previousOwner.get("stage") == 2 and previousPid > 1
+                   and previousOwner.get("sourceRevision") == self.state.get("sourceRevision"),
+                   "The active-stage lock does not identify the preserved Stage 02 process.")
+
+      interruptedRevision = self.state.get("sourceRevision")
+      previousG03 = self.state.get("g03Recovery")
+      if previousG03 is None:
+         self.require(record.get("resumeCheckpoint") == "verified-shutdown-before-g02-provisioning"
+                      and previousOwner.get("continuation") == "verified-shutdown-before-g02-provisioning",
+                      "Stage 02 is not at the reviewed post-shutdown, pre-g02-bootstrap checkpoint.")
+         generations = self.state.get("fixtureGenerations", {})
+         self.require(set(generations) == {str(port) for port in PORTS}
+                      and set(generations.values()) == {"g02"},
+                      "The preserved fixture generation mapping differs; preserve state for review.")
+         self.require(not (BASE / "g03").exists() and not (BASE / "g03").is_symlink(),
+                      "Generation g03 already exists without a recovery checkpoint; preserve it.")
+      else:
+         self.require(previousG03.get("generation") == "g03"
+                      and record.get("resumeCheckpoint") == "g03-provisioning"
+                      and previousOwner.get("continuation") == "g03-provisioning",
+                      "Existing g03 recovery checkpoint differs; preserve state for review.")
+
+      self.setup_adapter()
+      self.progress(f"Confirming prior recovery process {previousPid} has exited.")
+      processState = json.loads(self.adapter.ps("process-status", port=previousPid))
+      self.require(processState.get("exists") is False and processState.get("processId") == previousPid,
+                   "The prior recovery process is still active or its exit cannot be confirmed.")
+      installation = self.db.load(BASE / "installation.json")
+      self.progress("Verifying MariaDB 13.0.2 binaries against the retained Stage 01 installation stamp.")
+      self.require(self.adapter.discover() == installation,
+                   "Installed MariaDB binaries differ from the retained Stage 01 checkpoint.")
+      newRevision = self.assert_run_pin()
+      self.progress("Reconciling the published source revision, approved path list, and Migration 004 bytes.")
+      changed = git_changed_paths(interruptedRevision, newRevision)
+      self.require(not (changed - APPROVED_SOURCE_CHANGES),
+                   f"Unreviewed recovery changes since the interrupted pin: {sorted(changed - APPROVED_SOURCE_CHANGES)}")
+      self.load_secrets()
+      self.progress("Verifying Stage 01 PASS evidence, binaries, and encrypted fixture credentials.")
+      binaryHashes = self.verify_stage01_artifacts()
+      self.require(binaryHashes["migration004"] == digest(REPO / MIGRATION_004_PATH),
+                   "Migration 004 differs from the retained Stage 01 build evidence.")
+
+      self.adapter.private(BASE)
+      self.progress("Hashing preserved generations f and g02 before provisioning.")
+      preserved = {name: tree_hashes(BASE / name) for name in ("f", "g02")}
+      if previousG03 is not None:
+         self.require(previousG03.get("preservedTrees") == preserved,
+                      "Generation f or partial g02 changed since g03 recovery began.")
+         self.adapter.private(BASE / "g03")
+      else:
+         self.require(record.get("priorFailures") and
+                      any(item.get("status") == "FAIL" for item in record["priorFailures"]),
+                      "The original Stage 02 failure history is missing.")
+
+      # Validate every existing g03 success checkpoint before deciding which
+      # ports remain. A live listener without a sealed success marker is never
+      # stopped or reused automatically.
+      expectedPids = []
+      if previousG03 is not None:
+         self.progress("Rechecking successful g03 fixture checkpoints and their live identities.")
+         for port in PORTS:
+            generation = self.state.get("fixtureGenerations", {}).get(str(port))
+            if generation and generation.startswith("g03"):
+               target = self.checked_generation_root(generation) / str(port)
+               marker = target / "phase14-provisioned.json"
+               if marker.is_file() and not marker.is_symlink():
+                  instance = self.verify_existing_fixture(port)
+                  firstCheckpoint = previousG03.get("firstInstanceValidated", {}).get(str(port))
+                  if firstCheckpoint:
+                     self.require(firstCheckpoint.get("generation") == generation
+                                  and firstCheckpoint.get("markerSha256") == digest(marker),
+                                  f"Fixture {port} first-instance checkpoint evidence changed.")
+                  expectedPids.append(int(instance.pid.read_text(encoding="utf-8").strip()))
+               else:
+                  self.require(not self.adapter.listener(port),
+                               f"Incomplete g03 fixture {port} has a listener; preserve it and request review.")
+      processes = self.adapter.ps("fixture-processes", BASE)
+      self.progress("Checking that no unexpected MariaDB process references the rehearsal evidence root.")
+      observedProcesses = json.loads(processes)
+      if isinstance(observedProcesses, dict):
+         observedProcesses = [observedProcesses]
+      observedPids = sorted(int(item.get("ProcessId", 0)) for item in observedProcesses)
+      self.require(observedPids == sorted(expectedPids),
+                   "Unexpected MariaDB process references the rehearsal root; preserve all fixtures.")
+
+      runName = "02-g03-recovery-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) \
+         + f"-{os.getpid()}"
+      self.evidence = BASE / "evidence" / runName
+      self.evidence.mkdir(exist_ok=False)
+      self.db.save(self.evidence / "prior-stage02-state.json", self.state)
+      self.db.save(self.evidence / "prior-active-stage-owner.json", previousOwner)
+      self.db.save(self.evidence / "preserved-generation-hashes.json", preserved)
+      self.db.save(self.evidence / "source-transition.json", {
+         "from": interruptedRevision, "to": newRevision, "changedPaths": sorted(changed),
+         "Stage01EvidenceAndBinariesVerified": True, "Migration004BytesVerified": True,
+         "MariaDBInstallationStampVerified": True,
+      })
+      if previousG03 is None:
+         self.adapter.protected_new(BASE / "g03")
+         self.state["fixtureGenerations"] = {str(port): "g03" for port in PORTS}
+         self.state.setdefault("fixtureGenerationHistory", []).append({
+            "from": "g02", "to": "g03",
+            "reason": "approved recovery after preserved partial g02 bootstrap failure"})
+         self.state["g03Recovery"] = {"generation": "g03", "preservedTrees": preserved,
+                                      "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                      "history": []}
+      recovery = self.state["g03Recovery"]
+      recovery.setdefault("history", []).append({"evidenceDirectory": runName,
+                                                   "sourceRevision": newRevision,
+                                                   "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+      self.state["sourceRevision"] = newRevision
+      self.state["buildRevision"] = newRevision
+      record["status"] = "RUNNING"
+      record["resumeCheckpoint"] = "g03-provisioning"
+      record["activeRecoveryEvidence"] = runName
+      owner = {"stage": 2, "processId": os.getpid(), "sourceRevision": newRevision,
+               "continuation": "g03-provisioning"}
+      atomic_json(ownerPath, owner)
+      self.save_state()
+
+      self.progress(f"Preflight passed. Preparing private g03 generation at {BASE / 'g03'}.")
+
+      generationRoot = BASE / "g03"
+      self.adapter.private(generationRoot)
+      self.db.SCHEMA = SCHEMA
+      if "34140" not in self.state.get("g03Recovery", {}).get("firstInstanceValidated", {}):
+         self.progress("First-instance gate: provisioning only loopback port 34140.")
+         self.provision_fixture_set(generationRoot, (34140,), final=False)
+         firstMarker = self.db.load(self.generation_root(34140) / "34140" / "phase14-provisioned.json")
+         self.require(firstMarker.get("port") == 34140
+                      and firstMarker.get("generation") == self.generation_root(34140).name,
+                      "The isolated 34140 validation checkpoint does not identify g03.")
+         recovery.setdefault("firstInstanceValidated", {})["34140"] = {
+            "generation": self.state["fixtureGenerations"]["34140"],
+            "markerSha256": digest(self.generation_root(34140) / "34140" / "phase14-provisioned.json")}
+         self.db.save(self.evidence / "first-instance-34140-validated.json",
+                      recovery["firstInstanceValidated"]["34140"])
+         self.save_state()
+         self.progress("Port 34140 passed initializer, bootstrap, startup, authentication, SQL mode, "
+                       "grant, schema, and identity checks; continuing with ports 34141–34154.")
+      else:
+         self.progress("Port 34140 has a prior sealed success checkpoint; it was revalidated above.")
+      self.provision_fixture_set(generationRoot, PORTS[1:])
+      self.require(set(self.state["fixtureGenerations"]) == {str(port) for port in PORTS}
+                   and all(value == "g03" or value.startswith("g03/")
+                           for value in self.state["fixtureGenerations"].values()),
+                   "Final g03 fixture generation mappings are incomplete.")
+      self.require({name: tree_hashes(BASE / name) for name in ("f", "g02")} == preserved,
+                   "Preserved generation f or partial g02 changed during recovery.")
+      self.progress("All 15 fixture identities passed; preserved generation hashes still match.")
+      recovery["completedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+      recovery["result"] = "PASS"
+      self.save_state()
+      self.finish(2, "PASS")
+      print("Stage 02 g03 recovery PASS. Generations f and g02 remain preserved.")
+      self.print_summary()
+
    def create_fixture(self, generationRoot, port):
       self.setup_adapter()
       db = self.db
@@ -1000,18 +1423,27 @@ class WindowsRehearsal:
       instance = self.adapter.WindowsInstance(generationRoot, port)
       self.require(not instance.root.exists() and not instance.root.is_symlink(),
                    f"Fixture directory already exists for {port}; preserve it.")
+      self.progress(f"Port {port}: beginning isolated initialization and bootstrap sequence.")
       self.save(f"bootstrap-{port}-redacted.sql", WINDOWS_FIXTURE_BOOTSTRAP_SQL)
       instance.provision(bootstrap_sql=WINDOWS_FIXTURE_BOOTSTRAP_SQL,
                          admin_secret=self.adminPassword)
       instance.admin_secret = self.adminPassword
+      self.progress(f"Port {port}: checking root identity, datadir, version, SQL modes, and constraint enforcement.")
       adminIdentity = instance.identify(admin=True)
+      self.progress(f"Port {port}: checking that MariaDB's default test schema is absent.")
       testDatabase = instance.sql(
          "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='test';",
          admin=True, schema=False)
-      self.require(testDatabase.strip() == "0", f"Default test database remains on fixture {port}.")
+      self.save(f"fixture-test-schema-count-{port}.txt", testDatabase + "\n")
+      self.require(testDatabase.strip() == "0",
+                   f"Default test database remains on fixture {port}; observed count {testDatabase.strip()!r}; "
+                   f"fixture evidence {instance.root}.")
       publicGrants = instance.sql("SHOW GRANTS FOR PUBLIC;", admin=True, schema=False)
+      self.save(f"fixture-public-grants-{port}.txt", self.provision.redactGrantOutput(publicGrants))
+      self.progress(f"Port {port}: checking PUBLIC grants before creating the scoped rehearsal accounts.")
       self.require(not self.provision.hasDefaultPublicTestGrants(publicGrants),
-                   f"Default PUBLIC test-database grants remain on fixture {port}.")
+                   f"Default PUBLIC test-database grants remain on fixture {port}; "
+                   f"redacted grant evidence {self.evidence / f'fixture-public-grants-{port}.txt'}.")
       accounts = [(LEGACY_USER, GRANTS[LEGACY_USER]), (LEGACY_APP, GRANTS[LEGACY_APP])] \
          if port == 34153 else [(WRITER, GRANTS[WRITER]), (READER, GRANTS[READER])]
       secrets = {account: self.fixturePassword for account, _ in accounts}
@@ -1021,29 +1453,35 @@ class WindowsRehearsal:
          statements.extend((f"CREATE USER '{account}'@'127.0.0.1' IDENTIFIED BY '<redacted>';",
                             f"GRANT {grants} ON {db.SCHEMA}.* TO '{account}'@'127.0.0.1';"))
       self.save(f"provision-{port}-redacted.sql", "\n".join(statements) + "\n")
+      self.progress(f"Port {port}: creating only the approved isolated schema and scoped accounts.")
       db.create_accounts(instance, accounts, secrets)
       identities = {}
       observedServerVersion = None
       for account, grants in accounts:
+         self.progress(f"Port {port}: authenticating {account} and checking its exact grants.")
          identity = instance.identify(account, self.fixturePassword)
          identities[account] = identity
          observedServerVersion = identity[4]
          self.require(observedServerVersion.startswith("13.0.2-MariaDB"),
-                      f"Native fixture {port} runs an unexpected MariaDB version.")
+                      f"Native fixture {port} runs an unexpected MariaDB version: {observedServerVersion!r}; "
+                      f"fixture evidence {instance.root}.")
          db.save(instance.root / f"{account}-identity.json", identity)
          grantText = instance.sql("SHOW GRANTS;", account, self.fixturePassword)
          self.save(f"grants-{port}-{account}.txt", self.provision.redactGrantOutput(grantText))
          normalized = self.provision.verifyGrants(grantText, account, db.SCHEMA, grants)
          db.new_file(instance.root / f"{account}-grants.txt", normalized)
       verifier = READER if port != 34153 else LEGACY_USER
+      self.progress(f"Port {port}: verifying the new schema contains no tables, triggers, routines, or events.")
       emptyCounts = instance.sql(
          "SELECT (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()),"
          "(SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()),"
          "(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE()),"
          "(SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA=DATABASE());",
          verifier, self.fixturePassword)
-      self.require(emptyCounts.strip() == "0\t0\t0\t0", f"New schema on port {port} is not empty.")
-      self.save(f"fixture-empty-{port}.tsv", emptyCounts + "\n")
+      emptyEvidence = self.save(f"fixture-empty-{port}.tsv", emptyCounts + "\n")
+      self.require(emptyCounts.strip() == "0\t0\t0\t0",
+                   f"New schema on port {port} is not empty; observed {emptyCounts.strip()!r}; "
+                   f"evidence {emptyEvidence}.")
       db.save(instance.root / "phase14-provisioned.json", {
          "port": port, "schema": db.SCHEMA, "datadir": str(instance.data), "generation": generationRoot.name,
          "serverVersion": observedServerVersion, "adminIdentity": adminIdentity, "accounts": identities})
@@ -1053,7 +1491,7 @@ class WindowsRehearsal:
    def generation_root(self, port):
       generation = self.state.get("fixtureGenerations", {}).get(str(port))
       self.require(generation, f"No recorded fixture generation for {port}.")
-      root = BASE / generation
+      root = self.checked_generation_root(generation)
       self.adapter.private(root)
       return root
 
@@ -1087,18 +1525,26 @@ class WindowsRehearsal:
                                       "--default-character-set=utf8mb4", self.db.SCHEMA]
       env = self.db.CLIENT_ENV | {"MYSQL_PWD": self.fixturePassword}
       self.record_command(args)
-      result = subprocess.run(args, input=data, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-      self.save(tag + ".out", result.stdout)
-      self.save(tag + ".err", result.stderr)
+      try:
+         result = subprocess.run(args, input=data, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+      except OSError as error:
+         raise RuntimeError(f"MariaDB client for {tag} could not start: {error}; "
+                            f"evidence directory {self.evidence}; exit status unavailable.") from None
+      stdout = redact_bytes(result.stdout, self.secret_values())
+      stderr = redact_bytes(result.stderr, self.secret_values())
+      stdoutPath = self.save(tag + ".out", stdout)
+      stderrPath = self.save(tag + ".err", stderr)
       if expected is None:
          self.require(result.returncode == 0,
-                      f"{tag}: SQL exit {result.returncode}: {result.stderr.decode('utf-8', errors='replace').strip()}")
+                      f"{tag}: SQL exit {result.returncode}; stdout evidence {stdoutPath}; "
+                      f"stderr evidence {stderrPath}; stderr: {output_excerpt(stderr)}")
       else:
          codes = expected if isinstance(expected, tuple) else (expected,)
-         matches = re.findall(rb"(?m)^ERROR (\d+) \(", result.stderr)
+         matches = re.findall(rb"(?m)^ERROR (\d+) \(", stderr)
          self.require(result.returncode == 1 and matches == [str(code).encode("ascii") for code in codes],
-                      f"{tag}: expected SQL errors {codes}, received {matches}.")
-      return result.stdout
+                      f"{tag}: expected SQL errors {codes}, received {matches}; stdout evidence {stdoutPath}; "
+                      f"stderr evidence {stderrPath}; stderr: {output_excerpt(stderr)}")
+      return stdout
 
    def cli(self, port, account, tag, *args, expected=0, contains=None, legacy=False):
       instance = self.fixture(port, account)
@@ -1109,14 +1555,21 @@ class WindowsRehearsal:
       executable = self.legacyBinary if legacy else self.binary
       invocation = [executable, "--phase13-test" if legacy else "--phase14-test", *args]
       self.record_command(invocation)
-      result = subprocess.run(invocation, cwd=REPO, env=environment,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-      self.save(tag + ".out", result.stdout)
-      self.save(tag + ".err", result.stderr)
-      output = result.stdout + result.stderr
+      try:
+         result = subprocess.run(invocation, cwd=REPO, env=environment,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+      except OSError as error:
+         raise RuntimeError(f"Application command for {tag} could not start: {error}; "
+                            f"evidence directory {self.evidence}; exit status unavailable.") from None
+      stdout = redact_bytes(result.stdout, self.secret_values())
+      stderr = redact_bytes(result.stderr, self.secret_values())
+      stdoutPath = self.save(tag + ".out", stdout)
+      stderrPath = self.save(tag + ".err", stderr)
+      output = stdout + stderr
       self.require(result.returncode == expected and (contains is None or contains in output),
                    f"{tag}: exit {result.returncode}, expected {expected}: "
-                   f"{output.decode('utf-8', errors='replace').strip()}")
+                   f"stdout evidence {stdoutPath}; stderr evidence {stderrPath}: "
+                   f"{output.decode('utf-8', errors='replace').strip() or '<empty>'}")
       return self.evidence / f"{tag}.out"
 
    def dump(self, port, account, tag, *, rowsOnly=False):
@@ -1332,12 +1785,31 @@ class WindowsRehearsal:
          "TASKCOMPASS_DB_NAME": LEGACY_SCHEMA, "TASKCOMPASS_DB_USER": LEGACY_APP,
          "TASKCOMPASS_DB_PASSWORD": self.fixturePassword, "TASKCOMPASS_DB_ISOLATED": "1"}
       self.record_command([self.legacyDesktop])
-      process = subprocess.Popen([self.legacyDesktop], cwd=BASE / "legacy-build", env=appEnv,
-                                 stdout=(self.evidence / "legacy-desktop.stdout").open("xb"),
-                                 stderr=subprocess.STDOUT)
-      status = process.wait()
+      desktopOutput = self.evidence / "legacy-desktop.stdout"
+      try:
+         with desktopOutput.open("xb") as log:
+            process = subprocess.Popen([self.legacyDesktop], cwd=BASE / "legacy-build", env=appEnv,
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            pumpErrors = []
+            def pumpOutput():
+               try:
+                  copy_redacted_stream(process.stdout, log, self.secret_values())
+               except OSError as error:
+                  pumpErrors.append(error)
+            pump = threading.Thread(target=pumpOutput, name="legacy-desktop-output", daemon=True)
+            pump.start()
+            status = process.wait()
+            pump.join()
+      except OSError as error:
+         raise RuntimeError(f"Historical desktop could not start: {error}; evidence path {desktopOutput}; "
+                            "exit status unavailable.") from None
+      safeOutput = desktopOutput.read_bytes()
+      self.require(not pumpErrors,
+                   f"Could not capture historical desktop output: {pumpErrors[0]}; "
+                   f"partial redacted output evidence {desktopOutput}; process exit status {status}.")
       self.save("legacy-desktop-exit.txt", f"exit={status}\n")
-      self.require(status == 0, f"Legacy desktop exited with failure code {status}.")
+      self.require(status == 0, f"Historical desktop exited with status {status}; stdout/stderr evidence "
+                                f"{desktopOutput}: {output_excerpt(safeOutput)}")
       if not sys.stdin.isatty():
          raise RuntimeError("Stage 06 GUI observation requires the interactive UCRT64 terminal.")
       observation = input("Stage 06 GUI result: [P]ass or [F]ail? ").strip().upper()
@@ -1431,6 +1903,9 @@ def main():
       return
    if sys.argv[1:] == ["--resume-stage02-after-shutdown"]:
       WindowsRehearsal().resume_stage02_after_shutdown()
+      return
+   if sys.argv[1:] == ["--recover-stage02-g03"]:
+      WindowsRehearsal().recover_stage02_g03()
       return
    if len(sys.argv) != 2 or sys.argv[1] not in {f"{value:02d}" for value in STAGES}:
       raise ValueError("Provide exactly one two-digit stage number from 01 through 08.")

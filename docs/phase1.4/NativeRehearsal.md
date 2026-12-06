@@ -584,3 +584,161 @@ If the preserved server log has no normal shutdown marker anywhere, the
 continuation saves its evidence and stops before provisioning; request review
 of that evidence. Stage 02 remains BLOCKED until the continuation completes
 and reports PASS.
+
+### Owner-reported g02 bootstrap failure
+
+The owner subsequently resumed the stopped-fixture continuation. It verified
+the shutdown evidence and began provisioning `g02`, but MariaDB initialization
+then reported `Creation of the database was successful` and the following
+offline `mysqld --bootstrap` exited with status 1. The Stage 02 summary remains
+BLOCKED; Stages 03–08 remain NOT RUN. The previous adapter redirected both
+bootstrap stdout and stderr to `DEVNULL`, so the MariaDB diagnostic was lost
+and the root cause is unknown. Do not retry or alter `g02/34140`: it may contain
+partially initialized system tables, and the remaining `g02` ports may not
+have been provisioned. Preserve `f`, `g02`, the active-stage lock, and all
+evidence.
+
+The corrected adapter captures bootstrap stdout and stderr in memory, writes
+them as private fixture files with the fixture password and derived password
+hash redacted, and reports the filenames and exit status without printing the
+captured contents. It leaves failed datadirs in place and does not start a
+server after bootstrap failure. An exclusive file-create guard prevents
+overwriting prior diagnostic evidence. The offline regression injects a
+bootstrap failure and verifies redaction, CRLF preservation, fixture retention,
+and that the server start is not attempted.
+
+This correction cannot recover output discarded by the earlier execution.
+Any next native attempt requires review of the partial `g02` identity and an
+explicitly approved recovery target/procedure. No automatic cleanup, reset,
+or provisioning into an existing generation is permitted.
+
+### Superseding authorized recovery: generation g03
+
+On 2026-12-06, the owner authorized fresh isolated generation `g03` on loopback
+ports 34140–34154, explicitly preserving generations `f` and `g02`. This
+supersedes the earlier g02-only recovery command above. Do not run the older
+`--resume-after-shutdown` path; its launcher now refuses to continue. Stage 02
+remains BLOCKED until the new recovery completes on native Windows.
+
+#### MariaDB initialization review
+
+The native Windows utility is `mariadb-install-db.exe` (with
+`mysql_install_db.exe` accepted as its older executable name). MariaDB's
+Windows documentation lists `--datadir`, `--port`, `--skip-networking`,
+`--verbose-bootstrap`, and `--config`; `--config` is a template copied into the
+data directory as `my.ini`, with generated settings appended. The script uses
+an absolute native Windows `Path` in a subprocess argument list, a private
+option-file template, and no shell interpolation. It omits `--service` so it
+does not register a service. It omits `--password` because that would put the
+root password in a process command line. Instead it updates root authentication
+through offline bootstrap SQL sent on stdin. See [MariaDB Windows system-table
+installation options](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/installing-system-tables-mariadb-install-db/mariadb-install-db-exe).
+
+The option file specifies datadir, PID, log, temporary directory, loopback
+bind address, port, name resolution, local-infile, and the strict SQL mode.
+Server startup passes `--defaults-file` first and then `--console`; output is
+captured in the private `launcher.log`. Bootstrap passes `--defaults-file`
+first and `--console`, routing its diagnostics to captured stdout/stderr rather
+than the previous `--log-error=NUL` sink. MariaDB documents that Windows
+`--console` routes messages to stdout/stderr and takes precedence over
+`--log-error` ([server option reference](https://mariadb.com/docs/server/server-management/starting-and-stopping-mariadb/mariadbd-options#console)).
+
+The native binary version must match the sealed Stage 01 MariaDB 13.0.2
+installation record. After startup, authenticated queries check listener,
+port, datadir, current account, schema, version, SQL mode, foreign-key checks,
+and CHECK-constraint checks. The fixture then verifies the default `test`
+schema and the two PUBLIC test-scope grants previously observed in the owner's
+native evidence are absent, creates only the approved schema/accounts, checks
+exact grants and account logins, and verifies the schema is empty. The owner-only
+ACL is applied before initialization and revalidated across the initialized
+data tree, including ownership and reparse-point checks.
+
+The failed `g02/34140` output is irretrievably unavailable, so its cause remains
+unknown. The new recovery verifies the old runner exited, source revision,
+Stage 01 binaries and evidence, MariaDB installation stamp, active lock,
+process/port identities, and hashes of preserved `f` and `g02` before creating
+anything. It never shuts down or rewrites either preserved generation and
+reuses the DPAPI-protected fixture credentials.
+
+#### g03 provisioning and checkpoint behavior
+
+The automated `--g03` operation provisions only port 34140 first. It does not
+begin port 34141 until port 34140 has passed initialization, startup,
+authenticated identity, SQL mode, privilege, default-schema/PUBLIC-grant,
+and empty-schema checks. It then provisions the remaining fourteen ports in
+ascending order.
+
+Each instance receives its completion marker only after all checks pass. On
+continuation, the runner reauthenticates marked instances, verifies marker
+hashes, listener/PID/process identity and exact grants, and skips
+reprovisioning them. A stopped or identity-mismatched marked fixture blocks.
+An incomplete unmarked g03 instance remains preserved; only that port is
+retried in a new unique private subdirectory under `g03/replacements/`, leaving
+the partial attempt intact. A live listener or unexpected process for an
+unmarked fixture blocks and is never stopped automatically. Per-port
+generation mappings identify which attempt is current. Before Stage 02 passes,
+the runner compares complete `f` and `g02` tree hashes with the pre-recovery
+snapshots.
+
+#### Subprocess review and diagnostic behavior
+
+| Operation | Failure evidence and credential handling |
+|---|---|
+| PowerShell identity, ACL, listener, process, and session guards | Captures exit status/stdout/stderr and writes diagnostics under protected evidence. |
+| MariaDB version discovery | Captures both streams and reports exit status/output. |
+| Windows initialization utility | Uses `--verbose-bootstrap`, captures both streams, redacts secrets, and stops before later provisioning on failure. |
+| Offline bootstrap | Uses `--console`, captures both streams, redacts fixture password and derived hash, preserves partial datadir, and never starts a failed instance. |
+| Server startup | Captures console output and reports exit status or timeout with `launcher.log`; the server receives no password. |
+| SQL and backup clients | Password stays in `MYSQL_PWD`; errors report status and redacted output. Partial backup output is retained and identified. |
+| Migration/test executables and environment reporter | Saves stdout/stderr and reports status plus evidence paths. |
+| Stage 01 builds/tests | Keeps combined logs and reports status/path/tail; g03 recovery does not rebuild Stage 01. |
+| Historical desktop | Streams output through chunk-boundary-safe redaction and retains status and sanitized output. |
+
+The g03 recovery also prints timestamped operator checkpoints for preflight,
+each port, initializer/bootstrap, ACL and server readiness, authentication,
+grant/schema checks, checkpoint reuse, and the final preservation-hash check.
+The Windows initializer and offline bootstrap emit a heartbeat every 15 seconds
+while the process is running, so a slow child is distinguishable from a silent
+runner. On failure, the console reports the operation and exit status, followed
+by separate redacted stdout/stderr excerpts (up to 12,000 characters each) and
+their full evidence paths. The full logs are preserved under the failed
+fixture's private attempt directory. The recovery also writes `failure-report.txt`
+when its run evidence directory has been established. No SQL text or password
+is printed in progress messages. Copying the complete console output is the
+first useful report; if a failure names log paths, provide those two logs and
+`failure-report.txt` as well. Do not provide the encrypted credential vault.
+
+Stage 03 commands use captured SQL/CLI paths and database identity checks.
+Stage 04 dump errors retain stderr and partial backups; restore checks retain
+SQL output and identity/checksum evidence. Stage 05 keeps both strict and
+`PAD_CHAR_TO_FULL_LENGTH` generated-column modes and every exact expected
+constraint error. Stage 06 retains restore and historical CLI output, performs
+the sole manual GUI checkpoint, sanitizes desktop output, and compares database
+rows before/after. Stage 07 preserves constraint errors, including direct
+reader DDL denial and proof that no table was created. Stage 08 retains
+interruption plans, backups, journal state, exit-86 output and replay refusal;
+it does not automatically repair or resume interrupted SQL. Unexpected results
+stop the stage and preserve its evidence and lock.
+
+Focused offline verification simulates installer, bootstrap, and SQL failures;
+checks credential redaction including chunk boundaries; validates continuation
+that reuses a completed fixture and provisions only missing ports; reconciles
+source paths against the actual repository diff from the Linux test pin; and
+checks migration bytes. These tests do not establish native Windows behavior.
+
+#### Windows operator handoff
+
+After the owner publishes the reviewed changes to the Windows checkout, run
+this single command from the repository root in MSYS2 UCRT64:
+
+```bash
+./scripts/phase14/recover-windows-stage02.sh --g03
+```
+
+It reuses Stage 01 PASS and the encrypted credentials, and requires no manual
+MariaDB commands. Review the output and
+`build-phase14-native-windows/evidence/02-g03-recovery-*`. If interrupted, run
+the same command only after the prior process has exited; verified successful
+fixtures are reused. On any identity, permission, version, or data-integrity
+mismatch, preserve all generations/evidence and stop. Do not run Stages 03–08
+until Stage 02 reports PASS.

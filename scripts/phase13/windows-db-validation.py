@@ -28,6 +28,10 @@ BUILD = BASE / "tools"
 VERSION = "13.0.2-MariaDB"
 BINS = {}
 OWNER = ""
+COMMAND_RECORDER = None
+DIAGNOSTIC_ROOT = None
+DIAGNOSTIC_SECRETS = ()
+PROGRESS_CALLBACK = None
 TOOLS = ("TaskCompassMigrate.exe", "TaskCompassSchema3Probe.exe", "TaskCompassDbDiagnostic.exe")
 FAILED_ACL_REVISION = "22dd518062e674e48c3a90de80b8d214d2ad757d"
 INTERRUPTED_RESTART_REVISION = "d5c9d8039746419b9b29fe9eea55252bae6d384b"
@@ -58,9 +62,26 @@ PURPOSE = {
 
 def ps(action, path="", port=0):
    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-   return db.output([powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                     "-File", HERE / "windows-db-guard.ps1",
-                     "-Action", action, "-Path", str(path or "."), "-Port", str(port)]).strip()
+   args = [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+           "-File", HERE / "windows-db-guard.ps1",
+           "-Action", action, "-Path", str(path or "."), "-Port", str(port)]
+   try:
+      result = subprocess.run(args, env=db.CLIENT_ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+   except OSError as error:
+      raise RuntimeError(f"PowerShell guard action {action} could not start: {error}.") from None
+   if result.returncode != 0:
+      stdout = result.stdout.decode("utf-8", errors="replace").strip() or "<empty>"
+      stderr = result.stderr.decode("utf-8", errors="replace").strip() or "<empty>"
+      paths = None
+      if DIAGNOSTIC_ROOT is not None and DIAGNOSTIC_ROOT.is_dir() and not DIAGNOSTIC_ROOT.is_symlink():
+         paths = save_process_diagnostics(DIAGNOSTIC_ROOT, f"powershell-{action}",
+                                          result.stdout, result.stderr, DIAGNOSTIC_SECRETS,
+                                          ensurePrivate=False)
+      evidence = (f"stdout evidence {paths[0]}, stderr evidence {paths[1]}" if paths
+                  else "no private evidence root was established")
+      raise RuntimeError(f"PowerShell guard action {action} failed (exit status {result.returncode}); "
+                         f"{evidence}; stdout: {stdout}; stderr: {stderr}")
+   return result.stdout.decode("utf-8").strip()
 
 
 def listener(port):
@@ -73,6 +94,81 @@ def closed_clients(port):
 
 def private(path):
    db.require(ps("acl", path) == "OK", "Unexpected directory ownership or ACL.")
+
+
+def redact_output(value, secrets):
+   output = value if isinstance(value, bytes) else b""
+   for secret in secrets:
+      if secret:
+         encoded = secret if isinstance(secret, bytes) else secret.encode("utf-8")
+         output = output.replace(encoded, b"<redacted>")
+   return output
+
+
+def output_excerpt(value, limit=4096):
+   text = value.decode("utf-8", errors="replace").strip()
+   if len(text) > limit:
+      text = "...<truncated>...\n" + text[-limit:]
+   return text or "<empty>"
+
+
+def save_process_diagnostics(root, name, stdout, stderr, secrets=(), *, ensurePrivate=False):
+   directory = root / "diagnostics"
+   if directory.exists():
+      db.require(directory.is_dir() and not directory.is_symlink(),
+                 "Unsafe fixture diagnostics directory; preserve the fixture.")
+   else:
+      directory.mkdir()
+      if ensurePrivate:
+         private(directory)
+   stamp = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{os.getpid()}-{time.time_ns()}"
+   stdoutPath = directory / f"{name}-{stamp}.stdout.log"
+   stderrPath = directory / f"{name}-{stamp}.stderr.log"
+   for path, data in ((stdoutPath, stdout), (stderrPath, stderr)):
+      with path.open("xb") as stream:
+         stream.write(redact_output(data, secrets))
+   return stdoutPath, stderrPath
+
+
+def subprocess_failure(operation, returncode, stdout, stderr, stdoutPath, stderrPath):
+   return (f"{operation} failed (exit status {returncode}); stdout evidence {stdoutPath}; "
+           f"stderr evidence {stderrPath}.\n--- redacted stdout ---\n{output_excerpt(stdout, 12000)}\n"
+           f"--- redacted stderr ---\n{output_excerpt(stderr, 12000)}")
+
+
+def progress(message):
+   if PROGRESS_CALLBACK is not None:
+      PROGRESS_CALLBACK(message)
+
+
+def run_with_progress(args, *, cwd, env, input=None, operation, heartbeat_seconds=15):
+   """Capture both streams while periodically telling the operator the child is still running."""
+   try:
+      process = subprocess.Popen(args, cwd=cwd, env=env,
+                                 stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+   except OSError as error:
+      raise RuntimeError(f"{operation} could not start: {error}; command executable {args[0]}.") from None
+   started = time.monotonic()
+   pendingInput = input
+   while True:
+      try:
+         stdout, stderr = process.communicate(input=pendingInput, timeout=heartbeat_seconds)
+         break
+      except subprocess.TimeoutExpired:
+         pendingInput = None
+         elapsed = time.monotonic() - started
+         progress(f"{operation} is still running ({elapsed:.0f}s elapsed); stdout/stderr are being captured.")
+   return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+
+
+def save_bootstrap_output(path, name, value, secrets):
+   """Save bootstrap diagnostics without retaining credentials or their hash."""
+   output = redact_output(value, secrets)
+   target = path / name
+   with target.open("xb") as stream:
+      stream.write(output)
+   return target
 
 
 def protected_new(path):
@@ -96,8 +192,17 @@ def discover():
       BINS[key] = tool
    # The Windows initializer invokes the sibling mysqld.exe.
    db.require(BINS["server"].name == "mysqld.exe", "The installed initializer requires its sibling mysqld.exe.")
-   db.require(re.search(r"\b" + re.escape(VERSION) + r"\b",
-                         db.output([BINS["server"], "--no-defaults", "--version"])), "Unexpected MariaDB server version.")
+   try:
+      versionResult = subprocess.run([BINS["server"], "--no-defaults", "--version"],
+                                     env=db.CLIENT_ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+   except OSError as error:
+      raise RuntimeError(f"MariaDB version query could not start: {error}; executable {BINS['server']}.") from None
+   versionOutput = versionResult.stdout + versionResult.stderr
+   db.require(versionResult.returncode == 0,
+              f"MariaDB version query failed (exit status {versionResult.returncode}): "
+              f"{output_excerpt(versionOutput)}")
+   db.require(re.search(r"\b" + re.escape(VERSION) + r"\b", versionOutput.decode("utf-8", errors="replace")),
+              "Unexpected MariaDB server version.")
    return installation_stamp()
 
 
@@ -159,6 +264,7 @@ class WindowsInstance(db.Instance):
               f"local-infile=0\nsql-mode={db.MODE}\n")
 
    def provision(self, *, bootstrap_sql="", admin_secret=None):
+      started = time.monotonic()
       db.require(not listener(self.port), f"Port {self.port} is occupied.")
       self.admin_secret = (admin_secret if admin_secret is not None
                            else account_secret(f"new isolated administrator on port {self.port}"))
@@ -168,9 +274,29 @@ class WindowsInstance(db.Instance):
       private(self.data)
       db.new_file(self.config, self.configuration())
       # No service registration or TCP listener during initialization.
-      db.run([BINS["init"], f"--datadir={self.data}", f"--port={self.port}",
-              "--skip-networking", f"--config={self.config}"], cwd=self.root)
+      initializeCommand = [BINS["init"], f"--datadir={self.data}", f"--port={self.port}",
+                           "--skip-networking", "--verbose-bootstrap", f"--config={self.config}"]
+      if COMMAND_RECORDER is not None:
+         COMMAND_RECORDER(initializeCommand)
+      progress(f"Port {self.port}: starting MariaDB Windows system-table initializer; private datadir {self.data}.")
+      initializeResult = run_with_progress(initializeCommand, cwd=self.root, env=db.CLIENT_ENV,
+                                           operation=f"MariaDB initializer for port {self.port}")
+      stdoutPath = save_bootstrap_output(self.root, "initialize.stdout.log", initializeResult.stdout,
+                                         (*DIAGNOSTIC_SECRETS, self.admin_secret))
+      stderrPath = save_bootstrap_output(self.root, "initialize.stderr.log", initializeResult.stderr,
+                                         (*DIAGNOSTIC_SECRETS, self.admin_secret))
+      db.require(initializeResult.returncode == 0,
+                 subprocess_failure(f"MariaDB Windows initializer for port {self.port}",
+                                    initializeResult.returncode,
+                                    redact_output(initializeResult.stdout,
+                                                  (*DIAGNOSTIC_SECRETS, self.admin_secret)),
+                                    redact_output(initializeResult.stderr,
+                                                  (*DIAGNOSTIC_SECRETS, self.admin_secret)),
+                                    stdoutPath, stderrPath))
+      progress(f"Port {self.port}: initializer exited 0 after {time.monotonic() - started:.1f}s; "
+               f"stdout log {stdoutPath}; stderr log {stderrPath}.")
       # The Windows initializer can rewrite ACLs on the newly populated tree.
+      progress(f"Port {self.port}: validating initialized-data ACLs.")
       db.require(ps("protect-initialized-data", self.data) == "OK",
                  "Could not verify private ACLs on newly initialized data.")
       private(self.data)
@@ -182,9 +308,33 @@ class WindowsInstance(db.Instance):
              "'$.plugin','mysql_native_password','$.auth_or',JSON_ARRAY(JSON_OBJECT()),"
              f"'$.authentication_string','{digest}') WHERE User='root' AND Host='localhost';\n"
              f"{bootstrap_sql}-- end.")
-      db.run([BINS["server"], f"--defaults-file={self.config}", "--bootstrap", "--skip-networking",
-              "--log-error=NUL"], cwd=self.root, input=sql.encode("ascii"),
-             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+      bootstrapCommand = [BINS["server"], f"--defaults-file={self.config}", "--bootstrap",
+                          "--skip-networking", "--console"]
+      if COMMAND_RECORDER is not None:
+         COMMAND_RECORDER(bootstrapCommand)
+      progress(f"Port {self.port}: starting offline bootstrap with captured console output.")
+      bootstrapResult = run_with_progress(bootstrapCommand, cwd=self.root, env=db.CLIENT_ENV,
+                                          input=sql.encode("ascii"),
+                                          operation=f"MariaDB offline bootstrap for port {self.port}")
+      if bootstrapResult.returncode != 0:
+         bootstrapSecrets = (*DIAGNOSTIC_SECRETS, digest, self.admin_secret)
+         stdoutPath = save_bootstrap_output(self.root, "bootstrap.stdout.log", bootstrapResult.stdout,
+                                            bootstrapSecrets)
+         stderrPath = save_bootstrap_output(self.root, "bootstrap.stderr.log", bootstrapResult.stderr,
+                                            bootstrapSecrets)
+         redactedStdout = redact_output(bootstrapResult.stdout, bootstrapSecrets)
+         redactedStderr = redact_output(bootstrapResult.stderr, bootstrapSecrets)
+         raise RuntimeError(subprocess_failure(f"MariaDB offline bootstrap for port {self.port}",
+                                               bootstrapResult.returncode, redactedStdout,
+                                               redactedStderr, stdoutPath, stderrPath)
+                            + f"\nPreserve partial fixture at {self.root}.")
+      save_bootstrap_output(self.root, "bootstrap.stdout.log", bootstrapResult.stdout,
+                            (*DIAGNOSTIC_SECRETS, digest, self.admin_secret))
+      save_bootstrap_output(self.root, "bootstrap.stderr.log", bootstrapResult.stderr,
+                            (*DIAGNOSTIC_SECRETS, digest, self.admin_secret))
+      progress(f"Port {self.port}: offline bootstrap exited 0 after {time.monotonic() - started:.1f}s; "
+               f"stdout log {self.root / 'bootstrap.stdout.log'}; "
+               f"stderr log {self.root / 'bootstrap.stderr.log'}.")
       self.start()
 
    def server_arguments(self):
@@ -199,18 +349,45 @@ class WindowsInstance(db.Instance):
    def start(self):
       self.check_config()
       db.require(not self.pid.exists() and not listener(self.port), "Fixture PID file or listener already exists.")
-      with (self.root / "launcher.log").open("ab") as log:
-         process = subprocess.Popen([str(BINS["server"]), *self.server_arguments()], cwd=self.root,
-                                    env=db.CLIENT_ENV, stdout=log, stderr=log,
-                                    creationflags=subprocess.DETACHED_PROCESS)
-      for _ in range(60):
-         db.require(process.poll() is None, "Isolated process exited. Preserve server and launcher logs.")
+      launcherLog = self.root / "launcher.log"
+      args = [str(BINS["server"]), *self.server_arguments()]
+      if COMMAND_RECORDER is not None:
+         COMMAND_RECORDER(args)
+      with launcherLog.open("ab") as log:
+         progress(f"Port {self.port}: launching MariaDB on 127.0.0.1 with console log {launcherLog}.")
+         try:
+            process = subprocess.Popen(args, cwd=self.root, env=db.CLIENT_ENV, stdout=log, stderr=log,
+                                       creationflags=subprocess.DETACHED_PROCESS)
+         except OSError as error:
+            raise RuntimeError(f"MariaDB server startup could not launch for port {self.port}: {error}; "
+                               f"console evidence: {launcherLog}.") from None
+      started = time.monotonic()
+      for attempt in range(60):
+         returncode = process.poll()
+         if returncode is not None:
+            output = redact_output(launcherLog.read_bytes(), (*DIAGNOSTIC_SECRETS, self.admin_secret))
+            raise RuntimeError(f"MariaDB server startup exited with status {returncode} for port {self.port}; "
+                               f"console evidence: {launcherLog}.\n{output_excerpt(output)}")
          if self.pid.is_file() and listener(self.port):
-            db.require(self.pid.read_text(encoding="utf-8").strip() == str(process.pid), "Unexpected startup PID.")
-            self.guard()
+            db.require(self.pid.read_text(encoding="utf-8").strip() == str(process.pid),
+                       f"Unexpected startup PID for port {self.port}; console evidence: {launcherLog}.")
+            try:
+               self.guard()
+            except (OSError, RuntimeError, ValueError) as error:
+               raise RuntimeError(f"MariaDB startup identity verification failed for port {self.port}: {error}; "
+                                  f"console evidence: {launcherLog}.") from None
+            progress(f"Port {self.port}: server ready and authenticated after {time.monotonic() - started:.1f}s; "
+                     f"PID {process.pid}.")
             return
+         if attempt and attempt % 10 == 0:
+            progress(f"Port {self.port}: still waiting for listener/PID identity "
+                     f"({attempt // 2}s elapsed); server log {launcherLog}.")
          time.sleep(0.5)
-      raise RuntimeError("Isolated listener readiness timed out.")
+      status = process.poll()
+      output = redact_output(launcherLog.read_bytes(), (*DIAGNOSTIC_SECRETS, self.admin_secret))
+      raise RuntimeError(f"MariaDB startup readiness timed out for port {self.port}; process exit status "
+                         f"{status if status is not None else 'still running'}, listener/PID identity not ready; "
+                         f"console evidence: {launcherLog}.\n{output_excerpt(output)}")
 
    def guard(self):
       self.check_config()
@@ -227,7 +404,33 @@ class WindowsInstance(db.Instance):
    def sql(self, statement, account="", secret="", admin=False, schema=True, log_error=True):
       if admin and self.admin_secret is None:
          self.admin_secret = account_secret(f"isolated administrator on port {self.port}")
-      return super().sql(statement, account, self.admin_secret if admin else secret, admin, schema, log_error)
+      args = self.args(account, admin) + ["--batch", "--raw", "--skip-column-names", "--binary-mode",
+                                          "--default-character-set=utf8mb4"]
+      if schema:
+         args.append(db.SCHEMA)
+      if COMMAND_RECORDER is not None:
+         COMMAND_RECORDER(args)
+      password = self.admin_secret if admin else secret
+      progress(f"Port {self.port}: running authenticated SQL operation as "
+               f"{'root' if admin else account or '<unspecified>'}; statement text is not echoed.")
+      try:
+         result = subprocess.run(args, input=(statement + "\n").encode("utf-8"),
+                                 env=db.CLIENT_ENV | {"MYSQL_PWD": password},
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+      except OSError as error:
+         raise RuntimeError(f"MariaDB SQL client could not start for port {self.port}: {error}; "
+                            f"fixture evidence root: {self.root}.") from None
+      if result.returncode != 0:
+         secrets = (*DIAGNOSTIC_SECRETS, password, self.admin_secret, secret)
+         stdout = redact_output(result.stdout, secrets)
+         stderr = redact_output(result.stderr, secrets)
+         stdoutPath, stderrPath = save_process_diagnostics(
+            self.root, f"sql-{self.port}", stdout, stderr, secrets)
+         raise RuntimeError(subprocess_failure(f"MariaDB SQL operation on port {self.port}",
+                                               result.returncode, stdout, stderr,
+                                               stdoutPath, stderrPath))
+      progress(f"Port {self.port}: SQL operation exited 0.")
+      return result.stdout.decode("utf-8")
 
    def identify(self, account="", secret="", admin=False):
       row = self.sql("SELECT @@port,@@datadir,CURRENT_USER(),DATABASE(),VERSION(),@@SESSION.sql_mode,"
@@ -237,8 +440,36 @@ class WindowsInstance(db.Instance):
       db.require(len(row) == 8 and row[:1] == [str(self.port)] and Path(row[1]) == self.data
                  and row[2:4] == [f"{user}@127.0.0.1", "NULL" if admin else db.SCHEMA]
                  and row[4].startswith(VERSION) and set(row[5].split(",")) == set(db.MODE.split(","))
-                 and row[6:] == ["1", "1"], "Unexpected Windows fixture, schema, authenticated login or SQL mode.")
+                 and row[6:] == ["1", "1"],
+                 f"Unexpected Windows fixture, schema, authenticated login or SQL mode on port {self.port}; "
+                 f"observed identity: {row}")
       return row
+
+   def dump(self, account, secret, destination, *, rows_only=False):
+      self.identify(account, secret)
+      options = ["--single-transaction", "--skip-lock-tables", "--skip-add-locks", "--skip-disable-keys",
+                 "--skip-add-drop-table", "--skip-triggers", "--order-by-primary", "--hex-blob", "--skip-dump-date"]
+      if rows_only:
+         options += ["--no-create-info", "--skip-comments", "--skip-extended-insert"]
+      args = self.args(account, binary="dump") + options + [db.SCHEMA]
+      if COMMAND_RECORDER is not None:
+         COMMAND_RECORDER(args)
+      try:
+         with destination.open("xb") as stream:
+            result = subprocess.run(args, env=db.CLIENT_ENV | {"MYSQL_PWD": secret},
+                                    stdout=stream, stderr=subprocess.PIPE)
+      except OSError as error:
+         raise RuntimeError(f"MariaDB backup command could not start for port {self.port}: {error}; "
+                            f"partial output path: {destination}.") from None
+      if result.returncode != 0:
+         stderr = redact_output(result.stderr, (*DIAGNOSTIC_SECRETS, secret, self.admin_secret))
+         stdoutPath, stderrPath = save_process_diagnostics(
+            self.root, f"dump-{self.port}", b"Backup output is preserved separately.", stderr,
+            (*DIAGNOSTIC_SECRETS, secret, self.admin_secret))
+         raise RuntimeError(subprocess_failure(f"MariaDB backup on port {self.port}", result.returncode,
+                                               b"<partial backup preserved>", stderr,
+                                               stdoutPath, stderrPath)
+                            + f"\nPartial backup evidence: {destination}")
 
 
 def stage_build(revision, installation):
