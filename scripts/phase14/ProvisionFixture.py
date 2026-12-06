@@ -14,6 +14,11 @@ MIGRATOR = "taskcompass_phase14_migrate"
 READER = "taskcompass_phase14_read"
 LEGACY_APP = "taskcompass_phase13_app"
 MIGRATION_GRANTS = "SELECT, CREATE, ALTER, INDEX, DROP, INSERT, UPDATE"
+WINDOWS_DEFAULT_TEST_PRIVILEGES = frozenset({
+   "SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "REFERENCES", "INDEX",
+   "ALTER", "CREATE TEMPORARY TABLES", "LOCK TABLES", "CREATE VIEW", "SHOW VIEW",
+   "CREATE ROUTINE", "EVENT", "TRIGGER", "DELETE HISTORY", "SHOW CREATE ROUTINE",
+})
 
 def verifyGrants(raw, account, schema, expected):
    def quoted(value):
@@ -45,6 +50,38 @@ def redactGrantOutput(raw):
    value = re.sub(r"(?i)(IDENTIFIED\s+BY(?:\s+PASSWORD)?\s+)'[^']*'", r"\1'<redacted>'", value)
    value = re.sub(r"(?i)(USING\s+)('[^']*')", r"\1'<redacted>'", value)
    return value
+
+
+def hasDefaultPublicTestGrants(raw):
+   for line in raw.splitlines():
+      normalized = line.replace("`", "").strip()
+      match = re.search(r"(?i)\bON\s+([^\s]+)\.\*\s+TO\s+PUBLIC(?:\s|$)", normalized)
+      if match and match[1].lower() in {"test", r"test\_%", "test_%"}:
+         return True
+   return False
+
+
+def verifyWindowsStage02DefaultTestGrants(raw, account, schema, expected):
+   lines = [line.strip() for line in raw.splitlines() if line.strip()]
+   publicLines = [line for line in lines if re.search(r"(?i)\bTO\s+PUBLIC\s*;?$", line)]
+   ownLines = [line for line in lines if line not in publicLines]
+   if len(publicLines) != 2:
+      raise RuntimeError("Unexpected number of PUBLIC grants in the Stage 02 fixture.")
+   scopes = set()
+   for line in publicLines:
+      match = re.fullmatch(r"(?i)GRANT\s+(.+?)\s+ON\s+(.+?)\.\*\s+TO\s+PUBLIC\s*;?", line)
+      if not match:
+         raise RuntimeError("Unrecognized PUBLIC grant in the Stage 02 fixture.")
+      privileges = frozenset(item.strip().upper() for item in match[1].split(","))
+      scope = match[2].replace("`", "").lower()
+      if privileges != WINDOWS_DEFAULT_TEST_PRIVILEGES:
+         raise RuntimeError("Unexpected privilege set on a PUBLIC test-database grant.")
+      if scope not in {"test", r"test\_%"}:
+         raise RuntimeError("Unexpected PUBLIC grant scope in the Stage 02 fixture.")
+      scopes.add(scope)
+   if scopes != {"test", r"test\_%"}:
+      raise RuntimeError("The PUBLIC test-database scopes differ from the known installer defaults.")
+   return verifyGrants("\n".join(ownLines), account, schema, expected)
 
 
 def loadAdapter(platform):

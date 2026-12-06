@@ -503,15 +503,48 @@ selects the Phase 1.4 schema explicitly, then checks the saved installation,
 DPAPI vault, server process identity and saved
 authenticated account identity, then issues only `SHOW GRANTS`. It writes
 redacted grant text and a PASS/FAIL result under
-`build-phase14-native-windows/evidence/02/grant-diagnostic/`; authentication
+`build-phase14-native-windows/evidence/02/grant-diagnostic*/`; authentication
 hashes are removed. It does not alter the Stage 02 status or database. If the
 grant set is actually unexpected, stop with the fixture preserved and request
 review before any replacement or recovery operation. A successful read-only
 diagnostic alone does not authorize replay or replacement of Stage 02.
 
+The owner-reported diagnostic result confirmed two grants to `PUBLIC` on the
+default `test` and `test_%` schemas, in addition to the intended account grants.
+Those defaults explain the verifier failure; they are effective extra schema
+privileges and must not be ignored. MariaDB documents these test-schema grants
+as initializer defaults and documents `--skip-test-db` for the Unix helper;
+the Windows `mariadb-install-db.exe` option list does not document that switch.
+[MariaDB initializer behavior](https://mariadb.com/docs/server/clients-and-utilities/deployment-tools/mariadb-install-db),
+[Windows initializer options](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/installing-system-tables-mariadb-install-db/mariadb-install-db-exe).
+The corrected Windows fixture bootstrap revokes those two exact PUBLIC scopes,
+drops the default `test` schema, and verifies both absence before creating
+fixture accounts. It does not exempt PUBLIC grants in the strict account
+verifier.
+
+After publishing the corrected package to a clean checkout, rerun the
+read-only diagnostic once. The corrected diagnostic must record
+`CONFIRMED_DEFAULT_PUBLIC_TEST_GRANTS` in a new timestamped evidence directory;
+the earlier diagnostic directory remains preserved. After separately
+approving the bounded replacement described in the milestone's
+**Approval Requested** section, execute:
+
+```bash
+./scripts/phase14/recover-windows-stage02.sh
+```
+
+This automated recovery revalidates the diagnostic output and identities,
+gracefully stops only the verified failed listener on port 34140, preserves its
+entire original `f` datadir, and provisions the complete fixture set in a new
+`g02` generation. It reuses the encrypted credentials, verifies the default
+test schema/PUBLIC grants are absent, records recovery evidence, and then marks
+Stage 02 PASS. Any mismatch leaves the fixture and lock/evidence in place and
+stops; it does not delete or replay the original failed datadir.
+
 The tracked package is `scripts/phase14/01-windows-build.sh` through
-`08-windows-recovery.sh`, `windows-execution.sh`, `WindowsExecution.py` and
-`WindowsSecretVault.py`. Offline Linux package tests do not establish native
-Windows compatibility. Keep the Windows run separate from the successful
-Linux evidence and stop on version, identity, permission, data-integrity or
-recovery deviations.
+`08-windows-recovery.sh`, `windows-execution.sh`, `WindowsExecution.py`,
+`WindowsSecretVault.py`, `diagnose-windows-grants.sh` and
+`recover-windows-stage02.sh`. Offline Linux package tests do not establish
+native Windows compatibility. Keep the Windows run separate from the
+successful Linux evidence and stop on version, identity, permission,
+data-integrity or recovery deviations.

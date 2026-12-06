@@ -1672,3 +1672,81 @@ Owner-reported statuses remain Stage 01 **PASS**, Stage 02 **FAIL**, Stages
 03–08 **NOT RUN**. No native Windows diagnostic or database operation was run
 by the agent. Stage C remains unaccepted; accepted weighted progress remains
 **12%**.
+
+## 2026-12-05 — Confirmed MariaDB Windows PUBLIC grants and bounded replacement
+
+The owner supplied redacted `SHOW GRANTS` output from the corrected read-only
+diagnostic. The intended writer grant was present with exactly the requested
+Phase 1.4 schema privileges. The same output also contained two grants to
+`PUBLIC`, one for `test.*` and one for `test\_%.*`, each carrying the default
+test-database privilege set. This confirms an actual inherited privilege
+condition, not a formatting-only verifier defect. The earlier formatting
+hypothesis is superseded. Existing diagnostic evidence demonstrates the
+verifier correctly rejected effective privileges beyond the approved target.
+
+Root cause: the Windows `mariadb-install-db.exe` path did not suppress its
+default `test`/`test_%` grants. The Linux adapter already passes
+`--skip-test-db`; the documented Windows utility option list does not document
+that switch. The [MariaDB initializer guide](https://mariadb.com/docs/server/clients-and-utilities/deployment-tools/mariadb-install-db)
+describes the test-schema defaults and Unix skip option, while the
+[Windows initializer guide](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/installing-mariadb/installing-system-tables-mariadb-install-db/mariadb-install-db-exe)
+documents the Windows option set. The Windows fixture bootstrap now revokes
+only `PUBLIC` grants on `test.*` and the literal `test\_%.*` pattern, then drops
+the default `test` database. It verifies that database and both PUBLIC grant
+scopes are absent before creating accounts. Grant verification remains strict;
+no `PUBLIC` privileges are ignored. Stage C now also reuses the two vaulted
+credentials during each fixture initialization, avoiding repeated
+administrator password prompts.
+
+Because Stage 02 already failed and the original `f/34140` fixture must be
+preserved, routine Stage 02 replay remains blocked. Prepared an automated
+recovery entry point `recover-windows-stage02.sh` that requires the fresh
+read-only diagnostic to confirm exactly these known default grants. It
+revalidates the current clean source and Stage 01 binary/migration hashes,
+fixture identities, grants, process and listener ownership, and free approved
+ports. With explicit approval, it gracefully shuts down only the confirmed
+failed listener on 34140, preserves the entire `f` generation, provisions a
+complete fresh fixture set in `g02` using the corrected bootstrap, and records
+Stage 02 PASS only after all checks complete. An interrupted or unexpected
+result leaves the recovery lock and evidence for review. The ACL guard now
+permits the exact `g02` datadir path. No replacement or shutdown has been run.
+
+Focused Linux offline checks after this change:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 11 tests — PASS
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests — PASS
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 10 tests — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/ProvisionFixture.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14RehearsalChecks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/windows-execution.sh scripts/phase14/0*-windows-*.sh scripts/phase14/diagnose-windows-grants.sh scripts/phase14/recover-windows-stage02.sh
+PASS
+git diff --check
+PASS
+```
+
+These offline tests do not establish native MariaDB bootstrap/revoke behavior.
+Windows owner-reported results remain Stage 01 **PASS**, Stage 02 **FAIL**,
+Stages 03–08 **NOT RUN**. Stage C remains unaccepted and accepted weighted
+progress remains **12%**.
+
+### Approval Requested — isolated Stage 02 failed-fixture replacement
+
+Authorize one execution of `./scripts/phase14/recover-windows-stage02.sh` in
+the reviewed clean MSYS2 UCRT64 checkout. The exact target is the verified
+isolated Windows Stage C fixture on loopback port 34140 in
+`build-phase14-native-windows/f/34140`, followed by a new private generation
+`g02` covering loopback ports 34140–34154. The procedure rechecks the
+diagnostic's known PUBLIC grants and source/backup evidence, then performs one
+identity-checked graceful shutdown of the failed 34140 server, retains its
+complete datadir/logs/evidence, and provisions the replacement fixture set
+with scoped credentials/grants and the test-schema cleanup described above.
+It does not delete or overwrite generation `f`, modify other databases or
+system-wide MariaDB configuration, or install packages. If any identity,
+grant, process, listener, source, evidence or restoration check differs, it
+stops and preserves all state. After replacement, Stage 02 must pass before
+Stages 03–08 may continue. No actual development/user database migration or
+Git publication is included.

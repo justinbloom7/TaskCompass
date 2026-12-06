@@ -103,17 +103,24 @@ class WindowsFixtureGuards(unittest.TestCase):
       with tempfile.TemporaryDirectory() as directory:
          instance = win.WindowsInstance(Path(directory), 3313)
          events = []
+         bootstrapInput = []
+         def record_run(args, **kwargs):
+            events.append(args[0])
+            if "--bootstrap" in args:
+               bootstrapInput.append(kwargs["input"].decode("ascii"))
          with patch.object(win, "listener", return_value=[]), \
               patch.object(win, "account_secret", return_value="a"), \
               patch.object(win, "protected_new", side_effect=lambda path: path.mkdir()), \
               patch.object(win, "private", side_effect=lambda path: events.append("verify")), \
               patch.object(win, "ps", side_effect=lambda action, path: events.append(action) or "OK"), \
               patch.object(win, "BINS", {"init": "fixture-init.exe", "server": "fixture-server.exe"}), \
-              patch.object(win.db, "run", side_effect=lambda args, **kwargs: events.append(args[0])), \
+              patch.object(win.db, "run", side_effect=record_run), \
               patch.object(instance, "start", side_effect=lambda: events.append("start")):
-            instance.provision()
+            instance.provision(bootstrap_sql="REVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC;\n",
+                               admin_secret="a")
          self.assertEqual(events, ["verify", "fixture-init.exe", "protect-initialized-data",
                                   "verify", "fixture-server.exe", "start"])
+         self.assertIn("REVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC;\n-- end.", bootstrapInput[0])
 
    def test_simple_password_hash_is_computed_without_a_child(self):
       with patch.object(win.db, "run", side_effect=AssertionError("unexpected child")):

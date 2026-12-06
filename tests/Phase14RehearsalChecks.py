@@ -42,6 +42,33 @@ class RehearsalChecks(unittest.TestCase):
                        noSpaces.splitlines()[1] + "\n")
       self.assertNotIn(b"sensitive-hash", provision.redactGrantOutput(noSpaces).encode("utf-8"))
 
+   def testDefaultPublicTestDatabaseGrantsAreDetected(self):
+      grants = ("GRANT SELECT ON `test`.* TO PUBLIC\n"
+                "GRANT SELECT ON `test\\_%`.* TO PUBLIC\n"
+                "GRANT SELECT ON `taskcompass_phase14_test`.* TO PUBLIC\n")
+      self.assertTrue(provision.hasDefaultPublicTestGrants(grants))
+      self.assertFalse(provision.hasDefaultPublicTestGrants(
+         "GRANT SELECT ON `taskcompass_phase14_test`.* TO PUBLIC\n"))
+
+   def testKnownWindowsInstallerGrantsAreClassifiedWithoutBroadeningFixtureRights(self):
+      account = provision.MIGRATOR
+      schema = "taskcompass_phase14_test"
+      privileges = ", ".join(sorted(provision.WINDOWS_DEFAULT_TEST_PRIVILEGES))
+      raw = (f"GRANT USAGE ON *.* TO `{account}`@`127.0.0.1` IDENTIFIED BY PASSWORD '<hash>'\n"
+             f"GRANT SELECT, CREATE, ALTER, INDEX, DROP, INSERT, UPDATE ON `{schema}`.* "
+             f"TO `{account}`@`127.0.0.1`\n"
+             f"GRANT {privileges} ON `test`.* TO PUBLIC\n"
+             f"GRANT {privileges} ON `test\\_%`.* TO PUBLIC\n")
+      self.assertEqual(provision.verifyWindowsStage02DefaultTestGrants(
+         raw, account, schema, provision.MIGRATION_GRANTS).split(" ON ")[0],
+         "GRANT SELECT, CREATE, ALTER, INDEX, DROP, INSERT, UPDATE")
+      for changed in (raw.replace("CREATE TEMPORARY TABLES", "DELETE"),
+                      raw.replace("`test\\_%`", "`other_%`"),
+                      raw + "GRANT ALL PRIVILEGES ON *.* TO PUBLIC\n"):
+         with self.assertRaises(RuntimeError):
+            provision.verifyWindowsStage02DefaultTestGrants(
+               changed, account, schema, provision.MIGRATION_GRANTS)
+
    def testLegacyDesktopCompatibilityAccountIsReadOnly(self):
       name = provision.LEGACY_APP
       schema = "taskcompass_phase13_test"

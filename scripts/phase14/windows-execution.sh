@@ -27,3 +27,7 @@ phase14WindowsStage() {
 phase14WindowsDiagnostic() {
    phase14WindowsPython --diagnose-stage02-grants
 }
+
+phase14WindowsRecovery() {
+   phase14WindowsPython --recover-stage02-public-grants
+}

@@ -30,6 +30,10 @@ PORTS = tuple(range(34140, 34155))
 ZONE = "America/Denver"
 EVALUATION_MS = "1713736800000"
 STRICT_MODE = "STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,NO_ENGINE_SUBSTITUTION"
+WINDOWS_FIXTURE_BOOTSTRAP_SQL = (
+   "REVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC;\n"
+   "REVOKE ALL PRIVILEGES ON `test\\_%`.* FROM PUBLIC;\n"
+   "DROP DATABASE IF EXISTS `test`;\n")
 GRANTS = {WRITER: "SELECT, CREATE, ALTER, INDEX, DROP, INSERT, UPDATE", READER: "SELECT",
           LEGACY_USER: "SELECT, CREATE, INSERT", LEGACY_APP: "SELECT"}
 FOCUSED_CASES = ("duplicate-scheduled", "duplicate-unallocated", "duplicate-context-scheduled",
@@ -234,7 +238,12 @@ class WindowsRehearsal:
       record = self.status(number)
       if record.get("status") != "PASS":
          return False
-      directory = self.stage_path(number)
+      relative = Path(record.get("evidenceDirectory", f"{number:02d}"))
+      self.require(not relative.is_absolute() and ".." not in relative.parts,
+                   f"Stage {number:02d} evidence directory is unsafe.")
+      directory = BASE / "evidence" / relative
+      self.require(directory.is_dir() and not directory.is_symlink(),
+                   f"Stage {number:02d} evidence directory is missing or unsafe.")
       recorded = record.get("evidenceSha256", {})
       actual = {path.relative_to(directory).as_posix(): digest(path)
                 for path in sorted(directory.rglob("*")) if path.is_file()}
@@ -255,6 +264,7 @@ class WindowsRehearsal:
       approvedChanges = {
          "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
          "scripts/phase13/windows-db-guard.ps1", "scripts/phase14/ProvisionFixture.py",
+         "scripts/phase13/windows-db-validation.py",
          "scripts/phase14/WindowsExecution.py", "scripts/phase14/WindowsSecretVault.py",
          "scripts/phase14/windows-execution.sh",
          "scripts/phase14/01-windows-build.sh", "scripts/phase14/02-windows-provision.sh",
@@ -262,6 +272,7 @@ class WindowsRehearsal:
          "scripts/phase14/05-windows-migrate.sh", "scripts/phase14/06-windows-compatibility.sh",
          "scripts/phase14/07-windows-constraints.sh", "scripts/phase14/08-windows-recovery.sh",
          "scripts/phase14/diagnose-windows-grants.sh",
+         "scripts/phase14/recover-windows-stage02.sh",
          "tests/Phase14RehearsalChecks.py", "tests/Phase14WindowsPackageTests.py",
       }
       self.require(set(changed) <= approvedChanges,
@@ -290,7 +301,8 @@ class WindowsRehearsal:
                              and not (BASE / "installation.json").exists()
                              and not VAULT_PATH.exists()
                              and not (BASE / "commands.jsonl").exists()
-                             and all(not (BASE / generation).exists() for generation in ("f", "g06", "g08"))
+                             and all(not (BASE / generation).exists()
+                                     for generation in ("f", "g02", "g06", "g08"))
                              and self.stage_path(1).is_dir()
                              and not self.stage_path(1).is_symlink()
                              and (BASE / "evidence").is_dir()
@@ -370,6 +382,7 @@ class WindowsRehearsal:
                     "stages": status_summary(self.state), "generatedAt": record["finishedAt"]}
          self.save("summary.json", json.dumps(summary, indent=3, sort_keys=True) + "\n")
       if status == "PASS":
+         record["evidenceDirectory"] = self.evidence.relative_to(BASE / "evidence").as_posix()
          record["evidenceSha256"] = {
             path.relative_to(self.evidence).as_posix(): digest(path)
             for path in sorted(self.evidence.rglob("*")) if path.is_file()}
@@ -537,6 +550,9 @@ class WindowsRehearsal:
       self.adapter.protected_new(fixtureRoot)
       self.state["fixtureGenerations"] = {str(port): "f" for port in PORTS}
       self.save_state()
+      self.provision_fixture_set(fixtureRoot)
+
+   def provision_fixture_set(self, fixtureRoot):
       for port in PORTS:
          self.create_fixture(fixtureRoot, port)
       representative = self.db.load(self.generation_root(34140) / "34140" / "phase14-provisioned.json")
@@ -579,7 +595,8 @@ class WindowsRehearsal:
       self.adapter.closed_clients(34140)
       grantText = instance.sql("SHOW GRANTS;", WRITER, self.fixturePassword)
       self.adapter.closed_clients(34140)
-      diagnosticRoot = self.stage_path(2) / "grant-diagnostic"
+      diagnosticName = "grant-diagnostic-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+      diagnosticRoot = self.stage_path(2) / diagnosticName
       diagnosticRoot.mkdir(exist_ok=False)
       self.db.save(diagnosticRoot / "identity.json", observedIdentity)
       self.db.new_file(diagnosticRoot / "show-grants-redacted.txt",
@@ -587,11 +604,173 @@ class WindowsRehearsal:
       try:
          normalized = self.provision.verifyGrants(grantText, WRITER, SCHEMA, GRANTS[WRITER])
       except RuntimeError as error:
-         self.db.new_file(diagnosticRoot / "result.txt", f"FAIL\n{error}\n")
-         raise
+         try:
+            normalized = self.provision.verifyWindowsStage02DefaultTestGrants(
+               grantText, WRITER, SCHEMA, GRANTS[WRITER])
+         except RuntimeError:
+            self.db.new_file(diagnosticRoot / "result.txt", f"FAIL\n{error}\n")
+            raise
+         self.db.new_file(diagnosticRoot / "result.txt",
+                          "CONFIRMED_DEFAULT_PUBLIC_TEST_GRANTS\n" + normalized)
+         print("Read-only diagnostic confirmed MariaDB's default PUBLIC grants on test/test_%.")
+         print("Stage 02 remains FAIL; replacement requires separate approval.")
+         print(f"Redacted evidence: {diagnosticRoot}")
+         return
       self.db.new_file(diagnosticRoot / "result.txt", "PASS\n" + normalized)
       print("Read-only grant diagnostic PASS for isolated port 34140.")
       print(f"Redacted evidence: {diagnosticRoot}")
+
+   def recover_stage02_default_public_grants(self):
+      self.check_platform()
+      self.load_state()
+      failure = self.status(2)
+      self.require(failure.get("status") == "FAIL"
+                   and "Unexpected grants for taskcompass_phase14_migrate in taskcompass_phase14_test"
+                   in failure.get("reason", ""),
+                   "Recovery is limited to the recorded Stage 02 writer-grant failure.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active/interrupted stage lock exists; preserve it and stop.")
+      oldRevision = self.state.get("sourceRevision")
+      self.require(self.state.get("buildRevision") == oldRevision,
+                   "Stage 01 build and original fixture revisions differ.")
+      newRevision = self.assert_run_pin()
+      diff = subprocess.run(["git", "diff", "--name-only", oldRevision, newRevision], cwd=REPO,
+                            stdout=subprocess.PIPE, check=True).stdout.decode("utf-8").splitlines()
+      allowed = {
+         "scripts/phase13/windows-db-validation.py", "scripts/phase13/windows-db-guard.ps1",
+         "scripts/phase14/ProvisionFixture.py", "scripts/phase14/WindowsExecution.py",
+         "scripts/phase14/WindowsSecretVault.py", "scripts/phase14/windows-execution.sh",
+         "scripts/phase14/diagnose-windows-grants.sh", "scripts/phase14/recover-windows-stage02.sh",
+         "tests/Phase13WindowsValidationMocks.py", "tests/Phase14RehearsalChecks.py",
+         "tests/Phase14WindowsPackageTests.py", "docs/milestones/Phase1.4.md",
+         "docs/phase1.4/NativeRehearsal.md",
+      }
+      self.require(set(diff) <= allowed,
+                   f"Stage 02 recovery source contains changes outside fixture tooling: {diff}")
+      self.setup_adapter()
+      installation = self.db.load(BASE / "installation.json")
+      self.require(self.adapter.discover() == installation,
+                   "Installed MariaDB binaries changed since Stage 01.")
+      self.load_secrets()
+      self.verify_completed_stage(1)
+      binaryHashes = self.db.load(self.stage_path(1) / "binary-hashes.json")
+      for name, relative in (("TaskCompassMigrate.exe", "build/TaskCompassMigrate.exe"),
+                             ("TaskCompass.exe", "build/TaskCompass.exe"),
+                             ("legacy-TaskCompassMigrate.exe", "legacy-build/TaskCompassMigrate.exe"),
+                             ("legacy-TaskCompass.exe", "legacy-build/TaskCompass.exe")):
+         self.require(digest(BASE / relative) == binaryHashes[name],
+                      f"Stage 01 binary changed before recovery: {name}")
+      migration = (REPO / "migrations/mariadb/004_AllocationsAndPreferences.sql").read_bytes()
+      self.require(digest(REPO / "migrations/mariadb/004_AllocationsAndPreferences.sql")
+                   == binaryHashes["migration004"]
+                   and subprocess.run([self.binary, "--print-migration", "4"], cwd=REPO,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      check=True).stdout == migration,
+                   "Built migration bytes changed since Stage 01.")
+      self.require(self.state.get("fixtureGenerations", {}).get("34140") == "f"
+                   and set(self.state.get("fixtureGenerations", {}).values()) == {"f"},
+                   "The failed fixture generation map differs from the reviewed Stage 02 stop.")
+      diagnosticDirectories = sorted(path for path in self.stage_path(2).glob("grant-diagnostic-*")
+                                     if path.is_dir() and not path.is_symlink())
+      self.require(diagnosticDirectories,
+                   "Run and preserve the read-only Stage 02 grant diagnostic before recovery.")
+      diagnosticRoot = diagnosticDirectories[-1]
+      diagnosticResult = (diagnosticRoot / "result.txt").read_text(encoding="utf-8")
+      self.require(diagnosticResult.startswith("CONFIRMED_DEFAULT_PUBLIC_TEST_GRANTS\n"),
+                   "Latest grant diagnostic did not confirm the known installer PUBLIC grants.")
+      priorGrantText = (diagnosticRoot / "show-grants-redacted.txt").read_text(encoding="utf-8")
+      self.provision.verifyWindowsStage02DefaultTestGrants(
+         priorGrantText, WRITER, SCHEMA, GRANTS[WRITER])
+
+      schemaBefore = self.db.SCHEMA
+      self.db.SCHEMA = SCHEMA
+      oldInstance = self.adapter.WindowsInstance(self.generation_root(34140), 34140)
+      oldInstance.admin_secret = self.adminPassword
+      self.require(not (oldInstance.root / "phase14-provisioned.json").exists(),
+                   "The failed fixture has an unexpected completion marker.")
+      oldInstance.guard()
+      writerIdentityPath = oldInstance.root / f"{WRITER}-identity.json"
+      expectedWriterIdentity = self.db.load(writerIdentityPath)
+      actualWriterIdentity = oldInstance.identify(WRITER, self.fixturePassword)
+      self.require(actualWriterIdentity == expectedWriterIdentity,
+                   "The failed fixture writer identity changed.")
+      adminIdentity = oldInstance.identify(admin=True)
+      currentGrantText = oldInstance.sql("SHOW GRANTS;", WRITER, self.fixturePassword)
+      self.require(self.provision.redactGrantOutput(currentGrantText) == priorGrantText,
+                   "Current failed-fixture grants differ from the preserved diagnostic.")
+      self.provision.verifyWindowsStage02DefaultTestGrants(
+         currentGrantText, WRITER, SCHEMA, GRANTS[WRITER])
+      self.adapter.closed_clients(34140)
+      for port in range(34141, 34155):
+         self.require(not self.adapter.listener(port),
+                      f"Unexpected listener on approved fixture port {port}; stop and preserve state.")
+      processes = json.loads(self.adapter.ps("fixture-processes", BASE))
+      if isinstance(processes, dict):
+         processes = [processes]
+      pid = int(oldInstance.pid.read_text(encoding="utf-8").strip())
+      self.require(processes == [{"ProcessId": pid}],
+                   "Unexpected server process references the fixture root.")
+      self.require(not (BASE / "g02").exists() and not (BASE / "g02").is_symlink(),
+                   "Replacement generation g02 already exists; preserve and inspect it.")
+
+      recoveryName = "02-replacement-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+      recoveryEvidence = BASE / "evidence" / recoveryName
+      recoveryEvidence.mkdir(exist_ok=False)
+      self.evidence = recoveryEvidence
+      priorEvidence = {path.relative_to(self.stage_path(2)).as_posix(): digest(path)
+                       for path in sorted(self.stage_path(2).rglob("*"))
+                       if path.is_file() and not path.is_symlink()}
+      self.db.save(recoveryEvidence / "prior-stage02-evidence-sha256.json", priorEvidence)
+      self.db.save(recoveryEvidence / "preserved-writer-identity.json", actualWriterIdentity)
+      self.db.save(recoveryEvidence / "preserved-admin-identity.json", adminIdentity)
+      self.db.save(recoveryEvidence / "source-transition.json", {
+         "from": oldRevision, "to": newRevision, "changedPaths": diff,
+         "Stage01BinaryHashesVerified": True,
+         "embeddedMigration004Verified": True,
+      })
+      self.db.new_file(recoveryEvidence / "replacement-plan.txt",
+                       "Preserve generation f; replace only the verified failed listener at 34140; "
+                       "provision generation g02 on loopback ports 34140-34154.\n")
+
+      priorFailures = list(failure.get("priorFailures", []))
+      priorFailures.append({key: failure[key] for key in
+                            ("status", "startedAt", "finishedAt", "reason") if key in failure})
+      self.state.setdefault("fixtureGenerationHistory", []).append(
+         {"from": "f", "to": "g02", "reason": "approved Stage 02 PUBLIC-grant fixture replacement"})
+      self.state["fixtureGenerations"] = {str(port): "g02" for port in PORTS}
+      self.state["sourceRevision"] = newRevision
+      self.state["buildRevision"] = newRevision
+      self.state["stages"]["2"] = {
+         "status": "RUNNING", "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+         "priorFailures": priorFailures, "evidenceDirectory": recoveryName,
+      }
+      self.lockPath.mkdir()
+      with (self.lockPath / "owner.json").open("x", encoding="utf-8", newline="\n") as stream:
+         json.dump({"stage": 2, "processId": os.getpid(), "sourceRevision": newRevision}, stream)
+         stream.write("\n")
+      self.save_state()
+
+      self.save("shutdown-34140.sql", "SHUTDOWN;\n")
+      oldInstance.sql("SHUTDOWN;", admin=True, schema=False)
+      for _ in range(120):
+         if not self.adapter.listener(34140) and not oldInstance.pid.exists() \
+               and not json.loads(self.adapter.ps("fixture-processes", oldInstance.root)):
+            break
+         time.sleep(0.25)
+      else:
+         raise RuntimeError("Failed fixture did not shut down cleanly; preserve generation f.")
+      log = (oldInstance.root / "server.log").read_text(encoding="utf-8").splitlines()
+      self.require(log and "Shutdown complete" in log[-1],
+                   "Failed fixture shutdown was not confirmed; preserve generation f.")
+      self.save("shutdown-34140.txt", log[-1] + "\n")
+      replacementRoot = BASE / "g02"
+      self.adapter.protected_new(replacementRoot)
+      self.adapter.private(replacementRoot)
+      self.provision_fixture_set(replacementRoot)
+      self.db.SCHEMA = schemaBefore
+      self.finish(2, "PASS")
+      print("Stage 02 replacement PASS. Original failed generation f is preserved.")
+      self.print_summary()
 
    def create_fixture(self, generationRoot, port):
       self.setup_adapter()
@@ -600,9 +779,18 @@ class WindowsRehearsal:
       instance = self.adapter.WindowsInstance(generationRoot, port)
       self.require(not instance.root.exists() and not instance.root.is_symlink(),
                    f"Fixture directory already exists for {port}; preserve it.")
-      instance.provision()
+      self.save(f"bootstrap-{port}-redacted.sql", WINDOWS_FIXTURE_BOOTSTRAP_SQL)
+      instance.provision(bootstrap_sql=WINDOWS_FIXTURE_BOOTSTRAP_SQL,
+                         admin_secret=self.adminPassword)
       instance.admin_secret = self.adminPassword
       adminIdentity = instance.identify(admin=True)
+      testDatabase = instance.sql(
+         "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='test';",
+         admin=True, schema=False)
+      self.require(testDatabase.strip() == "0", f"Default test database remains on fixture {port}.")
+      publicGrants = instance.sql("SHOW GRANTS FOR PUBLIC;", admin=True, schema=False)
+      self.require(not self.provision.hasDefaultPublicTestGrants(publicGrants),
+                   f"Default PUBLIC test-database grants remain on fixture {port}.")
       accounts = [(LEGACY_USER, GRANTS[LEGACY_USER]), (LEGACY_APP, GRANTS[LEGACY_APP])] \
          if port == 34153 else [(WRITER, GRANTS[WRITER]), (READER, GRANTS[READER])]
       secrets = {account: self.fixturePassword for account, _ in accounts}
@@ -995,6 +1183,9 @@ class WindowsRehearsal:
 def main():
    if sys.argv[1:] == ["--diagnose-stage02-grants"]:
       WindowsRehearsal().diagnose_stage02_grants()
+      return
+   if sys.argv[1:] == ["--recover-stage02-public-grants"]:
+      WindowsRehearsal().recover_stage02_default_public_grants()
       return
    if len(sys.argv) != 2 or sys.argv[1] not in {f"{value:02d}" for value in STAGES}:
       raise ValueError("Provide exactly one two-digit stage number from 01 through 08.")

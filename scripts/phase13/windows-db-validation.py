@@ -158,9 +158,10 @@ class WindowsInstance(db.Instance):
               f"port={self.port}\nbind-address=127.0.0.1\nskip-name-resolve\n"
               f"local-infile=0\nsql-mode={db.MODE}\n")
 
-   def provision(self):
+   def provision(self, *, bootstrap_sql="", admin_secret=None):
       db.require(not listener(self.port), f"Port {self.port} is occupied.")
-      self.admin_secret = account_secret(f"new isolated administrator on port {self.port}")
+      self.admin_secret = (admin_secret if admin_secret is not None
+                           else account_secret(f"new isolated administrator on port {self.port}"))
       protected_new(self.root)
       self.data.mkdir()
       (self.root / "tmp").mkdir()
@@ -179,7 +180,8 @@ class WindowsInstance(db.Instance):
       sql = ("DELETE FROM mysql.global_priv WHERE User='' OR (User='root' AND Host<>'localhost');\n"
              "UPDATE mysql.global_priv SET Host='127.0.0.1', Priv=JSON_SET(Priv,"
              "'$.plugin','mysql_native_password','$.auth_or',JSON_ARRAY(JSON_OBJECT()),"
-             f"'$.authentication_string','{digest}') WHERE User='root' AND Host='localhost';\n-- end.")
+             f"'$.authentication_string','{digest}') WHERE User='root' AND Host='localhost';\n"
+             f"{bootstrap_sql}-- end.")
       db.run([BINS["server"], f"--defaults-file={self.config}", "--bootstrap", "--skip-networking",
               "--log-error=NUL"], cwd=self.root, input=sql.encode("ascii"),
              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

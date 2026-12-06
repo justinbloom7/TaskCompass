@@ -39,7 +39,7 @@ switch ($Action) {
    'protect-initialized-data' {
       $item = Get-Item -LiteralPath $Path
       if (!$item.PSIsContainer -or $item.FullName -notmatch
-          '(?:\\build-ucrt64-stage-f-db\\fixture\\(3313|3314)|\\build-phase14-native-windows\\(?:f|g06|g08)\\(?:3414[0-9]|3415[0-4]))\\data$') {
+          '(?:\\build-ucrt64-stage-f-db\\fixture\\(3313|3314)|\\build-phase14-native-windows\\(?:f|g02|g06|g08)\\(?:3414[0-9]|3415[0-4]))\\data$') {
          throw 'Unexpected initialized data path'
       }
       Assert-PrivateAcl $item.Parent

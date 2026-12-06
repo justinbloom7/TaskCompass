@@ -34,6 +34,9 @@ class WindowsPackageTests(unittest.TestCase):
       diagnostic = ROOT / "scripts/phase14/diagnose-windows-grants.sh"
       self.assertTrue(diagnostic.stat().st_mode & 0o111)
       self.assertIn("phase14WindowsDiagnostic", diagnostic.read_text(encoding="utf-8"))
+      recovery = ROOT / "scripts/phase14/recover-windows-stage02.sh"
+      self.assertTrue(recovery.stat().st_mode & 0o111)
+      self.assertIn("phase14WindowsRecovery", recovery.read_text(encoding="utf-8"))
 
    def testCompletedCheckpointsSkipAndInterruptedOnesBlock(self):
       self.assertEqual(execution.next_status({"status": "PASS"}, "RUNNING", []), "PASS")
@@ -91,6 +94,14 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(execution.schema_for_port(34140), "taskcompass_phase14_test")
       self.assertEqual(execution.schema_for_port(34153), "taskcompass_phase13_test")
 
+   def testWindowsFixtureBootstrapRemovesDefaultPublicTestAccess(self):
+      source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
+      self.assertIn("REVOKE ALL PRIVILEGES ON `test`.* FROM PUBLIC", source)
+      self.assertIn(r"`test\_%`.* FROM PUBLIC", execution.WINDOWS_FIXTURE_BOOTSTRAP_SQL)
+      self.assertIn("DROP DATABASE IF EXISTS `test`", source)
+      windowsAdapter = (ROOT / "scripts/phase13/windows-db-validation.py").read_text(encoding="utf-8")
+      self.assertIn("def provision(self, *, bootstrap_sql=\"\", admin_secret=None)", windowsAdapter)
+
    def testGeneratedColumnGateCoversBothModesAndAllFocusedCases(self):
       sql = (ROOT / "migrations/mariadb/004_AllocationsAndPreferences.sql").read_text(encoding="utf-8")
       statements = [item.strip() for item in sql.split(";") if item.strip()]
@@ -106,7 +117,7 @@ class WindowsPackageTests(unittest.TestCase):
    def testInitializedDataAclGuardAllowsOnlyApprovedPhase14Generations(self):
       guard = (ROOT / "scripts/phase13/windows-db-guard.ps1").read_text(encoding="utf-8")
       self.assertIn("build-phase14-native-windows", guard)
-      self.assertIn("(?:f|g06|g08)", guard)
+      self.assertIn("(?:f|g02|g06|g08)", guard)
       self.assertIn("3414[0-9]|3415[0-4]", guard)
       self.assertIn("Unexpected initialized data path", guard)
 
