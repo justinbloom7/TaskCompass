@@ -1632,7 +1632,6 @@ package remains uncommitted for owner review. After publication to a clean
 checkout, run only `./scripts/phase14/diagnose-windows-grants.sh`; retain its
 redacted output and stop. Stage C remains unaccepted and weighted accepted
 progress remains **12%**.
-
 ## 2026-12-05 — Grant diagnostic schema selection correction
 
 The owner ran the read-only diagnostic and reported MariaDB error 1044 while
@@ -1961,3 +1960,80 @@ to a clean checkout. If it stops unexpectedly, preserve the lock and evidence
 and request review before retry or cleanup. Stage 02 remains **FAIL** until
 native recovery reports PASS. Stage C remains unaccepted; weighted accepted
 progress remains **12%**.
+
+## 2026-12-06 — Windows Stage 02 shutdown-log assertion failure
+
+The owner ran the authorized `recover-windows-stage02.sh` procedure. The
+reported result was: `Failed fixture shutdown was not confirmed; preserve
+generation f.` The result summary showed Stage 01 **PASS**, Stage 02 **BLOCKED**,
+and Stages 03–08 **NOT RUN**. Four MariaDB client SSL warnings preceded the
+failure. No native Windows files are available to the Linux agent.
+
+**Code-path finding:** this error is reached only after the `SHUTDOWN;` client
+call returns successfully and the polling loop observes all three conditions:
+no listener on port 34140, no `server.pid`, and no MariaDB process referencing
+the fixture root. The subsequent assertion rejected the operation solely
+because the final line of `server.log` did not contain the literal
+`Shutdown complete`. The log line was not copied to evidence before the
+assertion. This confirms an overly specific Windows log-format assumption;
+the exact log text remains unavailable.
+
+The invocation had already marked Stage 02 RUNNING, mapped fixture generations
+to `g02`, created `active-stage` and created a replacement evidence directory.
+It stopped before creating `g02`; generation `f` remains the source fixture.
+The summary renders RUNNING as BLOCKED. The ordinary recovery mode cannot be
+repeated from this state because it requires the original FAIL state and no
+lock. Do not run ordinary recovery again.
+
+### Correction and guarded continuation
+
+Shutdown confirmation uses the successful SQL response and independent
+listener, PID-file and fixture-process absence checks. The raw server log is
+copied to evidence before validation. The normal “Shutdown complete” marker is
+still required, but it may appear anywhere in the log rather than only on its
+final line; marker presence and the final line are both recorded. If the marker
+is absent from the entire log, the operation stops and preserves state. The
+same corrected check is used by the later fixture replacement helper.
+
+The existing recovery command now accepts `--resume-after-shutdown` for this
+specific checkpoint. It will not issue another `SHUTDOWN`. It requires Stage
+02's RUNNING state, the expected lock and generation map, the prior recovery
+process to be absent, and only explicitly reviewed platform-tooling changes
+since that interrupted revision. It verifies both source transitions and
+evidence hashes, rechecks Stage 01 evidence/binaries/embedded Migration 004,
+and requires generation `f` to remain private and stopped, all approved ports
+to be free, and `g02` not to exist. A read-only Windows guard action checks the
+prior lock owner's PID. Only after those checks will it record the missing log
+snapshot, take over the stale lock and continue with the already-authorized
+`g02` provisioning. Application sources and migration SQL remain pinned. A
+mismatch stops before server start or shutdown.
+
+Stage 01 PASS is retained and reverified; no rebuild or Stage 01 rerun occurs.
+The focused offline regression verifies that saved Stage 01 evidence remains
+unchanged when valid and that tampered evidence blocks reuse. Linux offline
+results after correction: `Phase14WindowsPackageTests.py` 14 PASS,
+`Phase13WindowsValidationMocks.py` 10 PASS, `Phase14RehearsalChecks.py` 6
+PASS, Python compilation PASS, Bash syntax PASS, and `git diff --check` PASS.
+No Windows command was run by the agent, and no database or fixture was
+modified in this Linux workspace.
+
+After publishing the reviewed changes to a clean checkout, the owner may run
+the continuation within the previously approved isolated recovery scope:
+
+```bash
+./scripts/phase14/recover-windows-stage02.sh --resume-after-shutdown
+```
+
+It preserves generation `f` and does not repeat shutdown. Stage 02 remains
+**BLOCKED** until the owner reports native continuation PASS. Stage C remains
+unaccepted and accepted weighted progress remains **12%**.
+
+The first focused run of the new no-repeat-shutdown assertion failed because
+the test rejected the token `SHUTDOWN;` even in an explanatory error message.
+This was an incorrect test expectation, not a recovery-code failure. The test
+was narrowed to reject only an actual `oldInstance.sql("SHUTDOWN;")` call
+inside the continuation. The package suite then passed all 14 tests; the
+affected suite and adjacent checks were rerun successfully. This Linux host
+has neither `pwsh` nor Windows PowerShell, so native parsing/execution of the
+new Windows `process-status` guard remains unverified until the owner's
+Windows run. No PowerShell installation was attempted.

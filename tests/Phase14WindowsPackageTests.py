@@ -37,7 +37,9 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertIn("phase14WindowsDiagnostic", diagnostic.read_text(encoding="utf-8"))
       recovery = ROOT / "scripts/phase14/recover-windows-stage02.sh"
       self.assertTrue(recovery.stat().st_mode & 0o111)
-      self.assertIn("phase14WindowsRecovery", recovery.read_text(encoding="utf-8"))
+      recoverySource = recovery.read_text(encoding="utf-8")
+      self.assertIn("phase14WindowsRecovery", recoverySource)
+      self.assertIn("--resume-after-shutdown", recoverySource)
 
    def testCompletedCheckpointsSkipAndInterruptedOnesBlock(self):
       self.assertEqual(execution.next_status({"status": "PASS"}, "RUNNING", []), "PASS")
@@ -68,6 +70,27 @@ class WindowsPackageTests(unittest.TestCase):
             artifact.write_text('{"migration004":"changed"}\n', encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "evidence changed after PASS"):
                runner.verify_completed_stage(1)
+
+   def testWindowsShutdownConfirmationUsesAcknowledgementAndProcessAbsence(self):
+      self.assertTrue(execution.shutdown_confirmed(True, False, False, 0))
+      self.assertFalse(execution.shutdown_confirmed(False, False, False, 0))
+      self.assertFalse(execution.shutdown_confirmed(True, True, False, 0))
+      self.assertFalse(execution.shutdown_confirmed(True, False, True, 0))
+      self.assertFalse(execution.shutdown_confirmed(True, False, False, 1))
+      details = execution.shutdown_log_observation(
+         b"server startup\r\n2026-12-06 Shutdown complete\r\nWindows final log line\r\n")
+      self.assertTrue(details["shutdownCompleteMarkerPresent"])
+      self.assertEqual(details["lastLine"], "Windows final log line")
+      source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
+      self.assertIn("def resume_stage02_after_shutdown(self):", source)
+      self.assertIn('self.adapter.ps("process-status", port=priorProcessId)', source)
+      resumeStart = source.index("   def resume_stage02_after_shutdown(self):")
+      resumeEnd = source.index("   def create_fixture(self, generationRoot, port):", resumeStart)
+      self.assertNotIn('oldInstance.sql("SHUTDOWN;"', source[resumeStart:resumeEnd])
+      self.assertIn('self.adapter.protected_new(replacementRoot)', source[resumeStart:resumeEnd])
+      self.assertIn("continuationChanges = git_changed_paths(interruptedRevision, newRevision)",
+                    source[resumeStart:resumeEnd])
+      self.assertIn('"continuation-source-transition.json"', source[resumeStart:resumeEnd])
 
    def testOnlyKnownPreDatabaseStage01EvidenceFailureCanBeRetried(self):
       known = {"status": "FAIL", "reason":
@@ -176,6 +199,8 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertIn("(?:f|g02|g06|g08)", guard)
       self.assertIn("3414[0-9]|3415[0-4]", guard)
       self.assertIn("Unexpected initialized data path", guard)
+      self.assertIn("'process-status'", guard)
+      self.assertIn("exists=$false; processId=$Port", guard)
 
    def testVaultEncryptsAtRestAndRejectsOverwrite(self):
       with tempfile.TemporaryDirectory() as directory:

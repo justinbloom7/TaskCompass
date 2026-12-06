@@ -548,3 +548,33 @@ The tracked package is `scripts/phase14/01-windows-build.sh` through
 native Windows compatibility. Keep the Windows run separate from the
 successful Linux evidence and stop on version, identity, permission,
 data-integrity or recovery deviations.
+
+### Owner-reported interrupted Stage 02 shutdown checkpoint
+
+On 2026-12-06, the owner ran the approved recovery. It returned
+`Failed fixture shutdown was not confirmed; preserve generation f.` after the
+shutdown SQL returned and the script's listener, PID-file and process checks
+all reported absence. The then-current code rejected the event because it
+required `Shutdown complete` on the final server-log line. It had already
+created the active-stage lock and marked Stage 02 RUNNING; `g02` provisioning
+had not started. The owner summary therefore shows Stage 02 BLOCKED. Preserve
+the lock, generation `f`, and the full evidence root. Do not run ordinary
+recovery again.
+
+The corrected package records the server log and requires the normal shutdown
+marker anywhere in it, not specifically on the last line. The special
+continuation verifies the interrupted lock owner has exited, Stage 01 evidence
+and binaries remain intact, the old fixture is stopped, all approved ports are
+free, the evidence and original source transition match, and only explicitly
+reviewed tooling changes occurred after the interrupted revision. It also
+rechecks Stage 01 hashes and Migration 004 bytes. It does not send another
+shutdown. After publishing these updates to a clean checkout, run:
+
+```bash
+./scripts/phase14/recover-windows-stage02.sh --resume-after-shutdown
+```
+
+If the preserved server log has no normal shutdown marker anywhere, the
+continuation saves its evidence and stops before provisioning; request review
+of that evidence. Stage 02 remains BLOCKED until the continuation completes
+and reports PASS.

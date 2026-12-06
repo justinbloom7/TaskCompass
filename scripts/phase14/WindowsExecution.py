@@ -95,6 +95,17 @@ def git_changed_paths(baseRevision, targetRevision=None):
    return set(result.stdout.splitlines())
 
 
+def shutdown_confirmed(commandReturned, listenerPresent, pidFilePresent, fixtureProcessCount):
+   return commandReturned and not listenerPresent and not pidFilePresent and fixtureProcessCount == 0
+
+
+def shutdown_log_observation(raw):
+   lines = raw.decode("utf-8", errors="replace").splitlines()
+   return {"lineCount": len(lines),
+           "shutdownCompleteMarkerPresent": any("shutdown complete" in line.casefold() for line in lines),
+           "lastLine": lines[-1] if lines else ""}
+
+
 def status_summary(state):
    result = {}
    for number in STAGES:
@@ -273,6 +284,23 @@ class WindowsRehearsal:
                 for path in sorted(directory.rglob("*")) if path.is_file()}
       self.require(recorded == actual, f"Stage {number:02d} evidence changed after PASS; preserve and inspect.")
       return True
+
+   def verify_stage01_artifacts(self):
+      self.require(self.verify_completed_stage(1), "Stage 01 is not a verified PASS checkpoint.")
+      binaryHashes = self.db.load(self.stage_path(1) / "binary-hashes.json")
+      for name, relative in (("TaskCompassMigrate.exe", "build/TaskCompassMigrate.exe"),
+                             ("TaskCompass.exe", "build/TaskCompass.exe"),
+                             ("legacy-TaskCompassMigrate.exe", "legacy-build/TaskCompassMigrate.exe"),
+                             ("legacy-TaskCompass.exe", "legacy-build/TaskCompass.exe")):
+         self.require(digest(BASE / relative) == binaryHashes[name],
+                     f"Stage 01 binary changed before recovery: {name}")
+      migration = (REPO / MIGRATION_004_PATH).read_bytes()
+      self.require(digest(REPO / MIGRATION_004_PATH) == binaryHashes["migration004"]
+                   and subprocess.run([self.binary, "--print-migration", "4"], cwd=REPO,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      check=True).stdout == migration,
+                   "Built migration bytes changed since Stage 01.")
+      return binaryHashes
 
    def assert_run_pin(self):
       result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, stdout=subprocess.PIPE,
@@ -658,21 +686,7 @@ class WindowsRehearsal:
       self.require(self.adapter.discover() == installation,
                    "Installed MariaDB binaries changed since Stage 01.")
       self.load_secrets()
-      self.verify_completed_stage(1)
-      binaryHashes = self.db.load(self.stage_path(1) / "binary-hashes.json")
-      for name, relative in (("TaskCompassMigrate.exe", "build/TaskCompassMigrate.exe"),
-                             ("TaskCompass.exe", "build/TaskCompass.exe"),
-                             ("legacy-TaskCompassMigrate.exe", "legacy-build/TaskCompassMigrate.exe"),
-                             ("legacy-TaskCompass.exe", "legacy-build/TaskCompass.exe")):
-         self.require(digest(BASE / relative) == binaryHashes[name],
-                      f"Stage 01 binary changed before recovery: {name}")
-      migration = (REPO / "migrations/mariadb/004_AllocationsAndPreferences.sql").read_bytes()
-      self.require(digest(REPO / "migrations/mariadb/004_AllocationsAndPreferences.sql")
-                   == binaryHashes["migration004"]
-                   and subprocess.run([self.binary, "--print-migration", "4"], cwd=REPO,
-                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                      check=True).stdout == migration,
-                   "Built migration bytes changed since Stage 01.")
+      binaryHashes = self.verify_stage01_artifacts()
       self.require(self.state.get("fixtureGenerations", {}).get("34140") == "f"
                    and set(self.state.get("fixtureGenerations", {}).values()) == {"f"},
                    "The failed fixture generation map differs from the reviewed Stage 02 stop.")
@@ -758,22 +772,189 @@ class WindowsRehearsal:
 
       self.save("shutdown-34140.sql", "SHUTDOWN;\n")
       oldInstance.sql("SHUTDOWN;", admin=True, schema=False)
+      shutdownCommandReturned = True
       for _ in range(120):
-         if not self.adapter.listener(34140) and not oldInstance.pid.exists() \
-               and not json.loads(self.adapter.ps("fixture-processes", oldInstance.root)):
+         processes = json.loads(self.adapter.ps("fixture-processes", BASE))
+         if isinstance(processes, dict):
+            processes = [processes]
+         if shutdown_confirmed(shutdownCommandReturned, bool(self.adapter.listener(34140)), oldInstance.pid.exists(),
+                               len(processes)):
             break
          time.sleep(0.25)
       else:
          raise RuntimeError("Failed fixture did not shut down cleanly; preserve generation f.")
-      log = (oldInstance.root / "server.log").read_text(encoding="utf-8").splitlines()
-      self.require(log and "Shutdown complete" in log[-1],
-                   "Failed fixture shutdown was not confirmed; preserve generation f.")
-      self.save("shutdown-34140.txt", log[-1] + "\n")
+      serverLog = oldInstance.root / "server.log"
+      self.require(serverLog.is_file() and not serverLog.is_symlink(),
+                   "Fixture server log is missing or unsafe; preserve generation f.")
+      rawLog = serverLog.read_bytes()
+      self.save("shutdown-34140-server.log", rawLog)
+      logObservation = shutdown_log_observation(rawLog)
+      self.require(logObservation["shutdownCompleteMarkerPresent"],
+                   "Server log lacks a normal shutdown marker; preserve generation f and inspect the captured log.")
+      logObservation.update({"shutdownCommandReturned": True, "listenerAbsent": True,
+                             "pidFileAbsent": True, "fixtureProcessAbsent": True})
+      self.db.save(self.evidence / "shutdown-34140-observation.json", logObservation)
+      if logObservation["lastLine"]:
+         self.save("shutdown-34140.txt", logObservation["lastLine"] + "\n")
       replacementRoot = BASE / "g02"
       self.adapter.protected_new(replacementRoot)
       self.adapter.private(replacementRoot)
       self.provision_fixture_set(replacementRoot)
       self.db.SCHEMA = schemaBefore
+      self.finish(2, "PASS")
+      print("Stage 02 replacement PASS. Original failed generation f is preserved.")
+      self.print_summary()
+
+   def resume_stage02_after_shutdown(self):
+      self.check_platform()
+      self.load_state()
+      record = self.status(2)
+      self.require(record.get("status") == "RUNNING",
+                   "Interrupted Stage 02 is not in the expected post-shutdown RUNNING checkpoint.")
+      priorFailures = record.get("priorFailures", [])
+      self.require(any(item.get("status") == "FAIL"
+                       and "Unexpected grants for taskcompass_phase14_migrate in taskcompass_phase14_test"
+                       in item.get("reason", "") for item in priorFailures),
+                   "The interrupted Stage 02 record lacks the reviewed writer-grant failure.")
+      generations = self.state.get("fixtureGenerations", {})
+      self.require(set(generations) == {str(port) for port in PORTS}
+                   and set(generations.values()) == {"g02"},
+                   "The recorded replacement generation is not g02; preserve and inspect state.")
+      interruptedRevision = self.state.get("sourceRevision")
+      self.require(self.state.get("buildRevision") == interruptedRevision,
+                   "The interrupted recovery source/build revisions differ; preserve and inspect state.")
+      newRevision = self.assert_run_pin()
+      continuationChanges = git_changed_paths(interruptedRevision, newRevision)
+      unreviewed = continuationChanges - APPROVED_SOURCE_CHANGES
+      self.require(not unreviewed,
+                   f"Continuation contains unreviewed changes: {sorted(unreviewed)}")
+      self.require(self.lockPath.is_dir() and not self.lockPath.is_symlink(),
+                   "The interrupted Stage 02 recovery lock is missing or unsafe.")
+      ownerPath = self.lockPath / "owner.json"
+      self.require(ownerPath.is_file() and not ownerPath.is_symlink(),
+                   "The interrupted Stage 02 recovery owner record is missing or unsafe.")
+      priorOwner = self.db.load(ownerPath) if self.db is not None else json.loads(
+         ownerPath.read_text(encoding="utf-8"))
+      priorProcessId = int(priorOwner.get("processId", 0))
+      self.require(priorOwner.get("stage") == 2
+                   and priorOwner.get("sourceRevision") == interruptedRevision
+                   and priorProcessId > 1,
+                   "The active-stage lock does not identify the interrupted Stage 02 recovery.")
+
+      self.setup_adapter()
+      processState = json.loads(self.adapter.ps("process-status", port=priorProcessId))
+      self.require(processState.get("exists") is False
+                   and processState.get("processId") == priorProcessId,
+                   "The prior recovery process is still running or its exit cannot be confirmed.")
+      installation = self.db.load(BASE / "installation.json")
+      self.require(self.adapter.discover() == installation,
+                   "Installed MariaDB binaries changed since Stage 01.")
+      self.load_secrets()
+      self.verify_stage01_artifacts()
+
+      recoveryName = record.get("evidenceDirectory", "")
+      relative = Path(recoveryName)
+      self.require(not relative.is_absolute() and len(relative.parts) == 1
+                   and re.fullmatch(r"02-replacement-\d{8}T\d{6}Z", recoveryName) is not None,
+                   "The interrupted recovery evidence path is not the reviewed Stage 02 path.")
+      recoveryEvidence = BASE / "evidence" / relative
+      self.require(recoveryEvidence.is_dir() and not recoveryEvidence.is_symlink(),
+                   "The interrupted recovery evidence directory is missing or unsafe.")
+      requiredEvidence = ("prior-stage02-evidence-sha256.json", "preserved-writer-identity.json",
+                         "preserved-admin-identity.json", "source-transition.json",
+                         "replacement-plan.txt", "shutdown-34140.sql")
+      for name in requiredEvidence:
+         path = recoveryEvidence / name
+         self.require(path.is_file() and not path.is_symlink(),
+                      f"Interrupted recovery evidence is missing or unsafe: {name}")
+      self.require(not (recoveryEvidence / "shutdown-34140.txt").exists()
+                   and not (recoveryEvidence / "shutdown-34140.txt").is_symlink(),
+                   "Shutdown log evidence exists, so the interrupted point differs from the reviewed failure.")
+      self.require((recoveryEvidence / "shutdown-34140.sql").read_text(encoding="utf-8") == "SHUTDOWN;\n",
+                   "The recorded shutdown command differs from the reviewed operation.")
+      transition = self.db.load(recoveryEvidence / "source-transition.json")
+      originalRevision = transition.get("from")
+      originalChanges = git_changed_paths(originalRevision, interruptedRevision)
+      self.require(transition.get("to") == interruptedRevision
+                   and transition.get("Stage01BinaryHashesVerified") is True
+                   and transition.get("embeddedMigration004Verified") is True
+                   and set(transition.get("changedPaths", [])) == originalChanges
+                   and not (originalChanges - APPROVED_SOURCE_CHANGES),
+                   "The interrupted recovery source transition differs from the reviewed transition.")
+
+      priorStage02Evidence = self.db.load(recoveryEvidence / "prior-stage02-evidence-sha256.json")
+      actualStage02Evidence = {
+         path.relative_to(self.stage_path(2)).as_posix(): digest(path)
+         for path in sorted(self.stage_path(2).rglob("*")) if path.is_file() and not path.is_symlink()}
+      self.require(priorStage02Evidence == actualStage02Evidence,
+                   "Stage 02 diagnostic evidence changed after the interrupted recovery snapshot.")
+      failedRoot = BASE / "f"
+      self.adapter.private(BASE)
+      self.adapter.private(failedRoot)
+      failedInstance = self.adapter.WindowsInstance(failedRoot, 34140)
+      failedInstance.check_config()
+      self.require(not (failedInstance.root / "phase14-provisioned.json").exists()
+                   and not failedInstance.pid.exists() and not failedInstance.pid.is_symlink(),
+                   "The preserved failed fixture has an unexpected marker or PID file.")
+      writerIdentity = self.db.load(failedInstance.root / f"{WRITER}-identity.json")
+      self.require(writerIdentity == self.db.load(recoveryEvidence / "preserved-writer-identity.json"),
+                   "The preserved failed fixture writer identity differs from recovery evidence.")
+      self.require(not (BASE / "g02").exists() and not (BASE / "g02").is_symlink(),
+                   "Replacement generation g02 already exists; preserve and inspect it.")
+      for port in PORTS:
+         self.require(not self.adapter.listener(port),
+                      f"Unexpected listener on approved fixture port {port}; preserve and inspect state.")
+      processes = json.loads(self.adapter.ps("fixture-processes", BASE))
+      if isinstance(processes, dict):
+         processes = [processes]
+      self.require(not processes,
+                   "A MariaDB process still references the fixture root; preserve and inspect state.")
+
+      self.evidence = BASE / "evidence" / (
+         "02-resume-after-shutdown-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+         + f"-{os.getpid()}")
+      self.evidence.mkdir(exist_ok=False)
+      priorLock = self.db.load(ownerPath)
+      self.db.save(self.evidence / "prior-active-stage-owner.json", priorLock)
+      serverLog = failedInstance.root / "server.log"
+      self.require(serverLog.is_file() and not serverLog.is_symlink(),
+                   "Fixture server log is missing or unsafe; preserve generation f.")
+      rawLog = serverLog.read_bytes()
+      self.save("shutdown-34140-server.log", rawLog)
+      observation = shutdown_log_observation(rawLog)
+      observation.update({"priorExecutionReported": "Failed fixture shutdown was not confirmed; preserve generation f.",
+                          "shutdownCommandWasAcknowledgedByPriorExecution": True,
+                          "listenerAbsent": True, "pidFileAbsent": True, "fixtureProcessAbsent": True,
+                          "priorRunnerProcessAbsent": True})
+      self.db.save(self.evidence / "shutdown-34140-observation.json", observation)
+      resumeDirectory = self.evidence.relative_to(BASE / "evidence").as_posix()
+      record.setdefault("resumeEvidenceDirectories", []).append(resumeDirectory)
+      record["resumeCheckpoint"] = "stopped-fixture-observed"
+      self.save_state()
+      self.require(observation["shutdownCompleteMarkerPresent"],
+                   "The preserved server log has no normal shutdown marker; preserve state and request review.")
+      self.db.save(self.evidence / "resume-source-transition.json", transition)
+      self.db.save(self.evidence / "continuation-source-transition.json", {
+         "from": interruptedRevision, "to": newRevision,
+         "changedPaths": sorted(continuationChanges),
+         "Stage01BinaryHashesReverified": True,
+         "Migration004BytesReverified": True,
+      })
+      self.db.save(self.evidence / "recovered-stage02-evidence-sha256.json", priorStage02Evidence)
+
+      owner = {"stage": 2, "processId": os.getpid(), "sourceRevision": newRevision,
+               "continuation": "verified-shutdown-before-g02-provisioning"}
+      atomic_json(ownerPath, owner)
+      record.setdefault("priorEvidenceDirectories", []).append(recoveryName)
+      record["resumeCheckpoint"] = "verified-shutdown-before-g02-provisioning"
+      self.state["sourceRevision"] = newRevision
+      self.state["buildRevision"] = newRevision
+      self.save_state()
+      replacementRoot = BASE / "g02"
+      self.adapter.protected_new(replacementRoot)
+      self.adapter.private(replacementRoot)
+      self.db.SCHEMA = SCHEMA
+      self.provision_fixture_set(replacementRoot)
       self.finish(2, "PASS")
       print("Stage 02 replacement PASS. Original failed generation f is preserved.")
       self.print_summary()
@@ -1052,16 +1233,30 @@ class WindowsRehearsal:
       self.db.new_file(self.evidence / f"shutdown-{port}.sql", "SHUTDOWN;\n")
       self.record_command(old.args("", admin=True) + ["--batch", "--binary-mode", "<stdin: shutdown"])
       old.sql("SHUTDOWN;", admin=True, schema=False)
+      shutdownCommandReturned = True
       for _ in range(120):
-         if not self.adapter.listener(port) and not old.pid.exists() \
-               and not json.loads(self.adapter.ps("fixture-processes", old.root)):
+         processes = json.loads(self.adapter.ps("fixture-processes", old.root))
+         if isinstance(processes, dict):
+            processes = [processes]
+         if shutdown_confirmed(shutdownCommandReturned, bool(self.adapter.listener(port)), old.pid.exists(),
+                               len(processes)):
             break
          time.sleep(0.25)
       else:
          raise RuntimeError(f"Fixture {port} did not shut down cleanly; preserve its datadir.")
-      log = (old.root / "server.log").read_text(encoding="utf-8").splitlines()
-      self.require(log and "Shutdown complete" in log[-1], f"Fixture {port} shutdown was not confirmed.")
-      self.save(f"shutdown-{port}.txt", log[-1] + "\n")
+      serverLog = old.root / "server.log"
+      self.require(serverLog.is_file() and not serverLog.is_symlink(),
+                   f"Fixture {port} server log is missing or unsafe; preserve its datadir.")
+      rawLog = serverLog.read_bytes()
+      self.save(f"shutdown-{port}-server.log", rawLog)
+      logObservation = shutdown_log_observation(rawLog)
+      self.require(logObservation["shutdownCompleteMarkerPresent"],
+                   f"Fixture {port} log lacks a normal shutdown marker; preserve its datadir.")
+      logObservation.update({"shutdownCommandReturned": True, "listenerAbsent": True,
+                             "pidFileAbsent": True, "fixtureProcessAbsent": True})
+      self.db.save(self.evidence / f"shutdown-{port}-observation.json", logObservation)
+      if logObservation["lastLine"]:
+         self.save(f"shutdown-{port}.txt", logObservation["lastLine"] + "\n")
       newRoot = BASE / generationName
       self.require(not newRoot.exists() and not newRoot.is_symlink(), "Replacement root already exists; preserve it.")
       self.adapter.protected_new(newRoot)
@@ -1192,6 +1387,9 @@ def main():
       return
    if sys.argv[1:] == ["--recover-stage02-public-grants"]:
       WindowsRehearsal().recover_stage02_default_public_grants()
+      return
+   if sys.argv[1:] == ["--resume-stage02-after-shutdown"]:
+      WindowsRehearsal().resume_stage02_after_shutdown()
       return
    if len(sys.argv) != 2 or sys.argv[1] not in {f"{value:02d}" for value in STAGES}:
       raise ValueError("Provide exactly one two-digit stage number from 01 through 08.")

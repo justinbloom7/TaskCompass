@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 param(
-   [Parameter(Mandatory=$true)][ValidateSet('identity','protect','protect-initialized-data','acl','owned','listener','sessions','process','fixture-processes','restart-workers')][string]$Action,
+   [Parameter(Mandatory=$true)][ValidateSet('identity','protect','protect-initialized-data','acl','owned','listener','sessions','process','process-status','fixture-processes','restart-workers')][string]$Action,
    [string]$Path,
    [int]$Port
 )
@@ -101,5 +101,13 @@ switch ($Action) {
       $sid = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid
       if ($sid.ReturnValue -ne 0) { throw 'Cannot determine fixture process owner' }
       @{image=$p.ExecutablePath; commandLine=$p.CommandLine; owner=$sid.Sid} | ConvertTo-Json -Compress
+   }
+   'process-status' {
+      $p = Get-CimInstance Win32_Process -Filter "ProcessId = $Port"
+      if (!$p) {
+         @{exists=$false; processId=$Port} | ConvertTo-Json -Compress
+      } else {
+         @{exists=$true; processId=$p.ProcessId; name=$p.Name; commandLine=$p.CommandLine} | ConvertTo-Json -Compress
+      }
    }
 }
