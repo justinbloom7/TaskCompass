@@ -3151,3 +3151,28 @@ fixture are retained for inspection. This is destructive recovery and a
 backup restore outside standing restart authorization. Until approved, preserve
 the evidence and fixtures and do not run either normal Stage 05 or the recovery
 command.
+
+### 2026-12-08 — Recovery preflight casing correction
+
+The owner ran the approved recovery command at source revision
+`78d38799e700a6f7b3c60cd4b3e660fce99b6c4d`. Git/source checks, readiness,
+schema 3 checks for ports 34140/34142, and the empty-peer check for 34145 all
+passed. The read-only table inventory on 34144 returned the exact expected 16
+partial-gate tables, but MariaDB on Windows returned their names in lowercase
+(for example `allocation`, `taskcontext`), while the recovery guard compared
+them case-sensitively against the canonical mixed-case SQL names. It stopped
+at this preflight comparison. It had not yet dumped or dropped any tables and
+had not altered the Stage 05 checkpoint; no recovery cleanup or restore ran.
+
+The guard now compares table names case-insensitively while retaining the
+fixed canonical table list for the later drop statement. An offline regression
+check covers lowercase and canonical names. This correction has not been
+validated on Windows. After reviewing and committing the correction, rerun the
+same explicit command:
+
+```sh
+./scripts/phase14/05-windows-migrate.sh --recover-ddl-gate --verbose
+```
+
+The command must repeat all preflight checks and stop if the observed schema
+or evidence differs. No manual SQL cleanup and no ordinary Stage 05 rerun.

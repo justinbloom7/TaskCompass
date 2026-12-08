@@ -638,6 +638,10 @@ class WindowsPackageTests(unittest.TestCase):
          self.assertTrue(execution.stage05_gate_failure_evidence_is_exact(record, evidence))
          error.write_bytes(b"ERROR 1062: duplicate key")
          self.assertFalse(execution.stage05_gate_failure_evidence_is_exact(record, evidence))
+      self.assertTrue(execution.stage05_gate_tables_match(
+         {name.lower() for name in execution.STAGE05_PARTIAL_DDL_TABLES}))
+      self.assertTrue(execution.stage05_gate_tables_match(execution.STAGE05_PARTIAL_DDL_TABLES))
+      self.assertFalse(execution.stage05_gate_tables_match(set()))
 
    def testInitializedDataAclGuardAllowsOnlyApprovedPhase14Generations(self):
       guard = (ROOT / "scripts/phase13/windows-db-guard.ps1").read_text(encoding="utf-8")

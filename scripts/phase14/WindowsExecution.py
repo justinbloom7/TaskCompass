@@ -268,6 +268,12 @@ def stage05_gate_failure_evidence_is_exact(record, failedEvidence):
               for index in range(1, 10))
 
 
+def stage05_gate_tables_match(observed):
+   """Compare MariaDB's platform-dependent table-name casing canonically."""
+   return {name.casefold() for name in observed} == {
+      name.casefold() for name in STAGE05_PARTIAL_DDL_TABLES}
+
+
 def schema_for_port(port):
    return LEGACY_SCHEMA if port == 34153 else SCHEMA
 
@@ -973,10 +979,12 @@ class WindowsRehearsal:
          "AND TABLE_TYPE='BASE TABLE' ORDER BY BINARY TABLE_NAME;",
          "ddl-recovery-table-check-34144")
       tables = frozenset(tableOutput.decode("ascii", errors="strict").splitlines())
-      self.require(tables in {STAGE05_PARTIAL_DDL_TABLES, frozenset()},
+      isPartial = stage05_gate_tables_match(tables)
+      isEmpty = not tables
+      self.require(isPartial or isEmpty,
                    f"Port 34144 is neither the expected partial DDL checkpoint nor empty: {sorted(tables)}")
 
-      if tables == STAGE05_PARTIAL_DDL_TABLES:
+      if isPartial:
          shape = self.sql(34144, READER,
             "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND ("
             "(TABLE_NAME='Task' AND COLUMN_NAME IN ('dueTime','dueTimeMode','dueTimeZone')) OR "
@@ -1007,7 +1015,7 @@ class WindowsRehearsal:
          self.state["sourceRevision"] = currentRevision
          self.save_state()
 
-      if tables == STAGE05_PARTIAL_DDL_TABLES:
+      if isPartial:
          orderedTables = sorted(STAGE05_PARTIAL_DDL_TABLES)
          quotedTables = ",".join(f"`{name}`" for name in orderedTables)
          dropSql = f"SET FOREIGN_KEY_CHECKS=0;\nDROP TABLE {quotedTables};\nSET FOREIGN_KEY_CHECKS=1;\n"
