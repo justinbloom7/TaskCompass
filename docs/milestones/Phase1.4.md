@@ -2981,3 +2981,51 @@ test. No fixture was replaced, reseeded or restored outside Stage 04's approved
 empty restore targets. Stage C is still not formally accepted; accepted weighted
 Phase 1.4 progress remains **12%**. Continue with Stage 05 under the existing
 authorization and shared readiness rules; do not rerun Stages 01–04.
+
+## 2026-12-08 — Owner-reported Stage 05 evidence handoff failure and correction
+
+The owner ran `./scripts/phase14/05-windows-migrate.sh --verbose` after Stage
+04 passed. The stage stopped with `Missing fixture evidence:
+.../evidence/04/seal-34140.json`; Stages 01–04 remained **PASS**, and Stages
+06–08 remained **NOT RUN**. This was a runner path bug: Stage 04's successful
+retry saved its sealed backup evidence in the retry directory recorded in its
+PASS checkpoint, while Stage 05 hardcoded the original `evidence/04` directory.
+
+`source_record()` now first verifies Stage 04's recorded evidence tree against
+its PASS hashes, then reads the seal from that recorded directory. The exact
+Stage 05 missing-seal failure occurs in the focused DDL gate before its restore
+or migration writes. A narrowly scoped continuation retains and hashes the
+failed Stage 05 evidence, verifies the prior Stage 01–04 PASS checkpoints and
+reviewed source/build ancestry, and starts Stage 05 in a fresh evidence
+directory. It does not rerun Stages 01–04 or infer/replay an interrupted write.
+Other Stage 05 failures still require inspection and recovery review.
+
+Focused offline verification on Linux:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py
+Ran 27 tests — PASS, including Stage 05 seal lookup from a recorded Stage 04 retry directory
+python3 -m py_compile scripts/phase14/WindowsExecution.py tests/Phase14WindowsPackageTests.py
+PASS
+git diff --check
+PASS
+```
+
+This does not establish native Windows behavior. The owner-reported Stage 05
+attempt did not reach the two-mode DDL gate or apply migration 004. Stage 05 is
+still **FAIL** pending the corrected native retry; Stages 01–04 remain
+owner-reported **PASS**, and Stages 06–08 remain **NOT RUN**. Preserve all
+previous evidence. After committing/publishing this correction, rerun only
+`./scripts/phase14/05-windows-migrate.sh --verbose`.
+
+### Required follow-up before Stage 06
+
+Before Stage 06 begins, inspect and correct the validation checkpoint handoff
+design across the remaining stages. Downstream stages must use a shared
+checkpoint accessor that reads the evidence directory recorded by the prior
+PASS stage, verifies its saved hashes, and never assumes the default numbered
+directory. Add offline coverage proving that a downstream stage can consume a
+valid checkpoint produced in a retry directory. This requirement was raised
+after Stage 05 exposed the hardcoded Stage 04 evidence path; it is pending
+review and implementation and must be included in the next Stage 06 work
+prompt. It does not change the current Stage 05 retry scope.

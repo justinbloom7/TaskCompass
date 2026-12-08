@@ -28,6 +28,7 @@ STAGE03_MISSING_BASELINE_ERROR = \
    "003 requires an isolated fixture and the reviewed dataset and baseline fingerprint."
 STAGE04_LISTENER_FAILURE = \
    "The listener is not the expected fixture-owned loopback endpoint."
+STAGE05_MISSING_STAGE04_SEAL = "Missing fixture evidence:"
 APPROVED_SOURCE_CHANGES = frozenset({
    "AGENTS.md", "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
    "scripts/phase13/DatabaseReadiness.py",
@@ -546,7 +547,10 @@ class WindowsRehearsal:
          validStage04Retry = (number == 4 and isinstance(retryEvidence, str)
                               and re.fullmatch(r"04-listener-retry-\d{8}T\d{6}Z-\d+",
                                                retryEvidence) is not None)
-         self.require(validStage03Retry or validStage04Retry,
+         validStage05Retry = (number == 5 and isinstance(retryEvidence, str)
+                              and re.fullmatch(r"05-stage04-seal-retry-\d{8}T\d{6}Z-\d+",
+                                               retryEvidence) is not None)
+         self.require(validStage03Retry or validStage04Retry or validStage05Retry,
                       f"Stage {number:02d} retry evidence path is invalid; preserve state.")
          self.evidence = BASE / "evidence" / retryEvidence
       if retryInitialStage01:
@@ -799,6 +803,66 @@ class WindowsRehearsal:
                     "failed evidence is retained. "
                     f"Retry evidence: {retryEvidence}.")
 
+   def retry_stage05_seal_gate(self):
+      self.stage = 5
+      record = self.status(5)
+      expectedEvidence = self.stage_path(4) / "seal-34140.json"
+      reason = str(record.get("reason", "")).replace("\\", "/")
+      self.require(record.get("status") == "FAIL"
+                   and reason == f"Missing fixture evidence: {expectedEvidence.as_posix()}",
+                   "Stage 05 retry is limited to the missing Stage 04 seal path failure.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active or interrupted stage lock exists; preserve state and stop.")
+      self.require(all(self.status(number).get("status") == "PASS"
+                       and self.verify_completed_stage(number) for number in range(1, 5)),
+                   "A prerequisite Stage 01–04 PASS checkpoint is missing or changed.")
+      buildRevision = self.state.get("buildRevision")
+      sourceRevision = self.state.get("sourceRevision")
+      self.require(buildRevision and sourceRevision,
+                   "Stored Stage 05 source/build pins are missing; preserve state.")
+      currentRevision = self.assert_run_pin()
+      self.require(checked_process(["git", "merge-base", "--is-ancestor", buildRevision, currentRevision],
+                                   cwd=REPO, tag="Stage 05 retry build ancestry check").returncode == 0
+                   and checked_process(["git", "merge-base", "--is-ancestor", sourceRevision, currentRevision],
+                                       cwd=REPO, tag="Stage 05 retry source ancestry check").returncode == 0,
+                   "Current source is not descended from the stored Stage 05 checkpoints.")
+      changed = git_changed_paths(buildRevision, currentRevision)
+      self.require(not (changed - APPROVED_SOURCE_CHANGES),
+                   f"Stage 05 retry contains unreviewed source paths: "
+                   f"{sorted(changed - APPROVED_SOURCE_CHANGES)}")
+
+      failedDirectory = record.get("retryEvidenceDirectory", "05")
+      self.require(failedDirectory == "05" or (isinstance(failedDirectory, str)
+                   and re.fullmatch(r"05-stage04-seal-retry-\d{8}T\d{6}Z-\d+", failedDirectory) is not None),
+                   "Failed Stage 05 evidence path is missing or unsafe; preserve state.")
+      failedEvidence = BASE / "evidence" / failedDirectory
+      failedHashes = tree_hashes(failedEvidence)
+      # The Stage 05 call order loads the source seal before restoring DDL-gate
+      # fixtures or applying migration 004. This exact failure therefore did
+      # not reach a database write; preserve its evidence and checkpoint.
+      retryEvidence = BASE / "evidence" / (
+         "05-stage04-seal-reconciliation-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+         + f"-{os.getpid()}-{time.time_ns()}")
+      retryEvidence.mkdir(exist_ok=False)
+      self.evidence = retryEvidence
+      self.save("prior-stage05-evidence-hashes.json", json.dumps(
+         failedHashes, indent=3, sort_keys=True) + "\n")
+      priorFailures = list(record.get("priorFailures", []))
+      priorFailures.append({key: record[key] for key in ("status", "startedAt", "finishedAt", "reason")
+                            if key in record} | {"evidenceHashes": failedHashes,
+                                                 "evidenceDirectory": failedDirectory})
+      retryName = "05-stage04-seal-retry-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+      self.state["sourceRevision"] = currentRevision
+      self.state["stages"]["5"] = {
+         "status": "NOT RUN", "priorFailures": priorFailures,
+         "retryEvidenceDirectory": retryName,
+         "sourceReconciliationEvidence": retryEvidence.relative_to(BASE / "evidence").as_posix(),
+      }
+      self.save_state()
+      self.progress("Stage 05 exact missing-seal failure was confirmed before write operations; Stage 04 PASS "
+                    "evidence is intact and retained. "
+                    f"Retry evidence: {retryEvidence}.")
+
    def finish(self, number, status, reason=None):
       record = self.state["stages"].setdefault(str(number), {})
       record["status"] = status
@@ -839,6 +903,8 @@ class WindowsRehearsal:
             self.retry_stage03_baseline_gate()
       elif number == 4 and STAGE04_LISTENER_FAILURE in self.status(4).get("reason", ""):
          self.retry_stage04_listener_gate()
+      elif number == 5 and STAGE05_MISSING_STAGE04_SEAL in self.status(5).get("reason", ""):
+         self.retry_stage05_seal_gate()
       if not self.begin(number):
          return
       try:
@@ -1985,7 +2051,13 @@ class WindowsRehearsal:
 
    def source_record(self, port):
       record = self.db.load(BASE / f"schema3-{port}.json")
-      seal = self.db.load(self.stage_path(4) / f"seal-{port}.json")
+      self.require(self.verify_completed_stage(4), "Stage 04 is not a verified PASS checkpoint.")
+      stage04 = self.status(4)
+      relative = Path(stage04.get("evidenceDirectory", "04"))
+      self.require(not relative.is_absolute() and ".." not in relative.parts,
+                   "Stage 04 evidence directory is unsafe; preserve state.")
+      stage04Evidence = BASE / "evidence" / relative
+      seal = self.db.load(stage04Evidence / f"seal-{port}.json")
       self.require(record["sourcePort"] == port and record["restorePort"] == seal["restorePort"]
                    and record["backupSha256"] == seal["backupSha256"]
                    and record["planSha256"] == seal["planSha256"]

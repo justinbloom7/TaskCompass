@@ -57,6 +57,38 @@ def make_stage03_retry_runner(base):
 
 
 class WindowsPackageTests(unittest.TestCase):
+   def testStage05LoadsSealFromRecordedStage04RetryDirectory(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         stageEvidence = base / "evidence" / "04-listener-retry-20261208T220152Z-8080"
+         stageEvidence.mkdir(parents=True)
+         (stageEvidence / "seal-34140.json").write_text("{}\n", encoding="utf-8")
+         backup = base / "backup.sql"
+         sourcePlan = base / "source-plan.json"
+         restoredPlan = base / "restored-plan.json"
+         for path in (backup, sourcePlan, restoredPlan):
+            path.write_text("evidence\n", encoding="utf-8")
+         hashes = {"backupSha256": "evidence-hash", "planSha256": "evidence-hash",
+                   "restoredPlanSha256": "evidence-hash"}
+         record = {"sourcePort": 34140, "restorePort": 34141, **hashes,
+                   "backup": str(backup), "sourcePlan": str(sourcePlan),
+                   "restoredPlan": str(restoredPlan)}
+         seal = {"restorePort": 34141, **hashes}
+         runner = execution.WindowsRehearsal()
+         runner.state = {"stages": {"4": {"status": "PASS",
+            "evidenceDirectory": "04-listener-retry-20261208T220152Z-8080",
+            "evidenceSha256": {"seal-34140.json": execution.digest(stageEvidence / "seal-34140.json")}}}}
+         runner.verify_completed_stage = lambda _number: True
+         class Database:
+            @staticmethod
+            def load(path):
+               return record if Path(path).name == "schema3-34140.json" else seal
+         runner.db = Database()
+         with patch.object(execution, "BASE", base), \
+              patch.object(execution, "digest", return_value="evidence-hash"):
+            result = runner.source_record(34140)
+         self.assertEqual(result, record)
+
    def testStage02ConsoleCondensesLaterPortDetailsButRetainsHeartbeats(self):
       runner = execution.WindowsRehearsal()
       runner.stage = 2
