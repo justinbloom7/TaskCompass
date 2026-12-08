@@ -2770,3 +2770,76 @@ accepted until Stages 04–08 and the documented reconciliation criteria pass.
 Accepted weighted Phase 1.4 progress remains **12%**. The next owner-run command
 is `./scripts/phase14/04-windows-backup-restore.sh`; retain Stage 03 evidence and
 do not repeat it unless a later integrity check requires review.
+
+## 2026-12-08 — Owner-reported Stage 04 preflight confirms missing listener
+
+After publishing the Stage 04 diagnostic/retry correction, the owner reran
+`./scripts/phase14/04-windows-backup-restore.sh`. The retry preflight stopped on
+port 34140 and reported expected listener `127.0.0.1` owned by PID 7296, but the
+observed listener set was empty. The PID file still contains 7296. The preflight
+therefore did not reach database identity checks or any SQL. No Stage 04 action
+ran after this read-only preflight failure. The underlying immediate condition
+is established: no process is listening on the expected endpoint. It is not yet
+known whether PID 7296 exited, still exists without its listener, or the fixture
+server was otherwise interrupted; additional verbose output from the same
+listener query will not resolve that.
+
+Current owner-reported statuses remain Stages 01–03 **PASS**, Stage 04
+**FAIL**, and Stages 05–08 **NOT RUN**. Preserve all Stage 04 retry evidence and
+fixture files. Before any retry, establish the process state for PID 7296 and
+inspect the isolated fixture's MariaDB launcher/server log. Do not start or
+restart the server, remove its PID file, shut down processes, or replace the
+fixture as part of diagnosis. No database operation, Windows command, or
+recovery action was executed by Codex.
+
+The owner subsequently ran the read-only PowerShell `process-status` guard for
+PID 7296 and reported `{"exists":false,"processId":7296}`. This confirms that
+the MariaDB process has exited and the fixture PID file is stale. The reason
+for process exit remains undetermined pending review of the fixture's
+`launcher.log`; do not remove the PID file or restart the fixture until that
+evidence is reviewed. Stage 04 remains **FAIL** and all fixture/retry evidence
+must be preserved.
+
+The owner then supplied the isolated `launcher.log` tail for port 34140. It
+shows MariaDB 13.0.2 initialized InnoDB, bound `127.0.0.1:34140`, and reported
+`ready for connections` under PID 7296. The supplied tail has no subsequent
+normal-shutdown marker, crash/error report, or other explanation for process
+termination. Combined with the read-only process-status result, the server
+started successfully and later disappeared; the reason is still unknown. This
+log does not justify restarting the fixture or removing its stale PID file.
+Further verbose output from the rehearsal would not recover historical process
+exit details. A read-only Windows last-boot check can establish whether the host
+restarted since the fixture was launched; if it did not, further recovery
+analysis is needed before any restart. Preserve all existing fixture and Stage
+04 evidence. Any unexpected server restart/recovery remains outside the current
+authorization and requires separate approval.
+
+### Approval Requested — Restart existing isolated fixtures after host reboot
+
+The owner reported Windows `LastBootUpTime` as Sunday, 2026-12-06 02:13:22 AM.
+The MariaDB launcher log shows port 34140 started at 2026-12-06 01:04:16 and
+reached ready state. Thus the host rebooted about 69 minutes after fixture
+startup, which explains why the detached server process and listener disappeared
+while the PID file remained. This confirms the environmental cause of the
+missing listener.
+
+Request authorization for one guarded restart/recovery of only the already
+provisioned isolated Windows Stage C fixtures on ports 34140–34154 using their
+existing `g03` datadirs. The procedure will verify the recorded fixture
+generation, executable/version, data-directory ACL, process state and listener
+availability for every target; archive each stale PID marker without deleting
+it; start only fixtures whose process is confirmed absent; and verify each
+server's exact identity, schema, account grants and loopback listener. It will
+preserve all datadirs, existing backups, logs, Stage 01–03 PASS evidence, and all
+Stage 04 failure/reconciliation evidence. It will not reseed, restore, drop or
+replace any fixture, nor modify development/user databases. Normal MariaDB
+startup may perform its built-in crash recovery against the existing fixture
+datadirs. If any target is occupied, process state is unexpected, identity or
+grant differs, or startup reports an error, the procedure will stop and retain
+all evidence without attempting further recovery. On successful restart, the
+already implemented Stage 04 read-only retry gate will verify schema 3 and
+restore-target emptiness before allowing the backup/restore stage to continue.
+
+No fixture process restart or stale PID-file change is authorized or performed
+yet. Stage 04 remains **FAIL** pending this separate approval and subsequent
+native verification.

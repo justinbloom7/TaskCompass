@@ -908,3 +908,28 @@ unexpected, the preflight stops with its evidence path and does not retry Stage
 04. No Windows execution was performed by Codex. After publication, the same
 Stage 04 command can safely perform this guarded preflight; Stage 04 remains
 FAIL until native completion is reported PASS.
+
+#### Owner-reported empty listener on port 34140
+
+The owner reran Stage 04 after publishing the retry and detailed-listener guard.
+Read-only retry preflight reported expected loopback listener PID 7296 on port
+34140 and observed no listener rows (`[]`); the fixture PID file still contains
+7296. No SQL was attempted by this preflight. This establishes that the
+immediate problem is an absent listener, but does not establish whether the
+server process exited or why. Additional verbosity of the same check is not
+needed. Inspect the PID's process status and the isolated fixture's launcher log
+before any server/recovery action. Preserve all fixture and Stage 04 evidence;
+do not remove the PID file or start/stop/replace a server based only on this
+output. Stage 04 remains FAIL; Stages 01–03 remain owner-reported PASS; Stages
+05–08 remain NOT RUN.
+
+The owner also checked PID 7296 with the read-only `process-status` guard and
+reported `exists:false`. The isolated launcher log confirms this PID had
+previously initialized successfully and reached `ready for connections` on
+`127.0.0.1:34140`. The supplied log tail contains no later normal-shutdown or
+crash explanation. The service started successfully and later disappeared, but
+the cause remains unknown. More verbose rehearsal output cannot recover that
+historical exit. A read-only Windows last-boot check can determine whether a
+host restart explains the loss. Do not restart MariaDB or alter its stale PID
+file without reviewing that evidence; unexpected recovery requires separate
+approval.
