@@ -59,13 +59,13 @@ class WindowsFixtureGuards(unittest.TestCase):
                "commandLine": subprocess.list2cmdline([str(image), *args])}
       row = [{"LocalAddress": "127.0.0.1", "OwningProcess": 42}]
       with patch.object(win, "ps", return_value=json.dumps(valid)):
-         win.process_identity(row, 42, valid["owner"], image, args)
+         win.process_identity(row, 42, valid["owner"], image, args, 34140)
          for invalid in [[{"LocalAddress": "0.0.0.0", "OwningProcess": 42}],
                          [{"LocalAddress": "127.0.0.1", "OwningProcess": 43}], row + row]:
-            with self.assertRaisesRegex(RuntimeError, "listener"):
-               win.process_identity(invalid, 42, valid["owner"], image, args)
+            with self.assertRaisesRegex(RuntimeError, "Port: 34140; expected:.*observed:"):
+               win.process_identity(invalid, 42, valid["owner"], image, args, 34140)
          with self.assertRaisesRegex(RuntimeError, "process owner"):
-            win.process_identity(row, 42, "wrong owner", image, args)
+            win.process_identity(row, 42, "wrong owner", image, args, 34140)
 
    def test_native_probe_uses_exe_and_forward_slashes(self):
       build = Path("C:/Repo Ω/tools")

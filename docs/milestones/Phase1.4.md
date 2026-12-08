@@ -2697,6 +2697,62 @@ this source correction is published, rerun the same command:
 validate the saved schema 2 identity again before allowing Stage 03 to proceed.
 Accepted Phase 1.4 progress remains **12%**; Stage C is not accepted.
 
+## 2026-12-08 — Owner-reported Windows Stage 04 listener guard failure
+
+The owner ran `./scripts/phase14/04-windows-backup-restore.sh`. Stage 01–03
+remained **PASS**, Stage 04 became **FAIL**, and Stages 05–08 remained **NOT
+RUN**. The failure was `The listener is not the expected fixture-owned loopback
+endpoint.` This confirms the shared native fixture identity guard rejected the
+listener row, but concise mode and the generic error omitted its port, expected
+PID, and observed row. Source review shows the failing operation itself stops
+before SQL. The summary does not identify which Stage 04 operation failed, so
+prior backup or restore checkpoints could have completed. We must preserve the
+evidence and cannot assume the restore targets are empty.
+
+### Diagnostic and safe continuation correction
+
+`process_identity()` now includes port, expected loopback listener row/PID and
+observed listener rows in failures, independent of verbose output. Added a
+Stage 04 retry limited to the recorded listener-identity error. Before it resets
+the failed stage checkpoint, it verifies PASS evidence for Stages 01–03,
+source/build ancestry and approved paths, Migration 004 equality and Stage 01
+binary evidence. Its read-only database preflight checks identity on ports
+34140–34143, verifies schema 3 on source ports 34140/34142 and requires both
+restore targets 34141/34143 to remain empty. If any identity check fails or a
+restore target contains data, it preserves the failed run and stops with the
+new preflight evidence location. On success, it hashes the old `evidence/04`
+contents from the immediately preceding failed attempt, records the verified
+checkpoint and uses a new Stage 04 retry directory; repeated failures therefore
+keep each attempt's evidence separately. It does not overwrite old backups or
+fixture evidence.
+
+Focused offline validation on Linux:
+
+```text
+python3 tests/Phase13WindowsValidationMocks.py
+Ran 15 tests — PASS (listener diagnostics include port, expected and observed endpoint)
+python3 tests/Phase14WindowsPackageTests.py
+Ran 26 tests — PASS (Stage 04 listener retry preflight, source/restore checks,
+failed-evidence preservation and retry evidence-directory acceptance)
+python3 tests/Phase14RehearsalChecks.py
+Ran 6 tests — PASS
+python3 -m py_compile scripts/phase13/windows-db-validation.py scripts/phase14/WindowsExecution.py tests/Phase13WindowsValidationMocks.py tests/Phase14WindowsPackageTests.py
+PASS
+bash -n scripts/phase14/0*-windows-*.sh
+PASS
+git diff --check
+PASS
+```
+
+No Windows commands or database operations were executed by Codex. Native Stage
+04 remains **FAIL** until it passes. Owner-reported Stage 01–03 remain **PASS**;
+Stages 05–08 are **NOT RUN**. After publication, the owner can rerun
+`./scripts/phase14/04-windows-backup-restore.sh`; the narrowly scoped retry
+first rechecks all identities and schema/restore state. If the listener
+mismatch persists or any restore target is nonempty, it stops without attempting
+the stage. Stage C remains unaccepted; weighted accepted Phase 1.4 progress is
+**12%**.
+
 ## 2026-12-06 — Owner-reported native Windows Stage 03 PASS
 
 After publishing the evidence-path guard correction, the owner reran Stage 03

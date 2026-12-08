@@ -883,3 +883,28 @@ without a specific integrity reason. Continue with
 `./scripts/phase14/04-windows-backup-restore.sh` under the already authorized
 Windows rehearsal. Stage C remains unaccepted pending Stages 04–08 and final
 reconciliation.
+
+#### Owner-reported Stage 04 listener identity failure
+
+The owner ran `./scripts/phase14/04-windows-backup-restore.sh`; Stage 04
+reported FAIL while Stages 01–03 remained PASS. The guard rejected a listener
+that did not exactly match the fixture's expected `127.0.0.1` address and PID.
+The existing exception omitted the port, expected PID and observed listener
+rows, and the run used concise output, so the precise endpoint mismatch is not
+yet known. The failing guarded command itself does not proceed to SQL. However,
+the output does not identify which Stage 04 operation encountered the guard;
+earlier backup or restore steps in that stage may have completed. Therefore
+preserve all Stage 04 evidence and do not assume restore targets are untouched.
+
+The shared Windows fixture guard now includes the fixture port, expected
+listener row/PID, and observed listener rows in its error. A narrow Stage 04
+retry recognizes only this listener failure and performs read-only preflight:
+verify all four source/restore fixture identities, verify schema 3 on source
+ports 34140 and 34142, and confirm restore ports 34141 and 34143 are empty. It
+hashes and retains the failed Stage 04 evidence, rechecks Stage 01 artifacts and
+reviewed source/migration pins, and uses a fresh Stage 04 evidence directory.
+If either restore target is nonempty or any listener/process identity remains
+unexpected, the preflight stops with its evidence path and does not retry Stage
+04. No Windows execution was performed by Codex. After publication, the same
+Stage 04 command can safely perform this guarded preflight; Stage 04 remains
+FAIL until native completion is reported PASS.

@@ -26,6 +26,8 @@ STAGE_READINESS_SOURCE_MISMATCH = \
    "Checkout changed after the reviewed native build; preserve evidence and stop."
 STAGE03_MISSING_BASELINE_ERROR = \
    "003 requires an isolated fixture and the reviewed dataset and baseline fingerprint."
+STAGE04_LISTENER_FAILURE = \
+   "The listener is not the expected fixture-owned loopback endpoint."
 APPROVED_SOURCE_CHANGES = frozenset({
    "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
    "scripts/phase13/windows-db-guard.ps1", "scripts/phase13/windows-db-validation.py",
@@ -534,9 +536,13 @@ class WindowsRehearsal:
       if retryEvidence is None:
          self.evidence = self.stage_path(number)
       else:
-         self.require(number == 3 and isinstance(retryEvidence, str)
-                      and re.fullmatch(r"03-(?:source|schema2)-retry-\d{8}T\d{6}Z-\d+",
-                                       retryEvidence) is not None,
+         validStage03Retry = (number == 3 and isinstance(retryEvidence, str)
+                              and re.fullmatch(r"03-(?:source|schema2)-retry-\d{8}T\d{6}Z-\d+",
+                                               retryEvidence) is not None)
+         validStage04Retry = (number == 4 and isinstance(retryEvidence, str)
+                              and re.fullmatch(r"04-listener-retry-\d{8}T\d{6}Z-\d+",
+                                               retryEvidence) is not None)
+         self.require(validStage03Retry or validStage04Retry,
                       f"Stage {number:02d} retry evidence path is invalid; preserve state.")
          self.evidence = BASE / "evidence" / retryEvidence
       if retryInitialStage01:
@@ -707,6 +713,88 @@ class WindowsRehearsal:
                     "The failed 003 invocation was rejected before database connection; original evidence is preserved. "
                     f"Retry evidence: {retryEvidence}.")
 
+   def retry_stage04_listener_gate(self):
+      self.stage = 4
+      record = self.status(4)
+      self.require(record.get("status") == "FAIL"
+                   and STAGE04_LISTENER_FAILURE in record.get("reason", ""),
+                   "Stage 04 retry is limited to the recorded fixture listener identity failure.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active or interrupted stage lock exists; preserve state and stop.")
+      self.require(all(self.status(number).get("status") == "PASS"
+                       and self.verify_completed_stage(number) for number in (1, 2, 3)),
+                   "A prerequisite Stage 01–03 PASS checkpoint is missing or changed.")
+      buildRevision = self.state.get("buildRevision")
+      sourceRevision = self.state.get("sourceRevision")
+      self.require(buildRevision and sourceRevision,
+                   "Stored Stage 04 source/build pins are missing; preserve state.")
+      currentRevision = self.assert_run_pin()
+      self.require(checked_process(["git", "merge-base", "--is-ancestor", buildRevision, currentRevision],
+                                   cwd=REPO, tag="Stage 04 retry build ancestry check").returncode == 0
+                   and checked_process(["git", "merge-base", "--is-ancestor", sourceRevision, currentRevision],
+                                       cwd=REPO, tag="Stage 04 retry source ancestry check").returncode == 0,
+                   "Current source is not descended from the stored Stage 04 checkpoints.")
+      changed = git_changed_paths(buildRevision, currentRevision)
+      self.require(not (changed - APPROVED_SOURCE_CHANGES),
+                   f"Stage 04 retry contains unreviewed source paths: "
+                   f"{sorted(changed - APPROVED_SOURCE_CHANGES)}")
+
+      self.setup_adapter()
+      retryEvidence = BASE / "evidence" / (
+         "04-listener-reconciliation-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+         + f"-{os.getpid()}-{time.time_ns()}")
+      retryEvidence.mkdir(exist_ok=False)
+      self.adapter.private(retryEvidence)
+      self.evidence = retryEvidence
+      self.install_backend_log()
+      self.load_secrets()
+
+      priorDirectory = record.get("retryEvidenceDirectory", "04")
+      self.require(priorDirectory == "04" or (isinstance(priorDirectory, str)
+                   and re.fullmatch(r"04-listener-retry-\d{8}T\d{6}Z-\d+", priorDirectory) is not None),
+                   "Failed Stage 04 evidence path is missing or unsafe; preserve state.")
+      failedEvidence = BASE / "evidence" / priorDirectory
+      self.require(failedEvidence.is_dir() and not failedEvidence.is_symlink(),
+                   "Failed Stage 04 evidence is missing or unsafe; preserve state.")
+      failedHashes = tree_hashes(failedEvidence)
+      self.save("prior-stage04-evidence-hashes.json", json.dumps(
+         failedHashes, indent=3, sort_keys=True) + "\n")
+
+      # Stage 04's failed attempt starts with the source-port guard. A prior
+      # attempt might have progressed farther, so prove source schema and all
+      # restore targets before permitting a fresh attempt.
+      try:
+         for port in (34140, 34141, 34142, 34143):
+            self.fixture(port, READER)
+         for port in (34140, 34142):
+            self.cli(port, READER, f"retry-verify-schema3-{port}", "--verify", "--to-version", "3")
+         for port in (34141, 34143):
+            self.empty(port, f"retry-empty-restore-target-{port}")
+         binaryHashes = self.verify_stage01_artifacts()
+         self.require(binaryHashes["migration004"] == digest(REPO / MIGRATION_004_PATH),
+                      "Stage 01 Migration 004 evidence differs; preserve state and stop.")
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+         raise RuntimeError(f"Stage 04 read-only retry preflight failed; preserve fixtures and inspect "
+                            f"evidence directory {retryEvidence}: {error}") from None
+
+      priorFailures = list(record.get("priorFailures", []))
+      priorFailures.append({key: record[key] for key in ("status", "startedAt", "finishedAt", "reason")
+                            if key in record} | {"evidenceHashes": failedHashes,
+                                                 "evidenceDirectory": priorDirectory})
+      retryName = "04-listener-retry-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+      self.state["sourceRevision"] = currentRevision
+      self.state["stages"]["4"] = {
+         "status": "NOT RUN", "priorFailures": priorFailures,
+         "retryEvidenceDirectory": retryName,
+         "listenerPreflight": {"sourcePortsSchema3Verified": [34140, 34142],
+                               "restoreTargetsEmpty": [34141, 34143]},
+         "sourceReconciliationEvidence": retryEvidence.relative_to(BASE / "evidence").as_posix(),
+      }
+      self.save_state()
+      self.progress("Stage 04 read-only retry preflight verified source schema and empty restore targets; "
+                    "failed evidence is retained. "
+                    f"Retry evidence: {retryEvidence}.")
+
    def finish(self, number, status, reason=None):
       record = self.state["stages"].setdefault(str(number), {})
       record["status"] = status
@@ -745,6 +833,8 @@ class WindowsRehearsal:
             self.retry_stage03_source_gate()
          elif "bootstrap-schema3-34140" in stage03Reason and STAGE03_MISSING_BASELINE_ERROR in stage03Reason:
             self.retry_stage03_baseline_gate()
+      elif number == 4 and STAGE04_LISTENER_FAILURE in self.status(4).get("reason", ""):
+         self.retry_stage04_listener_gate()
       if not self.begin(number):
          return
       try:

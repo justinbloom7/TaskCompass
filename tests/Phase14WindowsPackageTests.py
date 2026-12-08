@@ -196,8 +196,8 @@ class WindowsPackageTests(unittest.TestCase):
                   "03-schema2-retry-20261206T085823Z-1004"}}}
          runner.lockPath = base / "active-stage"
          runner.verify_completed_stage = lambda _number: True
-         runner.save_state = lambda: None
          runner.print_summary = lambda: None
+         runner.save_state = lambda: None
          with patch.object(execution, "BASE", base), \
               patch.object(execution, "STATE_PATH", base / "results.json"), \
               patch("sys.stdout", io.StringIO()):
@@ -218,6 +218,66 @@ class WindowsPackageTests(unittest.TestCase):
               patch("sys.stdout", io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, "retry evidence path is invalid"):
                invalid.begin(3)
+
+   def testStage04ListenerRetryPreflightsSourcesAndEmptyRestoreTargets(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "build-phase14-native-windows"
+         evidence = base / "evidence"
+         (evidence / "01").mkdir(parents=True)
+         (evidence / "02").mkdir()
+         (evidence / "03").mkdir()
+         (evidence / "04").mkdir()
+         failedLog = evidence / "04" / "failure.log"
+         failedLog.write_text("listener guard stopped execution\n", encoding="utf-8")
+         state = {"sourceRevision": "old-pin", "buildRevision": "old-pin", "stages": {
+            "1": {"status": "PASS", "evidenceDirectory": "01"},
+            "2": {"status": "PASS", "evidenceDirectory": "02"},
+            "3": {"status": "PASS", "evidenceDirectory": "03"},
+            "4": {"status": "FAIL", "reason": execution.STAGE04_LISTENER_FAILURE,
+                  "startedAt": "start", "finishedAt": "fail"}}}
+         runner = execution.WindowsRehearsal()
+         runner.state = state
+         runner.lockPath = base / "active-stage"
+         runner.verify_completed_stage = lambda _number: True
+         runner.print_summary = lambda: None
+         runner.assert_run_pin = lambda: "new-pin"
+         runner.setup_adapter = lambda: None
+         class Adapter:
+            @staticmethod
+            def private(_path):
+               return None
+         class Database:
+            @staticmethod
+            def save(path, value):
+               Path(path).write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
+         runner.adapter = Adapter()
+         runner.db = Database()
+         runner.install_backend_log = lambda: None
+         runner.load_secrets = lambda: None
+         checkedPorts = []
+         runner.fixture = lambda port, _account: checkedPorts.append(port)
+         runner.cli = lambda port, _account, *_args, **_kwargs: checkedPorts.append(port)
+         runner.empty = lambda port, _tag: checkedPorts.append(port)
+         runner.verify_stage01_artifacts = lambda: {
+            "migration004": execution.digest(ROOT / execution.MIGRATION_004_PATH)}
+         runner.save_state = lambda: (base / "results.json").write_text(
+            json.dumps(runner.state, sort_keys=True) + "\n", encoding="utf-8")
+         with patch.object(execution, "BASE", base), \
+              patch.object(execution, "STATE_PATH", base / "results.json"), \
+              patch.object(execution, "git_changed_paths", return_value={"scripts/phase14/WindowsExecution.py"}), \
+              patch.object(execution, "checked_process",
+                           side_effect=lambda args, **_kwargs:
+                           subprocess.CompletedProcess(args, 0, b"", b"")), \
+              patch("sys.stdout", io.StringIO()):
+            runner.retry_stage04_listener_gate()
+            self.assertEqual(checkedPorts, [34140, 34141, 34142, 34143, 34140, 34142, 34141, 34143])
+            self.assertEqual(runner.state["stages"]["4"]["status"], "NOT RUN")
+            self.assertEqual(runner.state["stages"]["4"]["listenerPreflight"], {
+               "sourcePortsSchema3Verified": [34140, 34142], "restoreTargetsEmpty": [34141, 34143]})
+            self.assertEqual(execution.digest(failedLog),
+                             runner.state["stages"]["4"]["priorFailures"][0]["evidenceHashes"]["failure.log"])
+            self.assertTrue(runner.begin(4))
+            self.assertTrue(runner.evidence.is_dir())
 
    def testEightNumberedEntrypointsAndStageOrder(self):
       files = sorted((ROOT / "scripts/phase14").glob("[0-9][0-9]-windows-*.sh"))

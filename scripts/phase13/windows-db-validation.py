@@ -246,13 +246,17 @@ def native_password_hash(secret):
    return "*" + hashlib.sha1(first).hexdigest().upper()
 
 
-def process_identity(row, pid, owner, executable, arguments):
-   db.require(row == [{"LocalAddress": "127.0.0.1", "OwningProcess": pid}],
-              "The listener is not the expected fixture-owned loopback endpoint.")
+def process_identity(row, pid, owner, executable, arguments, port=None):
+   expectedListener = [{"LocalAddress": "127.0.0.1", "OwningProcess": pid}]
+   db.require(row == expectedListener,
+              "The listener is not the expected fixture-owned loopback endpoint. "
+              f"Port: {port if port is not None else 'unknown'}; expected: {expectedListener}; "
+              f"observed: {row}; PID file value: {pid}.")
    info = json.loads(ps("process", port=pid))
    db.require(info["owner"] == owner and Path(info["image"]) == executable
               and info["commandLine"] == subprocess.list2cmdline([str(executable), *arguments]),
-              "Fixture process owner, executable or command line differs.")
+              f"Fixture process owner, executable or command line differs on port "
+              f"{port if port is not None else 'unknown'} (PID {pid}); observed: {info}.")
 
 
 class WindowsInstance(db.Instance):
@@ -417,7 +421,7 @@ class WindowsInstance(db.Instance):
       db.require(self.pid.is_file() and not self.pid.is_symlink(), "Missing or unsafe fixture PID file.")
       pid = int(self.pid.read_text(encoding="utf-8").strip())
       db.require(pid > 1, "Invalid fixture process ID.")
-      process_identity(listener(self.port), pid, OWNER, BINS["server"], self.server_arguments())
+      process_identity(listener(self.port), pid, OWNER, BINS["server"], self.server_arguments(), self.port)
 
    def args(self, account, admin=False, binary="sql"):
       self.guard()
