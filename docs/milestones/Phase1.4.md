@@ -2948,3 +2948,36 @@ recheck identities/grants. If any fixture or retry checkpoint is ambiguous, it
 will stop with diagnostics and retain Stage 04 FAIL. This is source preparation
 only; Codex did not restart a database, perform native Windows validation, alter
 fixture contents, or publish changes. Stop for owner review before publication.
+
+## 2026-12-08 — Owner-reported Windows Stage 04 resumed after reboot
+
+The owner executed:
+
+```text
+./scripts/phase14/04-windows-backup-restore.sh --verbose
+```
+
+The clean source reconciliation passed against Linux-tested pin ancestry and
+the Stage 01 build pin; Migration 004 matched its recorded bytes. The Stage 04
+retry gate confirmed all four target process identities, verified schema 3 on
+source ports 34140 and 34142, and confirmed ports 34141 and 34143 were empty.
+For ports 34140–34143, the runner found absent server processes/listeners and
+stale PID markers. It archived the markers under the respective fixture roots
+as `server.pid.stale-20261208T220040Z-8080`, `...220050Z...`,
+`...220100Z...` and `...220110Z...`, then restarted the same fixture data
+directories using their recorded MariaDB 13.0.2 executable and option files.
+All four servers passed process/listener checks and authenticated database,
+schema, version, SQL mode and grant verification. The server logs reported
+MariaDB's normal Aria/InnoDB/table crash recovery before readiness. Stage 04
+then captured schema 3 backups, restored them to the two empty targets, and
+verified the restored schema and migration plans.
+
+The runner's final summary reported **01 PASS, 02 PASS, 03 PASS, 04 PASS** and
+**05–08 NOT RUN**. The owner-reported Stage 04 evidence directory is
+`build-phase14-native-windows/evidence/04-listener-retry-20261208T220152Z-8080`;
+the prior failure/reconciliation evidence and stale PID markers remain
+preserved. This is native Windows owner-reported verification, not a Codex-run
+test. No fixture was replaced, reseeded or restored outside Stage 04's approved
+empty restore targets. Stage C is still not formally accepted; accepted weighted
+Phase 1.4 progress remains **12%**. Continue with Stage 05 under the existing
+authorization and shared readiness rules; do not rerun Stages 01–04.
