@@ -5,6 +5,7 @@
 import argparse
 import getpass
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,11 @@ import time
 if sys.platform == "linux":
    import fcntl
    import pwd
+
+READY_MODULE_SPEC = importlib.util.spec_from_file_location(
+   "phase13_readiness", Path(__file__).with_name("DatabaseReadiness.py"))
+readiness = importlib.util.module_from_spec(READY_MODULE_SPEC)
+READY_MODULE_SPEC.loader.exec_module(readiness)
 
 REPO = Path(__file__).resolve().parents[2]
 SCHEMA = "taskcompass_phase13_test"
@@ -116,31 +122,98 @@ class Instance:
               f"local-infile=0\nsql-mode={MODE}\n")
 
    def start(self):
-      require(not self.pid.exists() and not self.socket.exists() and not listener(self.port),
-              "The fixture still has a PID, socket or listener. Inspect before restarting.")
       require(self.config.read_text(encoding="utf-8") == self.configuration(), "Fixture configuration changed.")
-      with (self.root / "launcher.log").open("ab") as log:
-         process = subprocess.Popen([BINS["server"], f"--defaults-file={self.config}"],
-                                    env=CLIENT_ENV, stdout=log, stderr=log, start_new_session=True)
+      self._validate_server_executable()
+      require(not self.pid.exists() and not self.socket.exists() and not listener(self.port),
+              "Fixture PID, socket or listener remains after readiness inspection; preserve evidence.")
+      command = [BINS["server"], f"--defaults-file={self.config}"]
+      self._record_readiness(f"launch command: {command!r}")
+      try:
+         with (self.root / "launcher.log").open("ab") as log:
+            process = subprocess.Popen(command, env=CLIENT_ENV, stdout=log, stderr=log,
+                                       start_new_session=True)
+      except OSError as error:
+         self._record_readiness(f"launch failed; exit status unavailable: {error}")
+         raise
       for _ in range(120):
-         require(process.poll() is None, "Isolated server exited. Preserve launcher.log and server.log.")
+         returncode = process.poll()
+         if returncode is not None:
+            self._record_readiness(f"server startup exited with status {returncode}")
+            raise RuntimeError(f"Isolated server startup exited with status {returncode}; preserve "
+                               f"{self.root / 'launcher.log'} and {self.root / 'server.log'}.")
          if self.pid.is_file() and self.socket.is_socket():
             rows = listener(self.port)
             if rows and f"pid={process.pid}," in rows:
-               self.guard()
+               self._verify_process()
+               self._record_readiness(f"server ready; pid {process.pid}")
                return
          time.sleep(0.25)
-      raise RuntimeError("Isolated server readiness timed out. Inspect the retained fixture before retrying.")
+      status = process.poll()
+      self._record_readiness(f"readiness timed out after 30 seconds; exit status "
+                             f"{status if status is not None else 'still running'}")
+      raise RuntimeError(f"Isolated server readiness timed out after 30 seconds; exit status "
+                         f"{status if status is not None else 'still running'}; preserve "
+                         f"{self.root / 'launcher.log'} and {self.root / 'server.log'}.")
 
-   def guard(self):
+   def _observe_readiness(self):
       private_directory(self.root)
       private_directory(self.data)
       require(not self.config.is_symlink() and self.config.read_text(encoding="utf-8") == self.configuration(),
               "Unexpected fixture configuration.")
-      require(self.socket.is_socket() and not self.socket.is_symlink() and not self.pid.is_symlink(),
-              "Unexpected fixture socket or PID file.")
+      self._validate_server_executable()
+      require(not self.pid.is_symlink() and not self.socket.is_symlink(),
+              "Fixture PID/socket marker is a symlink; preserve and inspect it.")
+      markerExists = self.pid.exists()
+      pid = None
+      if markerExists:
+         require(self.pid.is_file(), "Fixture PID marker is not a regular file.")
+         rawPid = self.pid.read_text(encoding="utf-8").strip()
+         require(rawPid.isascii() and rawPid.isdecimal() and int(rawPid) > 1,
+                 "Fixture PID marker is malformed; preserve and inspect it.")
+         pid = rawPid
+      rows = listener(self.port).splitlines()
+      if rows:
+         require(pid is not None and len(rows) == 1 and f"127.0.0.1:{self.port}" in rows[0].split()
+                 and f"pid={pid}," in rows[0],
+                 f"Unexpected listener on fixture port {self.port}: {rows}; expected PID {pid}.")
+         self._verify_process(pid)
+         require(self.socket.is_socket(), "Running fixture has no expected Unix socket.")
+         return {"state": "running"}
+      if pid is not None and (Path("/proc") / pid).exists():
+         try:
+            process = Path("/proc") / pid
+            cmdline = (process / "cmdline").read_bytes().split(b"\0")[:2]
+            processOwner = process.stat().st_uid
+         except OSError as error:
+            raise RuntimeError(f"Cannot establish process identity for fixture PID {pid}: {error}") from None
+         expected = [os.fsencode(BINS["server"]), os.fsencode(f"--defaults-file={self.config}")]
+         require(processOwner == os.getuid() and cmdline == expected,
+                 f"Fixture PID {pid} was reused by an unrelated process; preserve evidence.")
+         raise RuntimeError(f"Expected fixture process {pid} is alive without its listener; preserve evidence.")
+      expectedConfig = os.fsencode(f"--defaults-file={self.config}")
+      matchingProcesses = []
+      for candidate in Path("/proc").iterdir():
+         if candidate.name.isdecimal():
+            try:
+               command = (candidate / "cmdline").read_bytes().split(b"\0")
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+               continue
+            if expectedConfig in command:
+               matchingProcesses.append(candidate.name)
+      require(not matchingProcesses,
+              f"MariaDB process references this fixture without a verified PID/listener: {matchingProcesses}")
+      stale = [self.pid] if markerExists else []
+      if self.socket.exists():
+         require(self.socket.is_socket(), "Unexpected non-socket fixture socket marker; preserve and inspect it.")
+         stale.append(self.socket)
+      return {"state": "stopped", "stale_markers": stale}
+
+   def _verify_process(self, expectedPid=None):
+      require(self.pid.is_file() and not self.pid.is_symlink(), "Missing fixture PID after startup.")
       pid = self.pid.read_text(encoding="utf-8").strip()
-      require(pid.isascii() and pid.isdecimal() and int(pid) > 1, "Invalid fixture PID.")
+      require(pid.isascii() and pid.isdecimal() and int(pid) > 1, "Invalid fixture PID after startup.")
+      if expectedPid is not None:
+         require(pid == str(expectedPid), "Fixture PID changed during startup.")
       process = Path("/proc") / pid
       require(process.stat().st_uid == os.getuid()
               and (process / "cmdline").read_bytes().split(b"\0")[:2]
@@ -148,7 +221,49 @@ class Instance:
               "The listener PID was not started with the fixture configuration.")
       rows = listener(self.port).splitlines()
       require(len(rows) == 1 and f"127.0.0.1:{self.port}" in rows[0].split()
-              and f"pid={pid}," in rows[0], "The loopback listener does not belong to this fixture.")
+              and f"pid={pid}," in rows[0],
+              f"The loopback listener does not belong to fixture PID {pid}: {rows}.")
+
+   def _validate_server_executable(self):
+      executable = Path(BINS["server"])
+      require(executable.is_file() and os.access(executable, os.X_OK),
+              f"MariaDB server executable is missing or not executable: {executable}.")
+      result = subprocess.run([str(executable), "--no-defaults", "--version"],
+                              env=CLIENT_ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+      observed = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+      require(result.returncode == 0 and "10.5.29-MariaDB" in observed,
+              f"MariaDB executable/version verification failed (exit {result.returncode}): {observed.strip()}")
+
+   def _preserve_stale_markers(self, markers):
+      preserved = []
+      stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+      for marker in markers:
+         target = marker.with_name(marker.name + f".stale-{stamp}-{os.getpid()}")
+         require(not target.exists() and not target.is_symlink(),
+                 f"Stale marker evidence target already exists: {target}")
+         os.replace(marker, target)
+         preserved.append(target)
+      return preserved
+
+   def _record_readiness(self, message):
+      stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+      with (self.root / "readiness.log").open("a", encoding="utf-8", newline="\n") as stream:
+         stream.write(f"{stamp} port={self.port} {message}\n")
+
+   def guard(self):
+      return readiness.ensure_ready(
+         inspect=self._observe_readiness,
+         validate_fixture=lambda: (private_directory(self.root), private_directory(self.data),
+                                   require(self.config.read_text(encoding="utf-8") == self.configuration(),
+                                           "Fixture configuration changed."),
+                                   self._validate_server_executable()),
+         preserve_markers=self._preserve_stale_markers,
+         start=self.start,
+         wait=lambda: None,  # start() performs the bounded PID/socket/listener wait.
+         verify=self._verify_process,
+         report=lambda event: (self._record_readiness(f"readiness {event}"),
+                               print(f"Fixture {self.port}: readiness {event}.", flush=True)),
+      )
 
    def args(self, account, admin=False, binary="sql"):
       self.guard()

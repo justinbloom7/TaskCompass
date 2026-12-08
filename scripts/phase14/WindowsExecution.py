@@ -29,8 +29,10 @@ STAGE03_MISSING_BASELINE_ERROR = \
 STAGE04_LISTENER_FAILURE = \
    "The listener is not the expected fixture-owned loopback endpoint."
 APPROVED_SOURCE_CHANGES = frozenset({
-   "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
-   "scripts/phase13/windows-db-guard.ps1", "scripts/phase13/windows-db-validation.py",
+   "AGENTS.md", "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
+   "scripts/phase13/DatabaseReadiness.py",
+   "scripts/phase13/linux-db-validation.py", "scripts/phase13/windows-db-guard.ps1",
+   "scripts/phase13/windows-db-validation.py",
    "scripts/phase14/ProvisionFixture.py", "scripts/phase14/WindowsExecution.py",
    "scripts/phase14/WindowsSecretVault.py", "scripts/phase14/windows-execution.sh",
    "scripts/phase14/01-windows-build.sh", "scripts/phase14/02-windows-provision.sh",
@@ -39,7 +41,7 @@ APPROVED_SOURCE_CHANGES = frozenset({
    "scripts/phase14/07-windows-constraints.sh", "scripts/phase14/08-windows-recovery.sh",
    "scripts/phase14/diagnose-windows-grants.sh", "scripts/phase14/recover-windows-stage02.sh",
    "tests/Phase13WindowsValidationMocks.py", "tests/Phase14RehearsalChecks.py",
-   "tests/Phase14WindowsPackageTests.py",
+   "tests/Phase14WindowsPackageTests.py", "tests/DatabaseReadinessTests.py",
 })
 READER = "taskcompass_phase14_read"
 WRITER = "taskcompass_phase14_migrate"
@@ -349,6 +351,8 @@ class WindowsRehearsal:
          path = Path(installation[key]["path"])
          self.require(path.is_absolute() and path.is_file(), f"Recorded MariaDB {key} binary is missing.")
          self.adapter.BINS[key] = path
+      self.require(self.adapter.installation_stamp() == installation,
+                   "Installed MariaDB executable bytes changed since Stage 01.")
       self.install_backend_log()
 
    def install_backend_log(self):
@@ -1825,18 +1829,21 @@ class WindowsRehearsal:
       db.SCHEMA = schema_for_port(port)
       instance = self.adapter.WindowsInstance(self.generation_root(port), port)
       instance.admin_secret = self.adminPassword
-      instance.guard()
       marker = db.load(instance.root / "phase14-provisioned.json")
       self.require(marker["port"] == port and marker["schema"] == db.SCHEMA
                    and marker["datadir"] == str(instance.data)
                    and marker["generation"] == instance.root.parent.name,
                    "Fixture marker identity differs.")
-      if account:
-         expected = marker["accounts"].get(account)
-         actual = instance.identify(account, self.fixturePassword)
-         self.require(actual == expected, f"Authenticated identity changed for {account} on {port}.")
-         grantText = instance.sql("SHOW GRANTS;", account, self.fixturePassword)
-         self.provision.verifyGrants(grantText, account, db.SCHEMA, GRANTS[account])
+      instance.guard()
+      # Every database-dependent stage access revalidates a saved account and
+      # exact grants after readiness, including after host reboot/restart.
+      verifiedAccount = account or (LEGACY_USER if port == 34153 else READER)
+      expected = marker["accounts"].get(verifiedAccount)
+      self.require(expected is not None, f"Fixture marker lacks {verifiedAccount} identity on {port}.")
+      actual = instance.identify(verifiedAccount, self.fixturePassword)
+      self.require(actual == expected, f"Authenticated identity changed for {verifiedAccount} on {port}.")
+      grantText = instance.sql("SHOW GRANTS;", verifiedAccount, self.fixturePassword)
+      self.provision.verifyGrants(grantText, verifiedAccount, db.SCHEMA, GRANTS[verifiedAccount])
       return instance
 
    def sql(self, port, account, statement, tag, *, expected=None, schema=None):

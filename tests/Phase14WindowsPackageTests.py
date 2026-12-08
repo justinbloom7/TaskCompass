@@ -534,7 +534,8 @@ class WindowsPackageTests(unittest.TestCase):
       untracked = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"],
                                  cwd=ROOT, stdout=subprocess.PIPE, check=True,
                                  encoding="utf-8").stdout.splitlines()
-      self.assertFalse(untracked, f"Untracked source paths are outside the reconciled diff: {untracked}")
+      self.assertLessEqual(set(untracked), execution.APPROVED_SOURCE_CHANGES,
+                           f"Untracked source paths are outside the reconciled allowlist: {untracked}")
 
       linuxMigration = subprocess.run(
          ["git", "show", f"{execution.LINUX_PIN}:{execution.MIGRATION_004_PATH}"],

@@ -20,6 +20,9 @@ HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("phase13_db", HERE / "linux-db-validation.py")
 db = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(db)
+READY_SPEC = importlib.util.spec_from_file_location("phase13_readiness", HERE / "DatabaseReadiness.py")
+readiness = importlib.util.module_from_spec(READY_SPEC)
+READY_SPEC.loader.exec_module(readiness)
 read_password = db.password
 shared_run = db.run
 BASE = db.REPO / "build-ucrt64-stage-f-db"
@@ -372,7 +375,8 @@ class WindowsInstance(db.Instance):
 
    def start(self):
       self.check_config()
-      db.require(not self.pid.exists() and not listener(self.port), "Fixture PID file or listener already exists.")
+      db.require(not self.pid.exists() and not listener(self.port),
+                 "Fixture PID file or listener remains after readiness inspection; preserve evidence.")
       launcherLog = self.root / "launcher.log"
       args = [str(BINS["server"]), *self.server_arguments()]
       if COMMAND_RECORDER is not None:
@@ -396,7 +400,8 @@ class WindowsInstance(db.Instance):
             db.require(self.pid.read_text(encoding="utf-8").strip() == str(process.pid),
                        f"Unexpected startup PID for port {self.port}; console evidence: {launcherLog}.")
             try:
-               self.guard()
+               process_identity(listener(self.port), process.pid, OWNER, BINS["server"],
+                                self.server_arguments(), self.port)
             except (OSError, RuntimeError, ValueError) as error:
                raise RuntimeError(f"MariaDB startup identity verification failed for port {self.port}: {error}; "
                                   f"console evidence: {launcherLog}.") from None
@@ -416,12 +421,74 @@ class WindowsInstance(db.Instance):
                          f"{status if status is not None else 'still running'}, listener/PID identity not ready; "
                          f"console evidence: {launcherLog}.\n{output_excerpt(output)}")
 
-   def guard(self):
+   def _observe_readiness(self):
       self.check_config()
-      db.require(self.pid.is_file() and not self.pid.is_symlink(), "Missing or unsafe fixture PID file.")
-      pid = int(self.pid.read_text(encoding="utf-8").strip())
-      db.require(pid > 1, "Invalid fixture process ID.")
-      process_identity(listener(self.port), pid, OWNER, BINS["server"], self.server_arguments(), self.port)
+      db.require(Path(BINS["server"]).is_file(), f"MariaDB server executable is missing: {BINS['server']}.")
+      rows = listener(self.port)
+      db.require(not self.pid.is_symlink(), "Fixture PID marker is a symlink; preserve and inspect it.")
+      markerExists = self.pid.exists()
+      pid = None
+      if markerExists:
+         db.require(self.pid.is_file(), "Fixture PID marker is not a regular file; preserve and inspect it.")
+         rawPid = self.pid.read_text(encoding="utf-8").strip()
+         db.require(rawPid.isascii() and rawPid.isdecimal() and int(rawPid) > 1,
+                    "Fixture PID marker is malformed; preserve and inspect it.")
+         pid = int(rawPid)
+      if rows:
+         db.require(pid is not None, f"Unexpected listener on fixture port {self.port} without its PID marker: {rows}")
+         process_identity(rows, pid, OWNER, BINS["server"], self.server_arguments(), self.port)
+         return {"state": "running"}
+      if pid is not None:
+         processState = json.loads(ps("process-status", port=pid))
+         db.require(isinstance(processState, dict) and "exists" in processState,
+                    f"Could not establish process status for fixture PID {pid}: {processState}")
+         if processState["exists"]:
+            # A reused PID is never treated as a stale marker. Verify the full
+            # process identity; a live unrelated process blocks startup.
+            info = json.loads(ps("process", port=pid))
+            expectedCommand = subprocess.list2cmdline([str(BINS["server"]), *self.server_arguments()])
+            db.require(info.get("owner") == OWNER and Path(info.get("image", "")) == BINS["server"]
+                       and info.get("commandLine") == expectedCommand,
+                       f"Fixture PID {pid} has been reused by another process; preserve state: {info}")
+            raise RuntimeError(f"Expected fixture process {pid} is running without its listener; preserve state.")
+      processes = json.loads(ps("fixture-processes", self.root))
+      if isinstance(processes, dict):
+         processes = [processes]
+      db.require(not processes,
+                 f"MariaDB process references this fixture but has no verified listener/PID identity: {processes}")
+      stale = [self.pid] if markerExists else []
+      return {"state": "stopped", "stale_markers": stale}
+
+   def _preserve_stale_markers(self, markers):
+      preserved = []
+      for marker in markers:
+         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+         target = marker.with_name(marker.name + f".stale-{stamp}-{os.getpid()}")
+         db.require(not target.exists() and not target.is_symlink(),
+                    f"Stale PID evidence target already exists: {target}")
+         os.replace(marker, target)
+         preserved.append(target)
+      return preserved
+
+   def _verify_readiness(self):
+      self.check_config()
+      db.require(self.pid.is_file() and not self.pid.is_symlink(), "Missing or unsafe fixture PID after startup.")
+      rawPid = self.pid.read_text(encoding="utf-8").strip()
+      db.require(rawPid.isascii() and rawPid.isdecimal() and int(rawPid) > 1, "Invalid fixture PID after startup.")
+      process_identity(listener(self.port), int(rawPid), OWNER, BINS["server"],
+                       self.server_arguments(), self.port)
+
+   def guard(self):
+      result = readiness.ensure_ready(
+         inspect=self._observe_readiness,
+         validate_fixture=self.check_config,
+         preserve_markers=self._preserve_stale_markers,
+         start=self.start,
+         wait=lambda: None,  # start() has a bounded startup/readiness wait.
+         verify=self._verify_readiness,
+         report=lambda event: progress(f"Port {self.port}: fixture readiness {event}."),
+      )
+      return result
 
    def args(self, account, admin=False, binary="sql"):
       self.guard()

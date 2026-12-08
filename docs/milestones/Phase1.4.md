@@ -2840,6 +2840,111 @@ all evidence without attempting further recovery. On successful restart, the
 already implemented Stage 04 read-only retry gate will verify schema 3 and
 restore-target emptiness before allowing the backup/restore stage to continue.
 
-No fixture process restart or stale PID-file change is authorized or performed
-yet. Stage 04 remains **FAIL** pending this separate approval and subsequent
-native verification.
+No fixture process restart or stale PID-file change was performed by Codex at
+that point. Stage 04 remained **FAIL** pending owner authorization and native
+verification.
+
+## 2026-12-08 — Standing fixture restart authorization and shared readiness
+
+### Owner-reported evidence and authorization
+
+The owner reported Windows `LastBootUpTime` as 2026-12-06 02:13:22 AM. The
+preserved launcher log recorded port 34140 reaching ready state at 01:04:16 AM;
+the owner also confirmed PID 7296 no longer existed. This establishes a host
+restart between fixture startup and Stage 04 retry, leaving a stale PID marker.
+It explains the prior missing-listener failure. It does not establish any
+interrupted SQL write: the failed Stage 04 listener retry stopped in preflight
+before it issued SQL.
+
+The owner then authorized automatic startup/restart of previously provisioned,
+verified isolated TaskCompass Phase 1.4 fixtures on Linux and Windows throughout
+the milestone, including MariaDB's normal built-in crash recovery. The standing
+authorization excludes development/user databases, unrelated services, fixture
+replacement, destructive recovery, reseeding, backup restoration, and replay of
+an uncertain database operation. The authorization is recorded permanently in
+[AGENTS.md](../../AGENTS.md) and [NativeRehearsal.md](../phase1.4/NativeRehearsal.md).
+
+### Implemented
+
+- Added `scripts/phase13/DatabaseReadiness.py`, a shared fail-closed lifecycle
+  coordinator used by both native adapters.
+- Linux and Windows adapters distinguish a verified running instance, a safely
+  stopped fixture, and ambiguous/conflicting process/listener states. They
+  validate fixture permissions, configuration, executable, listener and exact
+  process ownership/arguments before reusing or starting a server.
+- A stopped fixture starts with its existing data directory/configuration and a
+  bounded startup wait. Stale PID markers are renamed to unique evidence names;
+  Linux stale socket markers are also preserved. Reused PIDs, matching server
+  processes without expected listeners, and unexpected listeners block startup.
+- Windows Stage C reads and validates each sealed fixture marker before readiness,
+  then rechecks the saved account/database/server identity and exact grants on
+  every fixture access. The Stage 04 read-only retry still checks schema 3 on
+  source fixtures and emptiness of both restore targets before the stage proceeds.
+- Successful Stage 01–03 checkpoints, all generations f/g02/g03, prior failed
+  fixtures, Stage 04 evidence and backups are not rewritten by readiness logic.
+  Restart does not trigger a seed, restore, migration or other database command.
+- Added the implementation/test paths and `AGENTS.md` to Stage C's reviewed
+  source-transition allowlist. Migration 004 bytes remain pinned and compared to
+  the Linux-tested migration SQL.
+
+### Focused offline verification
+
+Executed on Linux (no MariaDB process or database connection):
+
+```text
+python3 tests/DatabaseReadinessTests.py
+Ran 10 tests in 0.004s — OK
+python3 -m py_compile scripts/phase13/DatabaseReadiness.py scripts/phase13/linux-db-validation.py scripts/phase13/windows-db-validation.py scripts/phase14/WindowsExecution.py tests/DatabaseReadinessTests.py
+PASS
+git diff --check
+PASS
+```
+
+The tests cover already-running instances, reboot/stopped continuation, stale
+PID preservation, PID reuse, unexpected listeners, startup failure and timeout,
+post-start identity/grant/journal mismatch blocking, checkpoint nonmutation,
+and Linux/Windows adapter observations. These are offline callback/platform
+adapter tests; they do **not** establish native Windows restart behavior.
+
+The first Stage C package run found that `scripts/phase13/linux-db-validation.py`
+was missing from the Windows source reconciliation allowlist. After adding that
+specific reviewed path, the test correctly flagged the two new untracked
+allowlisted files in its final clean-tree assertion. That assertion now checks
+untracked paths against the same exact allowlist; the runner itself still
+requires a clean published checkout. Reconciliation was then exercised against
+the actual Linux pin, Stage 01 build pin and current tree.
+
+Final focused commands and results:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py — 26 tests, OK (includes actual-tree source reconciliation)
+python3 tests/Phase13WindowsValidationMocks.py — 15 tests, OK
+python3 tests/DatabaseReadinessTests.py — 10 tests, OK
+python3 -m py_compile scripts/phase13/DatabaseReadiness.py scripts/phase13/linux-db-validation.py scripts/phase13/windows-db-validation.py scripts/phase14/ProvisionFixture.py scripts/phase14/WindowsExecution.py tests/DatabaseReadinessTests.py — PASS
+git diff --check — PASS
+```
+
+Reviewed the Stage 04–08 call paths: database clients use `WindowsRehearsal.fixture`
+or its CLI/SQL/backup/restore wrappers, so the common adapter readiness check
+precedes database access. Their stage-specific schema, target-empty, backup hash,
+migration journal and restoration checks remain in place. No stage contains a
+generic retry loop for SQL or migration operations. Native Windows Stages 04–08
+remain unverified; Stages 01–03 remain owner-reported PASS; Stage 04 remains
+**FAIL** until rerun natively. Stages 05–08 remain **NOT RUN**. Accepted weighted
+progress remains **12%**. No Stage D work began.
+
+### Current Windows handoff
+
+After the reviewed source correction is published, execute only:
+
+```bash
+./scripts/phase14/04-windows-backup-restore.sh --verbose
+```
+
+The existing Stage 04 listener retry gate will validate successful Stage 01–03
+evidence and current schema/empty-target contents. The fixture accessor will
+restart only verified stopped g03 fixtures, preserve stale PID evidence, and
+recheck identities/grants. If any fixture or retry checkpoint is ambiguous, it
+will stop with diagnostics and retain Stage 04 FAIL. This is source preparation
+only; Codex did not restart a database, perform native Windows validation, alter
+fixture contents, or publish changes. Stop for owner review before publication.

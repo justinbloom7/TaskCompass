@@ -144,6 +144,23 @@ interruption; inspect its actual stage/evidence before proposing recovery.
 - Document migration ordering/version checks, partial-failure detection, recovery
   and backup/rollback limitations before requesting execution approval. Do not
   assume MariaDB DDL rolls back transactionally or silently repair schema history.
+- Database-dependent validation must resume safely after host shutdown, reboot or
+  VM hibernation. Use the shared readiness adapter before database access. It may
+  start/restart only a previously provisioned, identity-verified isolated
+  TaskCompass validation fixture under the applicable owner's standing
+  authorization. Verify its recorded directory/configuration, executable,
+  process, listener, server/database identity and grants; preserve stale PID or
+  socket markers as evidence. Start with the existing data directory and a
+  bounded wait, then revalidate identity and stage checkpoint before continuing.
+  Never infer restart authorization for development/user databases or unrelated
+  services. A restart does not authorize reseeding, restoring backups, repeating
+  writes, replaying an interrupted migration, fixture replacement or destructive
+  recovery. If an operation may have been interrupted, establish its committed
+  state from its journal and evidence before allowing continuation. Stop on an
+  unexpected process/listener, identity/grant/checkpoint mismatch or startup
+  failure, and retain redacted startup diagnostics. Future validation stages
+  must use this shared readiness path rather than assume a server stayed running
+  between invocations.
 
 ## Database schema diagrams
 

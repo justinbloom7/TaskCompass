@@ -17,6 +17,39 @@ the fresh-platform rehearsal. Windows is authorized and has not run. The
 [Linux completion record](../milestones/Phase1.4.md#2026-12-04--consolidated-native-linux-resume-complete)
 identifies the tested pin, checksums and limitations.
 
+## Restart-safe fixture readiness
+
+Each validation invocation treats server lifetime as independent from script
+lifetime. The Phase 1.3 native adapters use the shared
+`scripts/phase13/DatabaseReadiness.py` state machine. Before a database client is
+started, the platform adapter checks the existing fixture root/data permissions,
+exact config, installed executable and process/listener ownership. A proven live
+fixture is revalidated and reused. If no process or listener exists, a stale PID
+marker is archived under a unique `.stale-<UTC>-<pid>` filename; Linux also
+archives a stale socket marker. Neither is deleted. A PID reused by another
+process, a process referencing the fixture without its expected listener, or an
+unexpected port listener blocks startup. The adapter starts the same server
+against the same data directory/configuration and applies a bounded 30-second
+readiness wait. It records the startup command and retains MariaDB output in the
+fixture launcher log; Linux also appends readiness events and launch status to
+`readiness.log`. Stage C Windows records startup commands in its redacted command
+ledger/progress output and retains MariaDB output in `launcher.log`. It verifies
+version/datadir/account/schema identity and exact scoped grants on every fixture access; each stage's
+existing checkpoint gates remain authoritative for writes.
+
+The owner has authorized routine startup/restart of previously provisioned,
+verified isolated Phase 1.4 fixtures across host shutdown/reboot/hibernation.
+MariaDB's normal built-in crash recovery is included. This standing authorization
+does not cover development/user databases, unrelated services, fixture
+replacement, reseeding, backup restoration, destructive recovery, or replay of
+an uncertain operation. A stopped service is not evidence that a prior write
+did not commit. Before continuing a stage, validate its migration journal,
+source/restore contents, sealed evidence and expected stage checkpoint. Do not
+repeat a write after interruption until its committed state is established.
+Startup, identity, grant, or checkpoint mismatch stops the stage and preserves
+all data and diagnostics. These rules apply to every future TaskCompass
+database-dependent validation stage; see [AGENTS.md](../../AGENTS.md).
+
 ## Targets and requested permissions
 
 The same loopback addresses are independently reserved on each native host.

@@ -121,9 +121,10 @@ def main():
          for port in ports:
             target = instanceType(root, port)
             schema = "taskcompass_phase13_test" if port == 34153 else "taskcompass_phase14_test"
+            marker = db.load(target.root / "phase14-provisioned.json")
+            db.require(marker == {"port": port, "schema": schema, "datadir": str(target.data)},
+                       "Unexpected fixture identity; do not start an unsealed fixture.")
             target.guard()
-            db.require(db.load(target.root / "phase14-provisioned.json") ==
-                       {"port": port, "schema": schema, "datadir": str(target.data)}, "Unexpected fixture identity.")
          return
       if any((root / str(port)).exists() or (root / str(port)).is_symlink() for port in ports):
          raise RuntimeError("A requested fixture directory already exists. Preserve and inspect it.")
