@@ -14,7 +14,9 @@ SET @time=1713736800000;
 SET @first='f3140000-0000-4000-8000-000000000001';
 SET @second='f3140000-0000-4000-8000-000000000002';
 SET @otherAllocation=(SELECT id FROM Allocation WHERE taskId=@other);
-SET @user=(SELECT id FROM ApplicationUser);
+SET @user='f3140000-0000-4000-8000-000000000003';
+INSERT INTO ApplicationUser (id,name,createdAt,updatedAt,localRevision)
+VALUES (@user,'Phase 1.4 DDL probe',@time,@time,1);
 """
 SUFFIX = "\nROLLBACK;\n"
 ALLOCATE = ("INSERT INTO Allocation (id,datasetId,taskId,contextId,manualOrderKey,"

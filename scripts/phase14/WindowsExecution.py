@@ -29,12 +29,21 @@ STAGE03_MISSING_BASELINE_ERROR = \
 STAGE04_LISTENER_FAILURE = \
    "The listener is not the expected fixture-owned loopback endpoint."
 STAGE05_MISSING_STAGE04_SEAL = "Missing fixture evidence:"
+STAGE05_DDL_GATE_FAILURE = "ddl-gate-probe-34144-duplicate-scheduled: expected SQL errors (1062,), received [b'1452']"
+STAGE05_SCHEMA3_TABLES = frozenset({
+   "SchemaMigration", "Dataset", "Task", "CommandRecord", "LocalChange", "MigrationAttempt",
+   "Pillar", "Project", "Objective", "Context", "TaskContext", "WorkEntry",
+})
+STAGE05_PARTIAL_DDL_TABLES = STAGE05_SCHEMA3_TABLES | frozenset({
+   "Allocation", "DatasetPlanning", "ApplicationUser", "UserPreference",
+})
 APPROVED_SOURCE_CHANGES = frozenset({
    "AGENTS.md", "docs/milestones/Phase1.4.md", "docs/phase1.4/NativeRehearsal.md",
    "scripts/phase13/DatabaseReadiness.py",
    "scripts/phase13/linux-db-validation.py", "scripts/phase13/windows-db-guard.ps1",
    "scripts/phase13/windows-db-validation.py",
    "scripts/phase14/ProvisionFixture.py", "scripts/phase14/WindowsExecution.py",
+   "scripts/phase14/Schema4ProbePlan.py",
    "scripts/phase14/WindowsSecretVault.py", "scripts/phase14/windows-execution.sh",
    "scripts/phase14/01-windows-build.sh", "scripts/phase14/02-windows-provision.sh",
    "scripts/phase14/03-windows-schema3.sh", "scripts/phase14/04-windows-backup-restore.sh",
@@ -234,6 +243,29 @@ def retryable_initial_stage01_failure(record, installation_path):
    reason = str(record.get("reason", "")).replace("\\", "/")
    expected = f"Missing fixture evidence: {installation_path}".replace("\\", "/")
    return record.get("status") == "FAIL" and reason == expected
+
+
+def stage05_gate_failure_evidence_is_exact(record, failedEvidence):
+   """Recognize only the first duplicate probe failing on its missing Task FK row."""
+   if record.get("status") != "FAIL" or STAGE05_DDL_GATE_FAILURE not in str(record.get("reason", "")):
+      return False
+   if failedEvidence.is_symlink() or not failedEvidence.is_dir():
+      return False
+   errorPath = failedEvidence / "ddl-gate-probe-34144-duplicate-scheduled.err"
+   outputPath = failedEvidence / "ddl-gate-probe-34144-duplicate-scheduled.out"
+   if errorPath.is_symlink() or outputPath.is_symlink() or not errorPath.is_file() or not outputPath.is_file():
+      return False
+   error = errorPath.read_bytes()
+   if outputPath.read_bytes() or b"ERROR 1452" not in error or b"allocationTask" not in error:
+      return False
+   if any((failedEvidence / f"ddl-gate-probe-34144-{case}.err").exists()
+          for case in FOCUSED_CASES[1:]):
+      return False
+   if any((failedEvidence / f"apply-004-{port}.out").exists() for port in (34140, 34142)):
+      return False
+   return all((failedEvidence / f"ddl-gate-34144-{index:02d}.out").is_file()
+              and (failedEvidence / f"ddl-gate-34144-{index:02d}.err").is_file()
+              for index in range(1, 10))
 
 
 def schema_for_port(port):
@@ -548,7 +580,7 @@ class WindowsRehearsal:
                               and re.fullmatch(r"04-listener-retry-\d{8}T\d{6}Z-\d+",
                                                retryEvidence) is not None)
          validStage05Retry = (number == 5 and isinstance(retryEvidence, str)
-                              and re.fullmatch(r"05-stage04-seal-retry-\d{8}T\d{6}Z-\d+",
+                              and re.fullmatch(r"05-(?:stage04-seal|ddl-gate)-retry-\d{8}T\d{6}Z-\d+",
                                                retryEvidence) is not None)
          self.require(validStage03Retry or validStage04Retry or validStage05Retry,
                       f"Stage {number:02d} retry evidence path is invalid; preserve state.")
@@ -862,6 +894,156 @@ class WindowsRehearsal:
       self.progress("Stage 05 exact missing-seal failure was confirmed before write operations; Stage 04 PASS "
                     "evidence is intact and retained. "
                     f"Retry evidence: {retryEvidence}.")
+
+   def recover_stage05_ddl_gate(self):
+      """Explicit recovery for the known disposable 34144 partial-DDL probe failure."""
+      self.stage = 5
+      record = self.status(5)
+      self.require(record.get("status") == "FAIL"
+                   and STAGE05_DDL_GATE_FAILURE in str(record.get("reason", "")),
+                   "DDL-gate recovery is limited to the recorded 34144 duplicate-probe FK failure.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active or interrupted stage lock exists; preserve state and stop.")
+      self.require(all(self.status(number).get("status") == "PASS"
+                       and self.verify_completed_stage(number) for number in range(1, 5)),
+                   "A prerequisite Stage 01–04 PASS checkpoint is missing or changed.")
+      buildRevision = self.state.get("buildRevision")
+      sourceRevision = self.state.get("sourceRevision")
+      self.require(buildRevision and sourceRevision,
+                   "Stored Stage 05 source/build pins are missing; preserve state.")
+      currentRevision = self.assert_run_pin()
+      self.require(checked_process(["git", "merge-base", "--is-ancestor", buildRevision, currentRevision],
+                                   cwd=REPO, tag="Stage 05 DDL recovery build ancestry check").returncode == 0
+                   and checked_process(["git", "merge-base", "--is-ancestor", sourceRevision, currentRevision],
+                                       cwd=REPO, tag="Stage 05 DDL recovery source ancestry check").returncode == 0,
+                   "Current source is not descended from the stored Stage 05 checkpoints.")
+      changed = git_changed_paths(buildRevision, currentRevision)
+      self.require(not (changed - APPROVED_SOURCE_CHANGES),
+                   f"Stage 05 DDL recovery contains unreviewed source paths: "
+                   f"{sorted(changed - APPROVED_SOURCE_CHANGES)}")
+
+      priorDirectory = record.get("retryEvidenceDirectory", "05")
+      self.require(priorDirectory == "05" or (isinstance(priorDirectory, str)
+                   and re.fullmatch(r"05-stage04-seal-retry-\d{8}T\d{6}Z-\d+", priorDirectory) is not None),
+                   "Failed Stage 05 evidence path is missing or unsafe; preserve state.")
+      failedEvidence = BASE / "evidence" / priorDirectory
+      self.require(stage05_gate_failure_evidence_is_exact(record, failedEvidence),
+                   "Stage 05 evidence does not prove the exact first-probe 1452 failure; preserve state.")
+
+      recovery = record.get("ddlGateRecovery")
+      if recovery is None:
+         recoveryName = "05-ddl-gate-recovery-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) \
+                        + f"-{os.getpid()}-{time.time_ns()}"
+         recoveryEvidence = BASE / "evidence" / recoveryName
+         recoveryEvidence.mkdir(exist_ok=False)
+         self.evidence = recoveryEvidence
+         self.setup_adapter()
+         self.adapter.private(recoveryEvidence)
+         self.install_backend_log()
+         self.load_secrets()
+         failedHashes = tree_hashes(failedEvidence)
+         self.save("prior-stage05-failed-evidence-hashes.json", json.dumps(
+            failedHashes, indent=3, sort_keys=True) + "\n")
+      else:
+         recoveryName = recovery.get("evidenceDirectory")
+         self.require(isinstance(recoveryName, str)
+                      and re.fullmatch(r"05-ddl-gate-recovery-\d{8}T\d{6}Z-\d+-\d+",
+                                       recoveryName) is not None,
+                      "Stage 05 DDL recovery evidence path is unsafe; preserve state.")
+         recoveryEvidence = BASE / "evidence" / recoveryName
+         self.require(recoveryEvidence.is_dir() and not recoveryEvidence.is_symlink(),
+                      "Stage 05 DDL recovery evidence is missing; preserve state.")
+         self.evidence = recoveryEvidence
+         self.setup_adapter()
+         self.install_backend_log()
+         self.load_secrets()
+
+      self.require(self.verify_completed_stage(4), "Stage 04 backup/restore checkpoint changed.")
+      backupRecord = self.source_record(34142)
+      self.require(backupRecord["backupSha256"] == digest(Path(backupRecord["backup"])),
+                   "Sealed populated Stage 04 backup changed; preserve state.")
+      for port in (34140, 34142, 34144, 34145):
+         self.fixture(port, READER)
+      for port in (34140, 34142):
+         self.cli(port, READER, f"ddl-recovery-verify-source-schema3-{port}",
+                  "--verify", "--to-version", "3")
+      self.empty(34145, "ddl-recovery-verify-untouched-peer-34145")
+      tableOutput = self.sql(34144, READER,
+         "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() "
+         "AND TABLE_TYPE='BASE TABLE' ORDER BY BINARY TABLE_NAME;",
+         "ddl-recovery-table-check-34144")
+      tables = frozenset(tableOutput.decode("ascii", errors="strict").splitlines())
+      self.require(tables in {STAGE05_PARTIAL_DDL_TABLES, frozenset()},
+                   f"Port 34144 is neither the expected partial DDL checkpoint nor empty: {sorted(tables)}")
+
+      if tables == STAGE05_PARTIAL_DDL_TABLES:
+         shape = self.sql(34144, READER,
+            "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND ("
+            "(TABLE_NAME='Task' AND COLUMN_NAME IN ('dueTime','dueTimeMode','dueTimeZone')) OR "
+            "(TABLE_NAME='Context' AND COLUMN_NAME='dailyCapacity') OR "
+            "(TABLE_NAME='WorkEntry' AND COLUMN_NAME='allocationId') OR "
+            "(TABLE_NAME='CommandRecord' AND COLUMN_NAME='allocationId') OR "
+            "(TABLE_NAME='LocalChange' AND COLUMN_NAME='allocationId')); "
+            "SELECT version FROM SchemaMigration ORDER BY version; "
+            "SELECT COUNT(*) FROM Task; SELECT COUNT(*) FROM Context; SELECT COUNT(*) FROM Allocation; "
+            "SELECT COUNT(*) FROM ApplicationUser; SELECT COUNT(*) FROM UserPreference;",
+            "ddl-recovery-partial-checkpoint-34144")
+         expected = b"7\n1\n2\n3\n0\n0\n0\n0\n0\n"
+         self.require(shape == expected,
+                      f"Port 34144 does not match the exact partial-DLL checkpoint: {shape!r}")
+         if recovery is None:
+            self.dump(34144, READER, "pre-recovery-partial-ddl-gate-34144")
+      elif recovery is None:
+         # Empty state is accepted only when a prior recovery checkpoint shows
+         # that its fixed table-drop operation had started.
+         raise RuntimeError("Port 34144 is already empty without a recovery checkpoint; preserve state.")
+
+      if recovery is None:
+         recovery = {"evidenceDirectory": recoveryName, "phase": "drop-started",
+                     "targetPort": 34144, "schema": SCHEMA, "failedEvidenceDirectory": priorDirectory,
+                     "backupSha256": backupRecord["backupSha256"],
+                     "partialTables": sorted(STAGE05_PARTIAL_DDL_TABLES)}
+         self.state["stages"]["5"]["ddlGateRecovery"] = recovery
+         self.state["sourceRevision"] = currentRevision
+         self.save_state()
+
+      if tables == STAGE05_PARTIAL_DDL_TABLES:
+         orderedTables = sorted(STAGE05_PARTIAL_DDL_TABLES)
+         quotedTables = ",".join(f"`{name}`" for name in orderedTables)
+         dropSql = f"SET FOREIGN_KEY_CHECKS=0;\nDROP TABLE {quotedTables};\nSET FOREIGN_KEY_CHECKS=1;\n"
+         if not (recoveryEvidence / "drop-partial-gate-tables.sql").exists():
+            self.save("drop-partial-gate-tables.sql", dropSql)
+         self.sql(34144, WRITER, dropSql, "ddl-recovery-drop-verified-partial-tables-34144")
+         self.empty(34144, "ddl-recovery-confirm-empty-gate-34144")
+      else:
+         self.require(recovery.get("phase") == "drop-started",
+                      "Empty gate schema lacks a matching interrupted cleanup checkpoint.")
+
+      recovery["phase"] = "gate-empty"
+      recovery["emptyVerified"] = True
+      self.state["stages"]["5"]["ddlGateRecovery"] = recovery
+      priorFailures = list(self.state["stages"]["5"].get("priorFailures", []))
+      priorFailures.append({key: self.state["stages"]["5"][key]
+                            for key in ("status", "startedAt", "finishedAt", "reason")
+                            if key in self.state["stages"]["5"]} | {
+                               "evidenceDirectory": priorDirectory,
+                               "evidenceHashes": tree_hashes(failedEvidence),
+                               "recoveryEvidenceDirectory": recoveryName,
+                            })
+      retryName = "05-ddl-gate-retry-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) \
+                  + f"-{os.getpid()}"
+      self.state["stages"]["5"] = {
+         "status": "NOT RUN", "priorFailures": priorFailures,
+         "retryEvidenceDirectory": retryName,
+         "ddlGateRecoveryEvidence": recoveryName,
+         "sourceReconciliationEvidence": recoveryEvidence.relative_to(BASE / "evidence").as_posix(),
+      }
+      self.state["sourceRevision"] = currentRevision
+      self.save_state()
+      self.progress("Exact Stage 05 first-probe failure verified. Preserved evidence, sealed 34142 backup, "
+                    "untouched sources and partial 34144 schema checkpoint verified; only the disposable "
+                    "34144 tables were removed. Resuming Stage 05 with a fresh gate restore.")
+      self.run(5)
 
    def finish(self, number, status, reason=None):
       record = self.state["stages"].setdefault(str(number), {})
@@ -2080,7 +2262,9 @@ class WindowsRehearsal:
       self.require(len(parts) == 11 and parts[2].startswith("CREATE TABLE Allocation ("),
                    "Migration DDL expansion order differs from the tested 004.")
       for port, pad in ((34144, False), (34145, True)):
-         source = self.source_record(34140)
+         # Constraint probes reference the representative tasks, context and
+         # work row. Seeded schema 3 port 34142 is their approved source.
+         source = self.source_record(34142)
          backup = Path(source["backup"])
          self.restore(port, backup, source["backupSha256"], f"ddl-gate-{port}")
          self.cli(port, READER, f"ddl-gate-schema3-{port}", "--verify", "--to-version", "3")
@@ -2091,6 +2275,10 @@ class WindowsRehearsal:
             observed = output.replace(b"\r\n", b"\n").decode("ascii").strip().split(",")
             self.require(set(observed) == set(sqlMode.split(",")),
                          f"SQL mode changed before DDL {index} on {port}: {observed}.")
+         baselineCounts = self.sql(port, READER,
+            "SELECT COUNT(*) FROM Task; SELECT COUNT(*) FROM Context; SELECT COUNT(*) FROM Allocation;"
+            "SELECT COUNT(*) FROM ApplicationUser; SELECT COUNT(*) FROM UserPreference;",
+            f"ddl-gate-baseline-counts-{port}")
          for case in FOCUSED_CASES:
             prefix = f"SET SESSION sql_mode='{sqlMode}';\n"
             statement = prefix + self.probes.PREFIX + self.probes.CASES[case][1] + self.probes.SUFFIX
@@ -2098,11 +2286,13 @@ class WindowsRehearsal:
                               expected=self.probes.CASES[case][0] or None)
             self.probes.verifyResult(case, 1 if self.probes.CASES[case][0] else 0,
                                      output, (self.evidence / f"ddl-gate-probe-{port}-{case}.err").read_bytes())
-         emptyCounts = self.sql(port, READER,
+         finalCounts = self.sql(port, READER,
             "SELECT COUNT(*) FROM Task; SELECT COUNT(*) FROM Context; SELECT COUNT(*) FROM Allocation;"
             "SELECT COUNT(*) FROM ApplicationUser; SELECT COUNT(*) FROM UserPreference;",
             f"ddl-gate-rollback-counts-{port}")
-         self.require(emptyCounts == b"0\n0\n0\n0\n0\n", f"DDL probes left committed rows on {port}.")
+         self.require(finalCounts == baselineCounts,
+                      f"DDL probes changed committed row counts on {port}: "
+                      f"before={baselineCounts!r}, after={finalCounts!r}.")
 
    def stage05(self):
       self.ready(5)
@@ -2323,10 +2513,14 @@ def parse_execution_request(arguments):
    if arguments and arguments[0] == "--recover-stage02-g03" \
          and arguments[1:] in ([], ["--verbose"]):
       return "--recover-stage02-g03", None, len(arguments) == 2
+   if arguments and arguments[0] == "--recover-stage05-ddl-gate" \
+         and arguments[1:] in ([], ["--verbose"]):
+      return "--recover-stage05-ddl-gate", None, len(arguments) == 2
    if arguments and arguments[0] in {f"{value:02d}" for value in STAGES} \
          and arguments[1:] in ([], ["--verbose"]):
       return "stage", int(arguments[0]), len(arguments) == 2
-   raise ValueError("Provide a numbered stage 01–08 or --recover-stage02-g03, "
+   raise ValueError("Provide a numbered stage 01–08, --recover-stage02-g03, "
+                    "or --recover-stage05-ddl-gate, "
                     "optionally followed by --verbose.")
 
 
@@ -2345,6 +2539,9 @@ def main():
       return
    if action == "--recover-stage02-g03":
       WindowsRehearsal(verbose=verbose).recover_stage02_g03()
+      return
+   if action == "--recover-stage05-ddl-gate":
+      WindowsRehearsal(verbose=verbose).recover_stage05_ddl_gate()
       return
    runner = WindowsRehearsal(verbose=verbose)
    runner.run(number)

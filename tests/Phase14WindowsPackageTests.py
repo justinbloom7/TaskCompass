@@ -608,6 +608,37 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertIn("PAD_CHAR_TO_FULL_LENGTH", Path(ROOT / "scripts/phase14/WindowsExecution.py")
                     .read_text(encoding="utf-8"))
 
+   def testDdlGateUsesSeededFixtureRowsForForeignKeyProbes(self):
+      source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
+      probe = (ROOT / "scripts/phase14/Schema4ProbePlan.py").read_text(encoding="utf-8")
+      self.assertIn("source = self.source_record(34142)", source)
+      self.assertIn("baselineCounts = self.sql", source)
+      self.assertIn("finalCounts == baselineCounts", source)
+      self.assertIn("INSERT INTO ApplicationUser (id,name,createdAt,updatedAt,localRevision)", probe)
+      self.assertNotIn("SET @user=(SELECT id FROM ApplicationUser)", probe)
+
+   def testStage05RecoveryCommandRequiresExactFirstProbeFailureEvidence(self):
+      wrapper = (ROOT / "scripts/phase14/05-windows-migrate.sh").read_text(encoding="utf-8")
+      self.assertIn("--recover-ddl-gate", wrapper)
+      self.assertIn("--recover-stage05-ddl-gate", wrapper)
+      self.assertEqual(execution.parse_execution_request(["--recover-stage05-ddl-gate"]),
+                       ("--recover-stage05-ddl-gate", None, False))
+      self.assertEqual(execution.parse_execution_request(["--recover-stage05-ddl-gate", "--verbose"]),
+                       ("--recover-stage05-ddl-gate", None, True))
+      with tempfile.TemporaryDirectory() as directory:
+         evidence = Path(directory) / "05"
+         evidence.mkdir()
+         for index in range(1, 10):
+            (evidence / f"ddl-gate-34144-{index:02d}.out").write_bytes(b"")
+            (evidence / f"ddl-gate-34144-{index:02d}.err").write_bytes(b"")
+         (evidence / "ddl-gate-probe-34144-duplicate-scheduled.out").write_bytes(b"")
+         error = evidence / "ddl-gate-probe-34144-duplicate-scheduled.err"
+         error.write_bytes(b"ERROR 1452: allocationTask foreign key failed")
+         record = {"status": "FAIL", "reason": execution.STAGE05_DDL_GATE_FAILURE}
+         self.assertTrue(execution.stage05_gate_failure_evidence_is_exact(record, evidence))
+         error.write_bytes(b"ERROR 1062: duplicate key")
+         self.assertFalse(execution.stage05_gate_failure_evidence_is_exact(record, evidence))
+
    def testInitializedDataAclGuardAllowsOnlyApprovedPhase14Generations(self):
       guard = (ROOT / "scripts/phase13/windows-db-guard.ps1").read_text(encoding="utf-8")
       self.assertIn("build-phase14-native-windows", guard)

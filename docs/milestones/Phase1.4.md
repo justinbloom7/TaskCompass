@@ -3029,3 +3029,125 @@ valid checkpoint produced in a retry directory. This requirement was raised
 after Stage 05 exposed the hardcoded Stage 04 evidence path; it is pending
 review and implementation and must be included in the next Stage 06 work
 prompt. It does not change the current Stage 05 retry scope.
+
+## 2026-12-08 — Owner-reported Stage 05 DDL probe fixture mismatch
+
+The owner reran `./scripts/phase14/05-windows-migrate.sh --verbose` after the
+seal-path correction. Stage 05 passed source reconciliation, the retry
+preflight, and fixture readiness, then failed on
+`ddl-gate-probe-34144-duplicate-scheduled`: the runner expected duplicate-key
+error **1062** but MariaDB returned **1452**, `allocationTask` foreign-key
+failure. In the focused DDL gate, the first nine Migration 004 DDL statements
+had already run on disposable gate fixture 34144; these DDL statements commit
+individually. The failed insert did not create the requested allocation rows.
+The Stage 05 sequence applies Migration 004 to source fixtures 34140 and 34142
+only after the focused gate completes, so that source migration was not
+reached. Stage 05 is **FAIL**; Stages 01–04 remain **PASS**; Stages 06–08
+remain **NOT RUN**.
+
+The defect is in the probe setup. The gate restored its disposable clone from
+the empty schema 3 backup on port 34140, but the probe references the seeded
+task/context/work identifiers from port 34142. Thus the task foreign key
+failed before the duplicate-allocation constraint could be exercised. The
+offline correction now uses the sealed populated 34142 backup for both DDL
+gate clones, inserts a scoped temporary `ApplicationUser` inside each probe
+transaction for preference cases, and compares row counts before and after
+the probes rather than requiring a populated fixture to be empty. The probe
+file is added to the reviewed Stage C source-path allowlist.
+
+The current native Stage 05 attempt is not replayable as-is: port 34144 holds
+the first nine DDL changes from the failed gate attempt. Its original evidence
+and fixture state must be inspected and preserved. A future continuation must
+verify the recorded Stage 04 backup and Stage 05 journal/checkpoint state,
+then use only the authorized gate-fixture recovery procedure. It must not
+reapply DDL directly to the partially changed fixture or repeat source
+migration 004. No native database inspection or recovery was performed by
+Codex.
+
+Focused offline verification on Linux:
+
+```text
+python3 tests/Phase14RehearsalChecks.py — 6 tests, PASS
+python3 tests/Phase14WindowsPackageTests.py — 28 tests, PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py scripts/phase14/Schema4ProbePlan.py tests/Phase14WindowsPackageTests.py — PASS
+git diff --check — PASS
+```
+
+### Recovery decision needed before another Stage 05 run
+
+The ordinary Stage 05 command cannot safely resume: its restore helper requires
+an empty target, while port 34144 now contains the first nine committed DDL
+changes. Do not rerun Stage 05 or manually apply/drop DDL.
+
+Prepared recovery target: **only** the disposable DDL-gate database on loopback
+port 34144 in the recorded g03 fixture. A recovery command must first verify
+the exact Stage 05 error evidence, intact Stage 01–04 PASS checkpoints, schema
+3 on both source fixtures, Stage 04's hash-verified populated backup from port
+34142, the exact partial schema produced by Migration 004 statements 1–9 on
+34144, and zero committed probe rows. It must save/hash a pre-recovery
+schema/data dump and retain the failed attempt. Only then may it drop the
+verified gate tables on 34144 and let Stage 05 restore the sealed populated
+backup to its normal disposable gate targets and rerun the gate. It must not
+drop the database, alter ports 34140/34142, replace fixture directories, or
+replay Migration 004 on the source fixtures. Any state mismatch or interrupted
+cleanup stops for inspection.
+
+The fixed drop list is the 12 schema 3 tables plus the four tables created by
+the first nine DDL statements: `Allocation`, `ApplicationUser`,
+`CommandRecord`, `Context`, `Dataset`, `DatasetPlanning`, `LocalChange`,
+`MigrationAttempt`, `Objective`, `Pillar`, `Project`, `SchemaMigration`,
+`Task`, `TaskContext`, `UserPreference`, and `WorkEntry`. Cleanup would run
+with `FOREIGN_KEY_CHECKS=0` only in that authenticated connection, followed by
+an empty-schema check; the existing Stage 05 restore would then use the sealed
+34142 backup.
+
+### 2026-12-08 — Guarded Stage 05 recovery prepared
+
+The code now has a separate explicit recovery entry point:
+
+```sh
+./scripts/phase14/05-windows-migrate.sh --recover-ddl-gate --verbose
+```
+
+It is intentionally not the normal Stage 05 command. Before any DDL cleanup it
+checks the recorded exact 1452 failure and its first-probe evidence, Stage
+01–04 PASS evidence, source ancestry and approved source paths, Stage 04's
+hash-verified populated 34142 backup, schema 3 on source fixtures 34140/34142,
+the untouched empty peer 34145, and the exact 16-table partial schema and
+expected row/column checkpoint on 34144. It captures and hashes a dump of
+34144 before dropping its fixed table list. It confirms the target is empty
+before resetting Stage 05's failure checkpoint and invoking the regular Stage
+05 flow, which restores the sealed populated backup and reruns the gate.
+Interrupted cleanup is resumable only from the recorded recovery marker and an
+empty target; any unexpected partial state stops for inspection. No live
+database, source fixture, database account, or fixture directory is altered by
+the preparation work.
+
+Offline validation on Linux after preparing the recovery path:
+
+```text
+python3 tests/Phase14RehearsalChecks.py — 6 tests, PASS
+python3 tests/Phase14WindowsPackageTests.py — 29 tests, PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py scripts/phase14/Schema4ProbePlan.py tests/Phase14WindowsPackageTests.py — PASS
+bash -n scripts/phase14/05-windows-migrate.sh — PASS
+git diff --check — PASS
+```
+
+These checks do not establish native Windows behavior. Codex has not run the
+recovery command and has not accessed or modified the Windows database. It
+will drop only the previously enumerated 16 tables on the verified isolated
+34144 gate fixture, capture the pre-recovery dump, and then resume Stage 05.
+The command can also apply migration 004 to source fixtures 34140 and 34142
+after the focused gate passes; that is the normal authorized Stage 05 work,
+but it has not yet occurred in the reported failed attempt.
+
+**Approval Requested — execute one-time Stage 05 DDL-gate recovery.** Approve
+running the exact command above on the native Windows MSYS2 UCRT64 host against
+the recorded g03 fixture. This authorizes the guarded checks, pre-recovery dump,
+drop of the fixed 16-table list only on isolated database port 34144, restore
+from the verified Stage 04 backup, and continuation of Stage 05. Recovery stops
+on any mismatch or unexpected interrupted state; evidence and the partial
+fixture are retained for inspection. This is destructive recovery and a
+backup restore outside standing restart authorization. Until approved, preserve
+the evidence and fixtures and do not run either normal Stage 05 or the recovery
+command.
