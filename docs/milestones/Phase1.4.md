@@ -6,9 +6,8 @@
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
-MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–05 are
-owner-reported **PASS**; Stage 06 is owner-reported interrupted **RUNNING**; Stages 07–08 are
-**NOT RUN**. Stage 05 completed the
+MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–06 are
+owner-reported **PASS**; Stages 07–08 are **NOT RUN**. Stage 05 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
@@ -3710,3 +3709,14 @@ verified on Windows. After this change, the 37-test
 `bash -n`, and `git diff --check` passed. Stage 06 is expected to remain at an
 interrupted RUNNING checkpoint until native recovery completes; Stages 07–08
 remain NOT RUN. These offline checks do not establish native Windows behavior.
+
+### 2026-12-09 — Owner-reported native Windows Stage 06 PASS
+
+The owner ran `./scripts/phase14/recover-windows-stage06.sh
+--resume-desktop-check` on the existing post-restore checkpoint. The saved
+compatibility evidence was accepted, the desktop compatibility check ran, and
+the owner reported `P` after observing the schema 4 validation error, no
+editable workspace, and closing the empty window. The script completed with
+Stages 01–06 PASS and Stages 07–08 NOT RUN. This is owner-reported native
+Windows evidence; Codex did not access the Windows evidence files or database.
+The prior Stage 06 failures and their recovery history remain documented above.
