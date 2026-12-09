@@ -7,7 +7,7 @@
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
 MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–05 are
-owner-reported **PASS**; Stage 06 is owner-reported **FAIL**; Stages 07–08 are
+owner-reported **PASS**; Stage 06 is owner-reported interrupted **RUNNING**; Stages 07–08 are
 **NOT RUN**. Stage 05 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
@@ -3678,3 +3678,35 @@ Windows. After this correction, `python3 tests/Phase14WindowsPackageTests.py`
 passed all 36 tests. Python compilation, the recovery wrapper's `bash -n`
 check, and `git diff --check` also passed. These offline checks do not establish
 native Windows behavior. No database access was performed by Codex.
+
+### 2026-12-09 — Owner-reported Stage 06 desktop evidence formatter crash
+
+The owner reports the compatibility window checklist was printed, followed by
+an `IndexError` at the `pumpErrors[0]` expression. The list was empty; Python
+evaluated the f-string even though `self.require(not pumpErrors, ...)` would
+otherwise succeed. Because the exception occurred before `legacy-desktop-exit.txt`
+was saved, the prior desktop process's exit code and operator observation are
+not checkpointed. The stage runner therefore likely remains `RUNNING` with its
+active-stage lock. The GUI behavior itself is owner-observed but no pass/fail
+response was recorded.
+
+The formatter now handles the empty list safely, and orchestration catches
+`IndexError` so a similar defect cannot silently leave the stage marked
+`RUNNING`. A new recovery path is prepared for this exact interrupted checkpoint:
+
+```bash
+./scripts/phase14/recover-windows-stage06.sh --resume-desktop-check
+```
+
+It confirms the prior runner process has exited, checks the saved schema 4,
+legacy refusal, pre-launch dump, and partial desktop-output artifacts, transfers
+the stale stage lock to the recovery process, and rechecks the pre-launch rows.
+Since the prior app exit code was lost, it repeats only the read-only legacy
+migrator refusal and desktop compatibility check in a fresh evidence directory;
+it does not replay any restore. The owner will need to observe the window again
+and record P/F at the prompt. This recovery is local and not yet published or
+verified on Windows. After this change, the 37-test
+`python3 tests/Phase14WindowsPackageTests.py` suite, Python compilation, wrapper
+`bash -n`, and `git diff --check` passed. Stage 06 is expected to remain at an
+interrupted RUNNING checkpoint until native recovery completes; Stages 07–08
+remain NOT RUN. These offline checks do not establish native Windows behavior.

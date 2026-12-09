@@ -930,7 +930,8 @@ class WindowsRehearsal:
          binaryHashes = self.verify_stage01_artifacts()
          self.require(binaryHashes["migration004"] == digest(REPO / MIGRATION_004_PATH),
                       "Stage 01 Migration 004 evidence differs; preserve state and stop.")
-      except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError,
+              subprocess.SubprocessError) as error:
          raise RuntimeError(f"Stage 04 read-only retry preflight failed; preserve fixtures and inspect "
                             f"evidence directory {retryEvidence}: {error}") from None
 
@@ -1458,7 +1459,8 @@ class WindowsRehearsal:
             self.require(digest(source) == digest(restored),
                          f"Live schema 4 fixture {port} differs from the verified source rows.")
          self.stage06_legacy_compatibility()
-      except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError,
+              subprocess.SubprocessError) as error:
          self.finish(6, "FAIL", error)
          self.print_summary()
          raise
@@ -1512,7 +1514,8 @@ class WindowsRehearsal:
          return
       try:
          getattr(self, f"stage{number:02d}")()
-      except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError,
+              subprocess.SubprocessError) as error:
          self.finish(number, "FAIL", error)
          self.print_summary()
          raise
@@ -2231,7 +2234,8 @@ class WindowsRehearsal:
    def recover_stage02_g03(self):
       try:
          self._recover_stage02_g03()
-      except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError,
+              subprocess.SubprocessError) as error:
          if self.evidence is not None and self.evidence.is_dir() and not self.evidence.is_symlink():
             reportPath = self.save("failure-report.txt", f"Stage 02 g03 recovery stopped.\n{error}\n")
             self.progress(f"STOPPED: {error}. Failure report: {reportPath}")
@@ -2847,7 +2851,8 @@ class WindowsRehearsal:
                             "exit status unavailable.") from None
       safeOutput = desktopOutput.read_bytes()
       self.require(not pumpErrors,
-                   f"Could not capture historical desktop output: {pumpErrors[0]}; "
+                   f"Could not capture historical desktop output: "
+                   f"{pumpErrors[0] if pumpErrors else 'no capture error was recorded'}; "
                    f"partial redacted output evidence {desktopOutput}; process exit status {status}.")
       self.save("legacy-desktop-exit.txt", f"exit={status}\n")
       self.require(status == 0, f"Historical desktop exited with status {status}; stdout/stderr evidence "
@@ -2860,6 +2865,135 @@ class WindowsRehearsal:
       after = self.dump(34153, LEGACY_APP, "legacy-desktop-after", rowsOnly=True)
       self.require(digest(before) == digest(after), "Legacy desktop startup changed compatibility database rows.")
       self.save("legacy-desktop-data-hash.txt", digest(before) + "\n")
+
+   def resume_stage06_desktop_check(self):
+      """Recover the lost desktop exit checkpoint and rerun only read-only compatibility checks."""
+      self.check_platform()
+      self.stage = 6
+      self.load_state()
+      record = self.status(6)
+      self.require(record.get("status") == "RUNNING",
+                   "Stage 06 is not at an interrupted desktop-check checkpoint.")
+      retryName = record.get("retryEvidenceDirectory")
+      recoveryName = record.get("stage06RecoveryEvidenceDirectory")
+      priorName = record.get("postRestoreResumeEvidenceDirectory")
+      self.require(isinstance(retryName, str)
+                   and re.fullmatch(r"06-log-guard-retry-\d{8}T\d{6}Z-\d+", retryName)
+                   and isinstance(recoveryName, str)
+                   and re.fullmatch(r"06-resume-after-shutdown-\d{8}T\d{6}Z-\d+", recoveryName)
+                   and isinstance(priorName, str)
+                   and re.fullmatch(r"06-post-restore-resume-\d{8}T\d{6}Z-\d+", priorName),
+                   "Interrupted Stage 06 has no recognized post-restore evidence paths.")
+      priorEvidence = BASE / "evidence" / priorName
+      self.require(priorEvidence.is_dir() and not priorEvidence.is_symlink(),
+                   "Interrupted Stage 06 continuation evidence is missing or unsafe.")
+      for path in priorEvidence.rglob("*"):
+         self.require(not path.is_symlink(),
+                      f"Interrupted Stage 06 evidence contains a symbolic/reparse entry: {path}")
+      required = {
+         "legacy-migrator-refuses-schema4.out": None,
+         "legacy-migrator-refuses-schema4.err": None,
+         "legacy-desktop-before.sql": None,
+         "legacy-desktop-before.sha256": None,
+         "legacy-desktop.stdout": None,
+         "resume-schema4-source-rows.sql": None,
+         "resume-schema4-source-rows.sha256": None,
+         "resume-schema4-version-history-34153.out": b"1\n2\n3\n4\n",
+      }
+      for filename, expected in required.items():
+         path = priorEvidence / filename
+         self.require(path.is_file() and not path.is_symlink(),
+                      f"Interrupted Stage 06 desktop evidence is missing or unsafe: {filename}")
+         if expected is not None:
+            self.require(path.read_bytes() == expected,
+                         f"Interrupted Stage 06 desktop evidence differs from its checkpoint: {filename}")
+      refusal = ((priorEvidence / "legacy-migrator-refuses-schema4.out").read_bytes()
+                 + (priorEvidence / "legacy-migrator-refuses-schema4.err").read_bytes())
+      self.require(b"Unsupported/gapped/newer schema history" in refusal,
+                   "Historical migrator refusal evidence does not show the expected schema 4 rejection.")
+      before = priorEvidence / "legacy-desktop-before.sql"
+      beforeSeal = (priorEvidence / "legacy-desktop-before.sha256").read_text(encoding="utf-8")
+      self.require(beforeSeal == f"{digest(before)}  {before.name}\n",
+                   "Historical desktop pre-launch row dump checksum does not match.")
+      self.require(not (priorEvidence / "legacy-desktop-exit.txt").exists(),
+                   "Desktop exit evidence exists; this is not the lost-exit checkpoint.")
+      self.require(not (priorEvidence / "legacy-desktop-observation.txt").exists(),
+                   "A manual desktop observation is already recorded; preserve the checkpoint.")
+      for port in (34144, 34152, 34153):
+         rows = priorEvidence / f"resume-schema4-restored-rows-{port}.sql"
+         seal = priorEvidence / f"resume-schema4-restored-rows-{port}.sha256"
+         self.require(rows.is_file() and not rows.is_symlink() and seal.is_file() and not seal.is_symlink()
+                      and seal.read_text(encoding="utf-8") == f"{digest(rows)}  {rows.name}\n"
+                      and digest(rows) == digest(priorEvidence / "resume-schema4-source-rows.sql"),
+                      f"Interrupted Stage 06 schema 4 row comparison is incomplete for port {port}.")
+      for filename in ("resume-verify-schema4-34144.out", "resume-verify-schema4-34152.out"):
+         path = priorEvidence / filename
+         self.require(path.is_file() and not path.is_symlink()
+                      and b"Schema 4 verified" in path.read_bytes(),
+                      f"Interrupted Stage 06 schema verification is missing or unsuccessful: {filename}")
+
+      self.require(self.lockPath.is_dir() and not self.lockPath.is_symlink(),
+                   "Interrupted Stage 06 active-stage lock is missing or unsafe.")
+      ownerPath = self.lockPath / "owner.json"
+      self.require(ownerPath.is_file() and not ownerPath.is_symlink(),
+                   "Interrupted Stage 06 lock owner record is missing or unsafe.")
+      priorOwner = json.loads(ownerPath.read_text(encoding="utf-8"))
+      priorPid = int(priorOwner.get("processId", 0))
+      interruptedRevision = self.state.get("sourceRevision")
+      self.require(priorOwner.get("stage") == 6 and priorPid > 1
+                   and priorOwner.get("sourceRevision") == interruptedRevision,
+                   "Active-stage lock does not identify the interrupted Stage 06 process.")
+      self.setup_adapter()
+      processState = json.loads(self.adapter.ps("process-status", port=priorPid))
+      self.require(processState.get("exists") is False and processState.get("processId") == priorPid,
+                   "Prior Stage 06 process is still active or its exit cannot be confirmed.")
+      currentPin = self.assert_run_pin()
+      for number in range(1, 6):
+         self.require(self.status(number).get("status") == "PASS" and self.verify_completed_stage(number),
+                      f"Stage {number:02d} is not a verified PASS checkpoint.")
+      for pinKey in ("sourceRevision", "buildRevision"):
+         pin = self.state.get(pinKey)
+         self.require(pin and checked_process(["git", "merge-base", "--is-ancestor", pin, currentPin],
+                                              cwd=REPO, tag=f"Stage 06 desktop resume {pinKey} ancestry check").returncode == 0,
+                      f"Current source is not descended from the recorded {pinKey}.")
+      changed = git_changed_paths(interruptedRevision, currentPin)
+      self.require(not (changed - APPROVED_SOURCE_CHANGES),
+                   f"Stage 06 desktop resume includes unreviewed source paths: "
+                   f"{sorted(changed - APPROVED_SOURCE_CHANGES)}")
+
+      resumeName = "06-desktop-observation-resume-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) \
+                   + f"-{os.getpid()}"
+      self.evidence = BASE / "evidence" / resumeName
+      self.evidence.mkdir(parents=True, exist_ok=False)
+      self.state["stages"]["6"]["postRestoreResumeEvidenceDirectory"] = resumeName
+      self.state["sourceRevision"] = currentPin
+      atomic_json(ownerPath, {"stage": 6, "processId": os.getpid(),
+                              "sourceRevision": currentPin,
+                              "continuation": "desktop-observation-only"})
+      self.save_state()
+      self.save("interrupted-desktop-checkpoint.json", json.dumps({
+         "priorProcessId": priorPid,
+         "priorContinuationEvidence": priorName,
+         "priorContinuationEvidenceSha256": tree_hashes(priorEvidence),
+         "priorDesktopExitStatus": "not captured before the formatter exception",
+         "priorDesktopOutputCaptured": True,
+         "desktopWillBeRelaunched": True,
+         "resumeAction": "repeat the read-only legacy refusal and desktop check in a fresh evidence directory",
+      }, indent=3, sort_keys=True) + "\n")
+      try:
+         self.ready(6)
+         currentBefore = self.dump(34153, LEGACY_APP, "desktop-resume-before-rows", rowsOnly=True)
+         self.require(digest(currentBefore) == digest(before),
+                      "Compatibility fixture rows changed during the interrupted desktop check.")
+         self.stage06_legacy_compatibility()
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError,
+              subprocess.SubprocessError) as error:
+         self.finish(6, "FAIL", error)
+         self.print_summary()
+         raise
+      else:
+         self.finish(6, "PASS")
+         self.print_summary()
 
    def stage07(self):
       self.ready(7)
@@ -2954,12 +3088,15 @@ def parse_execution_request(arguments):
    if arguments and arguments[0] == "--resume-stage06-after-restores" \
          and arguments[1:] in ([], ["--verbose"]):
       return "--resume-stage06-after-restores", None, len(arguments) == 2
+   if arguments and arguments[0] == "--resume-stage06-desktop-check" \
+         and arguments[1:] in ([], ["--verbose"]):
+      return "--resume-stage06-desktop-check", None, len(arguments) == 2
    if arguments and arguments[0] in {f"{value:02d}" for value in STAGES} \
          and arguments[1:] in ([], ["--verbose"]):
       return "stage", int(arguments[0]), len(arguments) == 2
    raise ValueError("Provide a numbered stage 01–08, --recover-stage02-g03, "
                     "--recover-stage05-ddl-gate, --resume-stage06-after-shutdown, "
-                    "or --resume-stage06-after-restores, "
+                    "--resume-stage06-after-restores, or --resume-stage06-desktop-check, "
                     "optionally followed by --verbose.")
 
 
@@ -2988,6 +3125,9 @@ def main():
    if action == "--resume-stage06-after-restores":
       WindowsRehearsal(verbose=verbose).resume_stage06_after_restores()
       return
+   if action == "--resume-stage06-desktop-check":
+      WindowsRehearsal(verbose=verbose).resume_stage06_desktop_check()
+      return
    runner = WindowsRehearsal(verbose=verbose)
    runner.run(number)
 
@@ -3000,7 +3140,8 @@ if __name__ == "__main__":
             file=sys.stderr, flush=True)
       WindowsRehearsal().print_summary()
       sys.exit(130)
-   except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+   except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError,
+           subprocess.SubprocessError) as error:
       print(f"Stage C Windows execution stopped: {error}", file=sys.stderr, flush=True)
       if STATE_PATH.exists():
          try:

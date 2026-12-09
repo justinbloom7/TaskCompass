@@ -121,6 +121,10 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(execution.parse_execution_request(
          ["--resume-stage06-after-restores", "--verbose"]),
          ("--resume-stage06-after-restores", None, True))
+      self.assertEqual(execution.parse_execution_request(["--resume-stage06-desktop-check"]),
+                       ("--resume-stage06-desktop-check", None, False))
+      wrapper = (ROOT / "scripts/phase14/recover-windows-stage06.sh").read_text(encoding="utf-8")
+      self.assertIn("--resume-desktop-check", wrapper)
       with self.assertRaises(ValueError):
          execution.parse_execution_request(["03", "--verbose", "unexpected"])
       concise = execution.WindowsRehearsal()
@@ -880,6 +884,21 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertIn("account = LEGACY_USER if port == 34153 else READER", recovery)
       self.assertIn("SELECT version FROM SchemaMigration ORDER BY version;", recovery)
       self.assertIn("Explicit isolated Phase 1.4 fixture configuration is required.", recovery)
+
+   def testStage06DesktopCheckResumeRequiresDeadRunnerAndRepeatsOnlyCompatibilityCheck(self):
+      source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
+      start = source.index("   def resume_stage06_desktop_check(self):")
+      end = source.index("   def stage07(self):", start)
+      recovery = source[start:end]
+      self.assertIn('record.get("status") == "RUNNING"', recovery)
+      self.assertIn('self.adapter.ps("process-status", port=priorPid)', recovery)
+      self.assertNotIn("Popen", recovery)
+      self.assertIn('"desktopWillBeRelaunched": True', recovery)
+      self.assertIn('not (priorEvidence / "legacy-desktop-exit.txt").exists()', recovery)
+      self.assertIn("self.stage06_legacy_compatibility()", recovery)
+      desktop = source[source.index("   def stage06_legacy_compatibility(self):"):
+                       source.index("   def resume_stage06_desktop_check(self):")]
+      self.assertIn("pumpErrors[0] if pumpErrors else", desktop)
 
    def testInitializedDataAclGuardAllowsOnlyApprovedPhase14Generations(self):
       guard = (ROOT / "scripts/phase13/windows-db-guard.ps1").read_text(encoding="utf-8")
