@@ -1,6 +1,6 @@
 # Preliminary relational model
 
-## Phase 1.4 approved data model
+## Milestone 1.4 approved data model
 
 The [schema 4 contract](phase1.4/Migration.md) supersedes the preliminary
 allocation and TaskContext model for this milestone. Task owns the deadline;
@@ -25,7 +25,7 @@ See [002](../migrations/mariadb/002_OrganizationalManagement.sql) and the
 [Phase 1.2 record](milestones/Phase1.2.md) for historical approval and validation details.
 Table names use PascalCase and columns camelCase.
 
-## Phase 1.3 daily-task correction
+## Milestone 1.3 daily-task correction
 
 Store `taskType` on Task with values `consumable` and `repeatable`. Default
 legacy rows and new tasks to `consumable`. Use nullable SQL DATE `dueDate`

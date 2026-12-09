@@ -114,7 +114,7 @@ Run native Linux MariaDB 10.5.29 and native Windows MSYS2 UCRT64 MariaDB
 behavior. Build/validation procedures collect environment reports without
 opening server connections. Cover empty/populated sources, logical preservation,
 invalid inputs, constraints, duplicate invocations, crash refusal, successful
-backup/restore and least privilege. Stage K includes applicable Phase 1.3
+backup/restore and least privilege. Stage K includes applicable Milestone 1.3
 rehearsals in the [decision and recovery record](../milestones/Phase1.4.md#phase-13-recovery-obligations).
 No actual database migration until the isolated migration, backup, restoration
 and applicable interrupted-migration rehearsals pass and authorization is granted.

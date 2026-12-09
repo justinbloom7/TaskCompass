@@ -6,10 +6,10 @@ influence the design; they need not ship in the first usable release.
 
 ## Confirmed scope
 
-The [Phase 1.4 specification](phase1.4/Specification.md) governs the approved
+The [Milestone 1.4 specification](phase1.4/Specification.md) governs the approved
 changes to calendar, deadlines, allocations, workflow, preferences and desktop
-presentation. The [Phase 1.4 milestone](milestones/Phase1.4.md) records delivery;
-schema 3 remains the implemented Phase 1.3 baseline. Historical proposals
+presentation. The [Milestone 1.4 record](milestones/Phase1.4.md) records delivery;
+schema 3 remains the implemented Milestone 1.3 baseline. Historical proposals
 and ordering decisions below describe their original phases. Sprint/quarter
 filters and guided planning remain future work.
 

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# Phase 1.4 automated verification matrix
+# Milestone 1.4 automated verification matrix
 
 Each row is a mandatory behavior. IDs are permanent. A requirement may have
 multiple verification rows and one parameterized test may cover several IDs.
@@ -446,7 +446,7 @@ Stage coverage: C/K/L. Existing regression anchors: Phase12Schema2BackupTests, P
 | T13.13 | R12.4 | Reviewed recovery or restoration |
 | T13.14 | R12.4 | Evidence preservation |
 | T13.15 | R12.5 | Least privilege |
-| T13.16 | R12.5 | Applicable Phase 1.3 rehearsals |
+| T13.16 | R12.5 | Applicable Milestone 1.3 rehearsals |
 | T13.17 | R12.6 | Authorized target and restorable backup binding |
 | T13.18 | R12.4 | Preflight rejects wrong target, schema, SQL modes or unexpected journal before writes |
 | T13.19 | R12.4 | DDL before journal acknowledgment and uncertain data/metadata commit evidence |

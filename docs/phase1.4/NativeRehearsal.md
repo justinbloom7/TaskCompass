@@ -2,6 +2,11 @@
 
 # Stage C isolated native migration rehearsal
 
+Terminology note: historical narratives in this runbook may describe numbered
+operations as “Stage 01–08”; those labels mean Steps 1–8 within Stage C.
+Evidence paths, script names and saved checkpoint identifiers keep their
+historical forms.
+
 **Protected. See current authorization and stop conditions in the [milestone](../milestones/Phase1.4.md).** The procedure
 uses fresh disposable server data directories and a synthetic dataset per
 platform. Keep every database, dump, diagnostic, failed attempt and checksum.
@@ -11,7 +16,7 @@ Stream 9 MariaDB 10.5.29 and Windows MariaDB 13.0.2 using native UCRT64 Qt/QMYSQ
 Record the actual version and stop on a mismatch. Use the committed review pin
 and CMake build for that pin after the owner publishes it.
 
-Linux passed the focused padding-mode verification and Stages 05–08 after
+Linux passed the focused padding-mode verification and Steps 5–8 after
 retaining the successful 01–04 evidence. The numbered procedure below is
 the fresh-platform rehearsal. Windows is authorized and has not run. The
 [Linux completion record](../milestones/Phase1.4.md#2026-12-04--consolidated-native-linux-resume-complete)
@@ -416,7 +421,7 @@ Windows execution is authorized for the automated package below. The package
 uses shared Python verification logic, the existing Phase 1.3 native Windows
 process/ACL adapter, and eight numbered MSYS2 Bash entry points. It does not
 install packages. No database credentials are written to logs or evidence.
-Stage 02 asks once for an isolated administrator password and once for the
+Step 2 asks once for an isolated administrator password and once for the
 fixture-account password. It reuses them only among these disposable fixtures
 and stores them in a current-user DPAPI-protected file under an ACL-protected
 root. Continue all stages as the same Windows user.
@@ -440,9 +445,9 @@ before protected database work.
    `TASKCOMPASS_WINDOWS_MARIADB_BIN` to that native bin path. Do not set
    application database variables. The scripts create a new
    `build-phase14-native-windows` root and refuse to reuse an existing path on
-   a new run. Preserve any existing root for review. For a failed Stage 01
+   a new run. Preserve any existing root for review. For a failed Step 1
    caused specifically by missing `installation.json`, the runner permits a
-   retry only when its `FAIL` record matches that cause, the Stage 01 evidence
+   retry only when its `FAIL` record matches that cause, the Step 1 evidence
    directory is empty, no lock, fixture generation, vault, command log or
    installation stamp exists, and the root contains only the expected state
    and evidence paths. It preserves the earlier failure in `results.json` and
@@ -475,7 +480,7 @@ before protected database work.
    ./scripts/phase14/08-windows-recovery.sh
    ```
 
-3. Stage 06 is the only planned manual GUI checkpoint. The script prepares the
+3. Step 6 is the only planned manual GUI checkpoint. The script prepares the
    schema 4 compatibility fixture, verifies the historical migrator refusal,
    hashes the database rows, and launches the Phase 1.3 desktop using a
    SELECT-only compatibility identity. Observe these three items, close the
@@ -490,21 +495,37 @@ before protected database work.
    hashes. This one-character result is the manual observation record; no
    confirmation phrase is required.
 
-4. Stage 05 runs the nine tested expansion DDL statements on two independent
+4. Step 5 runs the nine tested expansion DDL statements on two independent
    schema 3 clones: normal strict SQL mode on 34144 and strict mode plus
    `PAD_CHAR_TO_FULL_LENGTH` on 34145. It runs all eleven focused generated
    column/uniqueness probes in each mode and verifies rollback. After retaining
-   those DDL-only datadirs, Stage 06 and Stage 08 perform identity-checked
+   those DDL-only datadirs, Step 6 and Step 8 perform identity-checked
    graceful shutdowns and provision fresh replacements for 34144 and 34145.
    The prior datadirs and logs remain preserved.
 
 5. The scripts use only loopback ports 34140–34154. They capture exact fixture
    process identity, version, datadir, SQL mode, schema, grants, migration
-   journal, backup hashes and ordered logical rows. Stage 07 directly tests
+   journal, backup hashes and ordered logical rows. Step 7 directly tests
    reader DDL denial, requires MariaDB error 1142 or 1044, confirms the table
    is absent, and never attempts cleanup if CREATE unexpectedly succeeds.
-   Stage 08 verifies source-integrity refusal and all seven interruption
+   Step 8 verifies source-integrity refusal and all seven interruption
    boundaries, including the committed publication case.
+
+   To run only the specifically approved Linux reader DDL denial probe after
+   confirming the existing reader password is available, run from the
+   repository root:
+
+   ```bash
+   python3 scripts/phase14/linux-step7-reader-ddl-probe.py
+   ```
+
+   It prompts securely for the existing reader password, then uses the shared
+   Linux fixture readiness guard and checks the saved identity, SELECT-only
+   grant, table absence and sealed row baseline before issuing the one SQL
+   statement. It creates a fresh `07-evidence/reader-ddl-denial-*` directory,
+   preserves stdout/stderr and before/after row dumps, and never drops a table
+   or changes an account. Stop on any precondition mismatch or unexpected
+   result; retain its evidence directory for review.
 
 6. Successful checkpoints are verified and skipped if their numbered script
    is run again. A failed, interrupted, evidence-changed, or identity-mismatched
@@ -514,16 +535,16 @@ before protected database work.
    documented successful sequence.
 
 7. The eighth script prints PASS, FAIL, BLOCKED or NOT RUN for all stages and,
-   after Stage 08, saves `build-phase14-native-windows/evidence/08/summary.json`.
+   after Step 8, saves `build-phase14-native-windows/evidence/08/summary.json`.
    Preserve and return the complete `build-phase14-native-windows` evidence
    root, including backups, failed fixtures, logs, checksums and the encrypted
    credential vault. All fifteen isolated server instances remain available
    for inspection after normal completion.
 
-### Stage 02 grant-verification failure
+### Step 2 grant-verification failure
 
-If Stage 02 reports `Unexpected grants` after creating a fixture, do not rerun
-Stage 02, delete the failed generation, or shut down its servers. Preserve the
+If Step 2 reports `Unexpected grants` after creating a fixture, do not rerun
+Step 2, delete the failed generation, or shut down its servers. Preserve the
 root. The runner will block replay. After reviewing and publishing the current
 diagnostic helper, run this single read-only command:
 
@@ -537,10 +558,10 @@ DPAPI vault, server process identity and saved
 authenticated account identity, then issues only `SHOW GRANTS`. It writes
 redacted grant text and a PASS/FAIL result under
 `build-phase14-native-windows/evidence/02/grant-diagnostic*/`; authentication
-hashes are removed. It does not alter the Stage 02 status or database. If the
+hashes are removed. It does not alter the Step 2 status or database. If the
 grant set is actually unexpected, stop with the fixture preserved and request
 review before any replacement or recovery operation. A successful read-only
-diagnostic alone does not authorize replay or replacement of Stage 02.
+diagnostic alone does not authorize replay or replacement of Step 2.
 
 The owner-reported diagnostic result confirmed two grants to `PUBLIC` on the
 default `test` and `test_%` schemas, in addition to the intended account grants.
@@ -571,7 +592,7 @@ gracefully stops only the verified failed listener on port 34140, preserves its
 entire original `f` datadir, and provisions the complete fixture set in a new
 `g02` generation. It reuses the encrypted credentials, verifies the default
 test schema/PUBLIC grants are absent, records recovery evidence, and then marks
-Stage 02 PASS. Any mismatch leaves the fixture and lock/evidence in place and
+Step 2 PASS. Any mismatch leaves the fixture and lock/evidence in place and
 stops; it does not delete or replay the original failed datadir.
 
 The tracked package is `scripts/phase14/01-windows-build.sh` through
@@ -582,15 +603,15 @@ native Windows compatibility. Keep the Windows run separate from the
 successful Linux evidence and stop on version, identity, permission,
 data-integrity or recovery deviations.
 
-### Owner-reported interrupted Stage 02 shutdown checkpoint
+### Owner-reported interrupted Step 2 shutdown checkpoint
 
 On 2026-12-06, the owner ran the approved recovery. It returned
 `Failed fixture shutdown was not confirmed; preserve generation f.` after the
 shutdown SQL returned and the script's listener, PID-file and process checks
 all reported absence. The then-current code rejected the event because it
 required `Shutdown complete` on the final server-log line. It had already
-created the active-stage lock and marked Stage 02 RUNNING; `g02` provisioning
-had not started. The owner summary therefore shows Stage 02 BLOCKED. Preserve
+created the active-stage lock and marked Step 2 RUNNING; `g02` provisioning
+had not started. The owner summary therefore shows Step 2 BLOCKED. Preserve
 the lock, generation `f`, and the full evidence root. Do not run ordinary
 recovery again.
 
@@ -602,11 +623,11 @@ Therefore `launcher.log`, rather than the configured `server.log`, is the
 authoritative console log for this fixture. The corrected package records both
 logs and requires the normal shutdown marker anywhere in `launcher.log`, not
 specifically on its last line. The special
-continuation verifies the interrupted lock owner has exited, Stage 01 evidence
+continuation verifies the interrupted lock owner has exited, Step 1 evidence
 and binaries remain intact, the old fixture is stopped, all approved ports are
 free, the evidence and original source transition match, and only explicitly
 reviewed tooling changes occurred after the interrupted revision. It also
-rechecks Stage 01 hashes and Migration 004 bytes. It does not send another
+rechecks Step 1 hashes and Migration 004 bytes. It does not send another
 shutdown. After publishing these updates to a clean checkout, run:
 
 ```bash
@@ -615,7 +636,7 @@ shutdown. After publishing these updates to a clean checkout, run:
 
 If the preserved server log has no normal shutdown marker anywhere, the
 continuation saves its evidence and stops before provisioning; request review
-of that evidence. Stage 02 remains BLOCKED until the continuation completes
+of that evidence. Step 2 remains BLOCKED until the continuation completes
 and reports PASS.
 
 ### Owner-reported g02 bootstrap failure
@@ -623,8 +644,8 @@ and reports PASS.
 The owner subsequently resumed the stopped-fixture continuation. It verified
 the shutdown evidence and began provisioning `g02`, but MariaDB initialization
 then reported `Creation of the database was successful` and the following
-offline `mysqld --bootstrap` exited with status 1. The Stage 02 summary remains
-BLOCKED; Stages 03–08 remain NOT RUN. The previous adapter redirected both
+offline `mysqld --bootstrap` exited with status 1. The Step 2 summary remains
+BLOCKED; Steps 3–8 remain NOT RUN. The previous adapter redirected both
 bootstrap stdout and stderr to `DEVNULL`, so the MariaDB diagnostic was lost
 and the root cause is unknown. Do not retry or alter `g02/34140`: it may contain
 partially initialized system tables, and the remaining `g02` ports may not
@@ -650,7 +671,7 @@ or provisioning into an existing generation is permitted.
 On 2026-12-06, the owner authorized fresh isolated generation `g03` on loopback
 ports 34140–34154, explicitly preserving generations `f` and `g02`. This
 supersedes the earlier g02-only recovery command above. Do not run the older
-`--resume-after-shutdown` path; its launcher now refuses to continue. Stage 02
+`--resume-after-shutdown` path; its launcher now refuses to continue. Step 2
 remains BLOCKED until the new recovery completes on native Windows.
 
 #### MariaDB initialization review
@@ -676,7 +697,7 @@ than the previous `--log-error=NUL` sink. MariaDB documents that Windows
 `--console` routes messages to stdout/stderr and takes precedence over
 `--log-error` ([server option reference](https://mariadb.com/docs/server/server-management/starting-and-stopping-mariadb/mariadbd-options#console)).
 
-The native binary version must match the sealed Stage 01 MariaDB 13.0.2
+The native binary version must match the sealed Step 1 MariaDB 13.0.2
 installation record. After startup, authenticated queries check listener,
 port, datadir, current account, schema, version, SQL mode, foreign-key checks,
 and CHECK-constraint checks. The fixture then verifies the default `test`
@@ -688,7 +709,7 @@ data tree, including ownership and reparse-point checks.
 
 The failed `g02/34140` output is irretrievably unavailable, so its cause remains
 unknown. The new recovery verifies the old runner exited, source revision,
-Stage 01 binaries and evidence, MariaDB installation stamp, active lock,
+Step 1 binaries and evidence, MariaDB installation stamp, active lock,
 process/port identities, and hashes of preserved `f` and `g02` before creating
 anything. It never shuts down or rewrites either preserved generation and
 reuses the DPAPI-protected fixture credentials.
@@ -709,7 +730,7 @@ An incomplete unmarked g03 instance remains preserved; only that port is
 retried in a new unique private subdirectory under `g03/replacements/`, leaving
 the partial attempt intact. A live listener or unexpected process for an
 unmarked fixture blocks and is never stopped automatically. Per-port
-generation mappings identify which attempt is current. Before Stage 02 passes,
+generation mappings identify which attempt is current. Before Step 2 passes,
 the runner compares complete `f` and `g02` tree hashes with the pre-recovery
 snapshots.
 
@@ -724,7 +745,7 @@ snapshots.
 | Server startup | Captures console output and reports exit status or timeout with `launcher.log`; the server receives no password. |
 | SQL and backup clients | Password stays in `MYSQL_PWD`; errors report status and redacted output. Partial backup output is retained and identified. |
 | Migration/test executables and environment reporter | Saves stdout/stderr and reports status plus evidence paths. |
-| Stage 01 builds/tests | Keeps combined logs and reports status/path/tail; g03 recovery does not rebuild Stage 01. |
+| Step 1 builds/tests | Keeps combined logs and reports status/path/tail; g03 recovery does not rebuild Step 1. |
 | Historical desktop | Streams output through chunk-boundary-safe redaction and retains status and sanitized output. |
 
 The g03 recovery prints timestamped preflight checkpoints and detailed checks
@@ -749,14 +770,14 @@ be run as `./scripts/phase14/03-windows-schema3.sh --verbose` when detailed
 successful-step output is useful. The recovery's verbose form is
 `./scripts/phase14/recover-windows-stage02.sh --g03 --verbose`.
 
-Stage 03 commands use captured SQL/CLI paths and database identity checks.
-Stage 04 dump errors retain stderr and partial backups; restore checks retain
-SQL output and identity/checksum evidence. Stage 05 keeps both strict and
+Step 3 commands use captured SQL/CLI paths and database identity checks.
+Step 4 dump errors retain stderr and partial backups; restore checks retain
+SQL output and identity/checksum evidence. Step 5 keeps both strict and
 `PAD_CHAR_TO_FULL_LENGTH` generated-column modes and every exact expected
-constraint error. Stage 06 retains restore and historical CLI output, performs
+constraint error. Step 6 retains restore and historical CLI output, performs
 the sole manual GUI checkpoint, sanitizes desktop output, and compares database
-rows before/after. Stage 07 preserves constraint errors, including direct
-reader DDL denial and proof that no table was created. Stage 08 retains
+rows before/after. Step 7 preserves constraint errors, including direct
+reader DDL denial and proof that no table was created. Step 8 retains
 interruption plans, backups, journal state, exit-86 output and replay refusal;
 it does not automatically repair or resume interrupted SQL. Unexpected results
 stop the stage and preserve its evidence and lock.
@@ -776,13 +797,13 @@ this single command from the repository root in MSYS2 UCRT64:
 ./scripts/phase14/recover-windows-stage02.sh --g03
 ```
 
-It reuses Stage 01 PASS and the encrypted credentials, and requires no manual
+It reuses Step 1 PASS and the encrypted credentials, and requires no manual
 MariaDB commands. Review the output and
 `build-phase14-native-windows/evidence/02-g03-recovery-*`. If interrupted, run
 the same command only after the prior process has exited; verified successful
 fixtures are reused. On any identity, permission, version, or data-integrity
-mismatch, preserve all generations/evidence and stop. Do not run Stages 03–08
-until Stage 02 reports PASS.
+mismatch, preserve all generations/evidence and stop. Do not run Steps 3–8
+until Step 2 reports PASS.
 
 #### Owner-reported g03 recovery result
 
@@ -792,41 +813,41 @@ replacement was created under `g03/replacements/34140-attempt-01`. The native
 output reports initializer, ACL, bootstrap, loopback startup, authentication,
 SQL mode, grants, empty-schema and identity checks passing for all 15
 instances on ports 34140–34154. It also reports that the hashes of `f` and
-`g02` still match, then records Stage 02 **PASS**. This is owner-reported native
-Windows evidence; no Windows process was run by Codex. Stages 03–08 remain
+`g02` still match, then records Step 2 **PASS**. This is owner-reported native
+Windows evidence; no Windows process was run by Codex. Steps 3–8 remain
 **NOT RUN**. During the run the owner reported that the verbose per-query
 output was excessive. The subsequent runner revision condenses the remaining
 per-port detail while retaining the first-instance diagnostic gate, slow-child
-heartbeats, and full failure diagnostics. The Stage 02 final summary remains
+heartbeats, and full failure diagnostics. The Step 2 final summary remains
 the useful success report.
 
-#### Stage 03 source-checkpoint mismatch and safe retry
+#### Step 3 source-checkpoint mismatch and safe retry
 
 On 2026-12-06, the owner ran
-`./scripts/phase14/03-windows-schema3.sh --verbose`. Stage 01 and Stage 02
-remained PASS; Stage 03 was recorded FAIL because the checkout revision no
-longer exactly matched the source revision stored by Stage 02 recovery. The
+`./scripts/phase14/03-windows-schema3.sh --verbose`. Step 1 and Step 2
+remained PASS; Step 3 was recorded FAIL because the checkout revision no
+longer exactly matched the source revision stored by Step 2 recovery. The
 reported current revision was `31ac0b23b8e98a789668cf0866b59f1cc68b1bc9`.
 The failure occurred in `ready()` before secret loading, fixture connection,
-or Stage 03 SQL. The additional verbose-mode change was source-only and was
+or Step 3 SQL. The additional verbose-mode change was source-only and was
 already within the approved Phase 14 script/test path set, but readiness still
-used the obsolete exact-revision rule. Therefore Stage 03's failure does not
-indicate a database failure or any Stage 03 database mutation.
+used the obsolete exact-revision rule. Therefore Step 3's failure does not
+indicate a database failure or any Step 3 database mutation.
 
 The readiness gate now accepts a clean descendant checkout only after checking
 the existing Linux source pin, path allowlist since both the native build and
-source checkpoint, and unchanged Migration 004 bytes. Before Stage 03 proceeds,
-it re-verifies the Stage 01 evidence, native executable hashes and embedded
-migration bytes. A narrowly scoped retry recognizes only this exact Stage 03
-preflight failure reason, verifies the completed Stage 01 and 02 evidence and
-the stored source/build pins, records hashes of the failed Stage 03 evidence,
-and uses a new Stage 03 evidence directory. It updates the source checkpoint
-while retaining the Stage 01 build revision; it does not re-run Stage 01/02,
+source checkpoint, and unchanged Migration 004 bytes. Before Step 3 proceeds,
+it re-verifies the Step 1 evidence, native executable hashes and embedded
+migration bytes. A narrowly scoped retry recognizes only this exact Step 3
+preflight failure reason, verifies the completed Step 1 and 02 evidence and
+the stored source/build pins, records hashes of the failed Step 3 evidence,
+and uses a new Step 3 evidence directory. It updates the source checkpoint
+while retaining the Step 1 build revision; it does not re-run Steps 1–2,
 replace fixtures, or permit unrelated application/SQL changes. Any failed
 guard leaves the existing failure state/evidence for review. The retry has not
 been run natively. Once this reviewed source is published, the owner may rerun
-the same `03-windows-schema3.sh --verbose` command; Stage 03 remains FAIL until
-that native execution succeeds. Stages 04–08 remain NOT RUN.
+the same `03-windows-schema3.sh --verbose` command; Step 3 remains FAIL until
+that native execution succeeds. Steps 4–8 remain NOT RUN.
 
 #### Owner-reported g03 bootstrap failure and correction
 
@@ -848,24 +869,24 @@ direct system-table edits and before the approved PUBLIC-grant revocations.
 The failed `g03/34140` directory and its initialization/bootstrap logs remain
 preserved. On continuation, the existing incomplete-port checkpoint creates a
 new unique attempt under `g03/replacements/` for port 34140; it does not erase
-or reuse the failed datadir and does not replace validated ports. Stage 02
+or reuse the failed datadir and does not replace validated ports. Step 2
 remains **BLOCKED** until this corrected sequence passes natively. The owner
 provided sufficient stdout to diagnose this failure; no extra evidence file is
 needed at this point.
 
-#### Owner-reported Stage 03 baseline argument failure
+#### Owner-reported Step 3 baseline argument failure
 
-On 2026-12-06, the owner reran Stage 03 at revision
+On 2026-12-06, the owner reran Step 3 at revision
 `4d413448766fc83fa10179659f5a930bddf664e3`. The source-checkpoint retry passed
-its allowlist and Migration 004 checks, reverified the Stage 01 artifacts and
-Stage 02 fixtures, and began schema preparation. The schema 2 bootstrap and
+its allowlist and Migration 004 checks, reverified the Step 1 artifacts and
+Step 2 fixtures, and began schema preparation. The schema 2 bootstrap and
 verification on port 34140 succeeded. The subsequent schema 3 CLI invocation
 failed because the runner omitted the required `--expected-dataset` and
 `--expected-baseline-fingerprint` arguments. `MigrateMain.cpp` validates these
 required arguments before constructing its database configuration, so the
 reported 003 attempt did not connect to or mutate MariaDB. Port 34140 is left at
 the successfully verified schema 2 checkpoint; port 34142 was not reached and
-remains empty. Stage 03 is still recorded **FAIL**. This is a confirmed Stage C
+remains empty. Step 3 is still recorded **FAIL**. This is a confirmed Stage C
 execution-package defect, with no need to inspect or recover a partial 003 DDL
 state.
 
@@ -873,30 +894,30 @@ The runner now reads the schema 2 dataset UUID and `SchemaMigration` version 2
 fingerprint, validates their formats, and supplies both required CLI arguments
 for 003. The narrowly scoped retry accepts only the exact recorded missing
 baseline error. Its read-only preflight verifies schema 2 on port 34140, reads
-the dataset/fingerprint, confirms the peer port 34142 is empty, checks Stage 01
+the dataset/fingerprint, confirms the peer port 34142 is empty, checks Step 1
 artifacts and source pins, and retains hashes of the failed attempt. The resumed
-Stage 03 skips schema 2 creation only for port 34140 and only when the live
+Step 3 skips schema 2 creation only for port 34140 and only when the live
 baseline still matches the preflight checkpoint; it continues normal schema 2
 creation on empty port 34142. No attempt is made to resume an uncertain or
-partially executed 003 migration. Windows Stage 03 remains **FAIL** until the
+partially executed 003 migration. Windows Step 3 remains **FAIL** until the
 owner runs the corrected package and observes PASS. Preserve all existing
 fixture attempts and evidence.
 
 #### Owner-reported retry evidence-path guard failure
 
-The owner then reran the corrected Stage 03 package. Its read-only preflight
+The owner then reran the corrected Step 3 package. Its read-only preflight
 verified schema 2 on port 34140, confirmed port 34142 empty, and preserved the
-failed 003 attempt. It then refused to start the Stage 03 attempt because the
+failed 003 attempt. It then refused to start the Step 3 attempt because the
 `begin()` validator accepted only `03-source-retry-*` names and rejected the
 new valid `03-schema2-retry-20261206T085823Z-1004` checkpoint. The summary
-reported Stages 01/02 **PASS**, Stage 03 **NOT RUN**, and Stages 04–08 **NOT
-RUN**. This happened before creating a Stage 03 lock or invoking another
+reported Steps 1–2 **PASS**, Step 3 **NOT RUN**, and Steps 4–8 **NOT
+RUN**. This happened before creating a Step 3 lock or invoking another
 database command; it is a retry-path test harness defect, not a database
 failure. The read-only preflight evidence is at the owner-reported path
 `evidence/03-schema2-reconciliation-20261206T085823Z-1004-1796547503425184800`.
 
-The Stage 03 evidence-directory validator now accepts exactly the two named
-Stage 03 retry forms (`03-source-retry-...` and `03-schema2-retry-...`) while
+The Step 3 evidence-directory validator now accepts exactly the two named
+Step 3 retry forms (`03-source-retry-...` and `03-schema2-retry-...`) while
 still rejecting traversal, arbitrary directory names and retry paths for any
 other stage. A focused offline test exercises acceptance of the schema 2 retry
 checkpoint and rejection of an unsafe path. No fixture, lock, or database was
@@ -904,57 +925,57 @@ created or changed by Codex. After publishing this correction, the same Stage
 03 command may be run; the pending retry starts from the already recorded,
 read-only verified schema 2 checkpoint.
 
-#### Owner-reported Stage 03 completion
+#### Owner-reported Step 3 completion
 
 After the evidence-path guard correction was published, the owner reran Stage
-03 and reported PASS for Stages 01–03, with Stages 04–08 NOT RUN. The final
+03 and reported PASS for Steps 1–3, with Steps 4–8 NOT RUN. The final
 output included MariaDB's `--ssl-verify-server-cert` disabled warning for
 passwordless login; the overall stage completed successfully. This is
-owner-reported native Windows evidence. Keep all earlier Stage 03 failure
+owner-reported native Windows evidence. Keep all earlier Step 3 failure
 records and their evidence as historical; do not repeat the successful stage
 without a specific integrity reason. Continue with
 `./scripts/phase14/04-windows-backup-restore.sh` under the already authorized
-Windows rehearsal. Stage C remains unaccepted pending Stages 04–08 and final
+Windows rehearsal. Stage C remains unaccepted pending Steps 4–8 and final
 reconciliation.
 
-#### Owner-reported Stage 04 listener identity failure
+#### Owner-reported Step 4 listener identity failure
 
-The owner ran `./scripts/phase14/04-windows-backup-restore.sh`; Stage 04
-reported FAIL while Stages 01–03 remained PASS. The guard rejected a listener
+The owner ran `./scripts/phase14/04-windows-backup-restore.sh`; Step 4
+reported FAIL while Steps 1–3 remained PASS. The guard rejected a listener
 that did not exactly match the fixture's expected `127.0.0.1` address and PID.
 The existing exception omitted the port, expected PID and observed listener
 rows, and the run used concise output, so the precise endpoint mismatch is not
 yet known. The failing guarded command itself does not proceed to SQL. However,
-the output does not identify which Stage 04 operation encountered the guard;
+the output does not identify which Step 4 operation encountered the guard;
 earlier backup or restore steps in that stage may have completed. Therefore
-preserve all Stage 04 evidence and do not assume restore targets are untouched.
+preserve all Step 4 evidence and do not assume restore targets are untouched.
 
 The shared Windows fixture guard now includes the fixture port, expected
-listener row/PID, and observed listener rows in its error. A narrow Stage 04
+listener row/PID, and observed listener rows in its error. A narrow Step 4
 retry recognizes only this listener failure and performs read-only preflight:
 verify all four source/restore fixture identities, verify schema 3 on source
 ports 34140 and 34142, and confirm restore ports 34141 and 34143 are empty. It
-hashes and retains the failed Stage 04 evidence, rechecks Stage 01 artifacts and
-reviewed source/migration pins, and uses a fresh Stage 04 evidence directory.
+hashes and retains the failed Step 4 evidence, rechecks Step 1 artifacts and
+reviewed source/migration pins, and uses a fresh Step 4 evidence directory.
 If either restore target is nonempty or any listener/process identity remains
 unexpected, the preflight stops with its evidence path and does not retry Stage
 04. No Windows execution was performed by Codex. After publication, the same
-Stage 04 command can safely perform this guarded preflight; Stage 04 remains
+Step 4 command can safely perform this guarded preflight; Step 4 remains
 FAIL until native completion is reported PASS.
 
 #### Owner-reported empty listener on port 34140
 
-The owner reran Stage 04 after publishing the retry and detailed-listener guard.
+The owner reran Step 4 after publishing the retry and detailed-listener guard.
 Read-only retry preflight reported expected loopback listener PID 7296 on port
 34140 and observed no listener rows (`[]`); the fixture PID file still contains
 7296. No SQL was attempted by this preflight. This establishes that the
 immediate problem is an absent listener, but does not establish whether the
 server process exited or why. Additional verbosity of the same check is not
 needed. Inspect the PID's process status and the isolated fixture's launcher log
-before any server/recovery action. Preserve all fixture and Stage 04 evidence;
+before any server/recovery action. Preserve all fixture and Step 4 evidence;
 do not remove the PID file or start/stop/replace a server based only on this
-output. Stage 04 remains FAIL; Stages 01–03 remain owner-reported PASS; Stages
-05–08 remain NOT RUN.
+output. Step 4 remains FAIL; Steps 1–3 remain owner-reported PASS; Steps
+5–8 remain NOT RUN.
 
 The owner also checked PID 7296 with the read-only `process-status` guard and
 reported `exists:false`. The isolated launcher log confirms this PID had

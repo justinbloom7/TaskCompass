@@ -110,6 +110,14 @@ def digest(path):
    return value.hexdigest()
 
 
+def operator_text(value):
+   """Translate legacy numbered-stage wording for new operator output only."""
+   value = re.sub(r"\bStages 0([1-8])(?:[–-]0([1-8]))?\b",
+                  lambda match: "Steps " + str(int(match.group(1)))
+                  + ("–" + str(int(match.group(2))) if match.group(2) else ""), value)
+   return re.sub(r"\bStage 0([1-8])\b", lambda match: "Step " + str(int(match.group(1))), value)
+
+
 def tree_hashes(root):
    if root.is_symlink() or not root.is_dir():
       raise RuntimeError(f"Missing or unsafe preserved fixture root: {root}")
@@ -225,7 +233,7 @@ def checked_process(args, *, cwd=REPO, env=None, input=None, secrets=(), tag="su
          stderrText = f"<binary output: {len(stderr)} bytes>"
       else:
          stderrText = output_excerpt(stderr, 12000)
-      print(f"[verbose] {tag} exited 0\nstdout:\n{stdoutText}\nstderr:\n{stderrText}", flush=True)
+      print(f"[verbose] {operator_text(tag)} exited 0\nstdout:\n{stdoutText}\nstderr:\n{stderrText}", flush=True)
    return subprocess.CompletedProcess(result.args, result.returncode, stdout, stderr)
 
 
@@ -403,13 +411,13 @@ class WindowsRehearsal:
             and "still running" not in message):
          return
       timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
-      print(f"[{timestamp}] Stage {self.stage:02d} — {message}", flush=True)
+      print(f"[{timestamp}] Stage C, Step {self.stage} — {operator_text(message)}", flush=True)
 
    def check_platform(self):
       self.require(sys.platform == "win32" and os.environ.get("MSYSTEM") == "UCRT64",
                    "Use native MSYS2 UCRT64 and /ucrt64/bin/python.exe.")
       self.require(os.environ.get("MSYS2_ARG_CONV_EXCL") == "*",
-                   "The numbered Bash launcher must disable MSYS argument conversion.")
+                   "The Step launcher must disable MSYS argument conversion.")
 
    def record_command(self, args):
       rendered = json.dumps([str(value) for value in args], ensure_ascii=False).encode("utf-8")
@@ -524,9 +532,9 @@ class WindowsRehearsal:
 
    def print_summary(self):
       state = self.load_state() if STATE_PATH.exists() else {"stages": {}}
-      print("Windows Stage C results")
+      print("Windows Stage C results (Steps 1–8)")
       for label, result in status_summary(state).items():
-         print(f"{label} {result}")
+         print(f"Step {int(label)} {result}")
       print(f"Evidence root: {BASE}")
       if self.status(8).get("status") == "PASS":
          summaryPath = self.checkpoint_path(8) / "summary.json"
@@ -669,7 +677,7 @@ class WindowsRehearsal:
             self.save_state()
             self.print_summary()
             raise
-         print(f"Stage {number:02d} already PASS; verified its evidence and skipped execution.")
+         print(f"Stage C, Step {number} already PASS; verified its evidence and skipped execution.")
          self.print_summary()
          return False
       transition = next_status(record, "RUNNING",
@@ -718,7 +726,7 @@ class WindowsRehearsal:
       self.state["stages"][str(number)] = record | {
          "status": "RUNNING", "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
       self.save_state()
-      print(f"Stage {number:02d}: {STAGES[number][0]} — {self.evidence}", flush=True)
+      print(f"Stage C, Step {number}: {STAGES[number][0]} — {self.evidence}", flush=True)
       return True
 
    def retry_stage03_source_gate(self):
@@ -1893,7 +1901,7 @@ class WindowsRehearsal:
          self.db.new_file(diagnosticRoot / "result.txt",
                           "CONFIRMED_DEFAULT_PUBLIC_TEST_GRANTS\n" + normalized)
          print("Read-only diagnostic confirmed MariaDB's default PUBLIC grants on test/test_%.")
-         print("Stage 02 remains FAIL; replacement requires separate approval.")
+         print("Stage C, Step 2 remains FAIL; replacement requires separate approval.")
          print(f"Redacted evidence: {diagnosticRoot}")
          return
       self.db.new_file(diagnosticRoot / "result.txt", "PASS\n" + normalized)
@@ -2047,7 +2055,7 @@ class WindowsRehearsal:
       self.provision_fixture_set(replacementRoot)
       self.db.SCHEMA = schemaBefore
       self.finish(2, "PASS")
-      print("Stage 02 replacement PASS. Original failed generation f is preserved.")
+      print("Stage C, Step 2 replacement PASS. Original failed generation f is preserved.")
       self.print_summary()
 
    def resume_stage02_after_shutdown(self):
@@ -2229,7 +2237,7 @@ class WindowsRehearsal:
       self.db.SCHEMA = SCHEMA
       self.provision_fixture_set(replacementRoot)
       self.finish(2, "PASS")
-      print("Stage 02 replacement PASS. Original failed generation f is preserved.")
+      print("Stage C, Step 2 replacement PASS. Original failed generation f is preserved.")
       self.print_summary()
 
    def recover_stage02_g03(self):
@@ -2417,7 +2425,7 @@ class WindowsRehearsal:
       recovery["result"] = "PASS"
       self.save_state()
       self.finish(2, "PASS")
-      print("Stage 02 g03 recovery PASS. Generations f and g02 remain preserved.")
+      print("Stage C, Step 2 g03 recovery PASS. Generations f and g02 remain preserved.")
       self.print_summary()
 
    def create_fixture(self, generationRoot, port):
@@ -2823,7 +2831,7 @@ class WindowsRehearsal:
       self.cli(34153, LEGACY_USER, "legacy-migrator-refuses-schema4", "--verify", legacy=True,
                expected=1, contains=b"Unsupported/gapped/newer schema history")
       before = self.dump(34153, LEGACY_APP, "legacy-desktop-before", rowsOnly=True)
-      print("Stage 06 manual GUI checklist:")
+      print("Stage C, Step 6 manual GUI checklist:")
       print("  [ ] The historical TaskCompass window displays a database/validation error for schema 4.")
       print("  [ ] No task workspace or editable task list opens.")
       print("  [ ] After dismissing the error, close the still-running empty window.")
@@ -2860,7 +2868,7 @@ class WindowsRehearsal:
                                 f"{desktopOutput}: {output_excerpt(safeOutput)}")
       if not sys.stdin.isatty():
          raise RuntimeError("Stage 06 GUI observation requires the interactive UCRT64 terminal.")
-      observation = input("Stage 06 GUI result: [P]ass or [F]ail? ").strip().upper()
+      observation = input("Stage C, Step 6 GUI result: [P]ass or [F]ail? ").strip().upper()
       self.save("legacy-desktop-observation.txt", observation + "\n")
       self.require(observation == "P", "Operator reported Stage 06 GUI compatibility failure.")
       after = self.dump(34153, LEGACY_APP, "legacy-desktop-after", rowsOnly=True)
@@ -3314,7 +3322,7 @@ if __name__ == "__main__":
       sys.exit(130)
    except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError,
            subprocess.SubprocessError) as error:
-      print(f"Stage C Windows execution stopped: {error}", file=sys.stderr, flush=True)
+      print(f"Stage C Windows execution stopped: {operator_text(str(error))}", file=sys.stderr, flush=True)
       if STATE_PATH.exists():
          try:
             WindowsRehearsal().print_summary()

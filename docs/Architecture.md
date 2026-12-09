@@ -1,8 +1,8 @@
 # Architecture proposal
 
-## Phase 1.4 approved architecture
+## Milestone 1.4 approved architecture
 
-The [Phase 1.4 specification](phase1.4/Specification.md) extends the shared core
+The [Milestone 1.4 specification](phase1.4/Specification.md) extends the shared core
 with calendar/deadline services and atomic multi-entity task/allocation receipts.
 Allocation owns context, priority and manual rank. The default chronological
 order and the context-first alternative share one manual key. Separate

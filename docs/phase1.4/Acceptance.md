@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# Phase 1.4 manual acceptance
+# Milestone 1.4 manual acceptance
 
 Use the checklist for the named native platform. Each is self-contained and includes
 a copyable report. All checkpoints are **NOT RUN** at Stage A.

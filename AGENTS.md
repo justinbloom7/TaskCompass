@@ -10,6 +10,32 @@ than silently introducing architectural or scope changes.
 
 ## Design baseline and conventions
 
+### Progression terminology
+
+Use this hierarchy in plans, progress reports, approvals, tests, documentation,
+and operator-facing output:
+
+- **Milestone** is the highest level and is identified numerically, for example
+  Milestone 1.4. Prefer “Milestone” over “Phase”. Existing filenames and
+  identifiers containing `Phase` remain unchanged when they are interfaces or
+  historical references.
+- **Stage** is the next level and is identified alphabetically, for example
+  Stage C.
+- **Step** is a numbered subdivision of a stage, for example Step 7. The eight
+  numbered validation operations within Milestone 1.4 Stage C are Steps 1–8,
+  not Stages 1–8.
+- Further subdivisions use hierarchical decimal numbering, such as Step 7.1 or
+  Step 7.1.1. Add decimal subdivisions as needed without introducing another
+  named progression level.
+
+When recording earlier material that used different labels, identify those
+labels as historical terminology and map them to this hierarchy. Preserve
+historical evidence and machine-readable names, requirement identifiers,
+filenames, paths, checkpoint identifiers, command-line options, and serialized
+status fields when renaming could break compatibility or invalidate evidence.
+Do not change milestone scope, stage weights, acceptance criteria, or behavior
+as part of terminology corrections.
+
 Review the relevant authoritative design documents before changes:
 
 - [Requirements](docs/Requirements.md).

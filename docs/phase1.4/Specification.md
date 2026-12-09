@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# Phase 1.4 approved specification
+# Milestone 1.4 approved specification
 
-This is the frozen design for schema 4 and the Phase 1.4 desktop. The
+This is the frozen design for schema 4 and the Milestone 1.4 desktop. The
 [implementation record](../milestones/Phase1.4.md) distinguishes this design
 from delivered behavior. Requirement IDs identify the contracts below and
 remain stable. The [verification matrix](Verification.md) assigns stable
@@ -279,7 +279,7 @@ coverage IDs to individual behaviors.
 
 The [schema and migration contract](Migration.md) defines **R12.1–R12.6**.
 
-## Scope deferred from Phase 1.4
+## Scope deferred from Milestone 1.4
 
 Automatic recurrence rules/generation and repeatable termination; task
 dependencies, related tasks and next actions; planning periods/sprints/quarters;

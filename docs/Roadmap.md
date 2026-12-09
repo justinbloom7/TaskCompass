@@ -1,14 +1,26 @@
 # Implementation roadmap
 
-Current status (2026-12-04). **Phase 1.3 was formally accepted by the owner on 2026-12-04 on Linux and native Windows MSYS2 UCRT64.**
+Current status (2026-12-09). **Milestone 1.3 was formally accepted by the owner on 2026-12-04 on Linux and native Windows MSYS2 UCRT64.**
 Stages A–G are complete, with combined offline results of 32/32 on Linux
 and 34/34 on Windows, four integrated GUI checkpoints per platform and
 accepted primary Stage F database validation on both. The
-[Phase 1.3 record](milestones/Phase1.3.md#2026-12-04--formal-phase-13-acceptance)
+[Milestone 1.3 record](milestones/Phase1.3.md#2026-12-04--formal-phase-13-acceptance)
 preserves the original failed runs, recovery evidence and seven deferred
-database scenarios. [Phase 1.4 Stage A](milestones/Phase1.4.md) is
-formally accepted. Stage B is also accepted. Stage C has an offline schema
-4 candidate with the approved persisted-date migration policy and awaits native rehearsals.
+database scenarios. Milestone 1.4 Stages A and B are formally accepted. Stage C
+native Steps 1–8 passed on Linux and Windows, including the targeted Linux
+Step 7 reader DDL denial probe. All recorded acceptance checks now pass;
+formal Stage C acceptance remains pending the owner's decision. See the
+[Milestone 1.4 acceptance reconciliation](milestones/Phase1.4.md#2026-12-09--final-stage-c-acceptance-reconciliation).
+
+## Progression terminology
+
+Use **Milestone** for the numbered project level, **Stage** for an alphabetic
+subdivision, **Step** for a numbered subdivision of a stage, and decimal
+numbering for further subdivisions (for example, Milestone 1.4, Stage C,
+Step 7. Earlier records may retain their historical wording; in Milestone 1.4
+the old “Stages 01–08” refer to current Steps 1–8 within Stage C. Filenames,
+evidence paths, checkpoint keys and other compatibility-sensitive identifiers
+retain their original names.
 
 Historical status (2026-11-22): **Phase1.2 FORMALLY ACCEPTED by the owner on Linux
 and Windows**, including completed B7.1–B7.9 and B7.10 reconciliation. E1's accepted
@@ -72,7 +84,7 @@ core, later mobile SQLite and Linux/Windows bidirectional synchronization servic
 Keep one document per milestone under `docs/milestones/`, named `Phase<version>.md`.
 Each records its status, prerequisites/evidence, scope, implementation plan, safety
 and approval gates, tests/completion criteria, and actual results/remaining work.
-Create documents as milestones are planned; keep this roadmap as the cross-phase
+Create documents as milestones are planned; keep this roadmap as the cross-milestone
 overview and requirements/architecture as the shared design baseline.
 
 - [Phase 1.1 — Persistent Task Foundation](milestones/Phase1.1.md): implementation report, validation evidence and
@@ -84,7 +96,7 @@ overview and requirements/architecture as the shared design baseline.
 - [Phase 1.4 — Dates, Scheduling, Filtering and Task Presentation](milestones/Phase1.4.md)
   records stage status, evidence and authorization.
 
-| Phase | Intended delivery | Dependencies / principal exit gate |
+| Milestone | Intended delivery | Dependencies / principal exit gate |
 | --- | --- | --- |
 | 0 | Initial architecture/organization review | Recorded requirements and single-parent ownership decisions. |
 | 0.1 (accepted) | Desktop technology prototype | Owner accepted; Linux/Windows build, GUI launch and MariaDB diagnostics reported successful. |

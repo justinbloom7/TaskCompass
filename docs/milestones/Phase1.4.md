@@ -1,17 +1,25 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# Phase 1.4 — Dates, Scheduling, Filtering and Task Presentation
+# Milestone 1.4 — Dates, Scheduling, Filtering and Task Presentation
+
+Terminology note: this milestone document and earlier execution records were
+written before the repository-wide hierarchy was adopted. Their historical
+“Phase 1.4” labels identify Milestone 1.4, and their numbered “Stage 01–08”
+labels identify current Steps 1–8 within Stage C. Existing evidence paths,
+checkpoints and command names retain their original spelling.
 
 ## Current status
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
-Stage C Linux native rehearsal **passed through Stage 08** on
-MariaDB 10.5.29. Native Windows Stage C Stages 01–08 are owner-reported
+Milestone 1.4 Stage C Linux native rehearsal **passed through Step 8** on
+MariaDB 10.5.29. Windows Milestone 1.4 Stage C Steps 1–8 are owner-reported
 **PASS**. Stage C acceptance reconciliation found one evidence gap: Linux
-Stage 07 did not issue the raw reader `CREATE TABLE` denial probe that the
-reviewed cross-platform runbook calls for; Windows Stage 07 did. Accepted
-weighted progress remains 12% pending that targeted check and formal owner
-acceptance. Stage 05 completed the
+Step 7 did not issue the raw reader `CREATE TABLE` denial probe that the
+reviewed cross-platform runbook calls for; Windows Step 7 did. Accepted
+weighted progress remains 12%. The approved probe attempt stopped before DDL
+because the generated reader password was not available; a separate account
+password reset approval is now required. Formal owner acceptance remains
+pending. Step 5 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
@@ -64,7 +72,7 @@ absent. Protected operations require their own explicit approval.
 | --- | ---: | --- | --- | --- |
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
-| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Stages 01–08 PASS on both; Linux Stage 07 reader DDL evidence gap; acceptance pending |
+| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Steps 1–8 PASS on both; Linux Step 7 reader DDL evidence gap; acceptance pending |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused T03 | NOT RUN |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
@@ -3813,23 +3821,24 @@ formal milestone acceptance.
 
 ## 2026-12-09 — Final Stage C acceptance reconciliation
 
+This section uses the adopted hierarchy: Milestone 1.4, Stage C, Steps 1–8.
+Earlier dated entries preserve their original numbered “Stage” wording as
+historical execution terminology; it maps to the corresponding numbered Step.
+
 ### Reconciliation result
 
-Stage C implementation, recorded automated checks, and both native eight-stage
+Stage C implementation, recorded automated checks, and both native eight-step
 checkpoint sequences are complete. Linux ran on MariaDB 10.5.29. Windows ran
-on MariaDB 13.0.2 under MSYS2 UCRT64. The owner reports all Windows Stages
-01–08 PASS; final Stage 07/08 results and the Stage 06 manual GUI P are
+on MariaDB 13.0.2 under MSYS2 UCRT64. The owner reports all Windows Steps
+1–8 PASS; final Steps 7/8 results and the Step 6 manual GUI P are
 recorded below and in the preceding chronological entries.
 
-One specific evidence discrepancy remains before I recommend formal
-acceptance. Linux Stage 07 directly tested reader UPDATE denial and verified
-the reader had only SELECT, but did not issue the separate raw reader
-`CREATE TABLE` attempt. The reviewed native runbook calls for direct DDL
-denial on both platforms. Windows Stage 07 includes this attempt, checks
-MariaDB error 1142 or 1044, verifies the table is absent, and compares rows
-before/after. This does not invalidate either reported Stage 07 PASS
-checkpoint; it leaves Linux cross-platform DDL evidence incomplete. A targeted
-Linux check is the smallest way to close it. No native tests were rerun for
+The owner authorized and ran one targeted Linux reader DDL denial probe to
+close the only evidence discrepancy. Its recorded output and preserved
+evidence report MariaDB error 1142, unchanged SELECT-only grants, an absent
+target table and matching logical rows before/after. Together with the
+previously reported Linux and Windows Steps 1–8 PASS, all Stage C acceptance
+checks now have passing evidence. No other native tests were run or needed for
 this reconciliation.
 
 ### Requirements and evidence reconciliation
@@ -3837,12 +3846,12 @@ this reconciliation.
 | Stage C acceptance area | Required behavior | Reconciled evidence and status |
 | --- | --- | --- |
 | Schema 4 source, manifest and diagrams (R03, R06.3, R07 persistence, R12.1) | Migration 004 and cumulative diagrams agree; preserve 001–003 and legacy evidence. | Implemented; focused schema/migration/backup suites and generated artifact checks are recorded above. Cumulative validation recorded 16 tables, 173 columns, 38 SQL FKs and two logical links. PASS. |
-| Native prerequisites, isolation and schema 3 sources (Stages 01–03) | Pin source/tools; verify isolated identities/grants; bootstrap empty and populated schema 3 fixtures. | Linux 01–03 PASS in the consolidated native record. Windows 01–03 PASS in owner-reported summaries. No development or user database is a target. PASS. |
-| Backup, restoration and migration planning (Stage 04; T12/T13) | Checksummed backups, independent restores, ordered logical equality, source-plan and backup binding. | Linux records schema 3 backups, independent restores and matching plan/seal evidence. Windows Stage 04 PASS is owner-reported. Local Linux Stage 06 source/restored row dumps both hash to `7d3b25fe791ec5077ff191836b9671a98e528c78c96dc673d763d8141d94d8d0`; schema 4 backup hash matches `51b568d7ca866aa2f18fbb7b88561fc17b72370e5a619756695f6f9c3e6c6c19`. PASS. |
-| DDL compatibility, transformation and repeat refusal (Stage 05; T12) | Both strict modes, expansion/rollback probes, schema 4 migration, source preservation, outcome verification and duplicate invocation refusal. | Linux focused gate recorded both modes and all 22 rollback probes; Stage 05 migrated empty/populated fixtures and verified outcomes. Windows Stage 05 PASS is owner-reported. PASS. |
-| Constraints and least privilege (Stage 07; T03/T13.15) | CHECK/FK/unique constraints, exact expected errors, scoped grants, unauthorized-write rejection and unchanged rows. | Linux Stage 07 has 27 probe SQL artifacts and directly tests reader UPDATE denial; milestone evidence expressly says no raw reader DDL was issued. Windows Stage 07 PASS is owner-reported and its runner includes reader CREATE denial, table-absence and row checks. Linux direct DDL item pending. |
-| Compatibility and manual test (Stage 06; T12.18–T12.19) | Schema 4 restore; historical migrator and desktop refuse schema 4 before workspace opens; preserve rows. | Linux verified historical migrator refusal and independent restore. Windows Stage 06 PASS includes owner-observed GUI P: validation error shown, no editable workspace, empty window closed. PASS, owner-reported on Windows. |
-| Invalid source and interruption recovery (Stage 08; T12.10, T13.06–T13.20) | Reject invalid source before journal reservation; test seven interruption/publication boundaries; reject verify/replay without changing fixture state; preserve evidence. | Linux `08-evidence/complete.txt` records Stages 05–08 passed; evidence contains seven retained interrupted dumps and replay-refusal outputs, with committed publication separately verified. Windows final continuation reached port 34151 and ended with Stages 01–08 PASS; summary: `build-phase14-native-windows/evidence/08-resume-after-first-refusal-20261209T054915Z-12060/summary.json`. Windows result is owner-reported. PASS. |
+| Native prerequisites, isolation and schema 3 sources (Steps 1–3) | Pin source/tools; verify isolated identities/grants; bootstrap empty and populated schema 3 fixtures. | Linux Steps 1–3 PASS in the consolidated native record. Windows Steps 1–3 PASS in owner-reported summaries. No development or user database is a target. PASS. |
+| Backup, restoration and migration planning (Step 4; T12/T13) | Checksummed backups, independent restores, ordered logical equality, source-plan and backup binding. | Linux records schema 3 backups, independent restores and matching plan/seal evidence. Windows Step 4 PASS is owner-reported. Local Linux source/restored row dumps from Step 6 both hash to `7d3b25fe791ec5077ff191836b9671a98e528c78c96dc673d763d8141d94d8d0`; schema 4 backup hash matches `51b568d7ca866aa2f18fbb7b88561fc17b72370e5a619756695f6f9c3e6c6c19`. PASS. |
+| DDL compatibility, transformation and repeat refusal (Step 5; T12) | Both strict modes, expansion/rollback probes, schema 4 migration, source preservation, outcome verification and duplicate invocation refusal. | Linux focused gate recorded both modes and all 22 rollback probes; Step 5 migrated empty/populated fixtures and verified outcomes. Windows Step 5 PASS is owner-reported. PASS. |
+| Constraints and least privilege (Step 7; T03/T13.15) | CHECK/FK/unique constraints, exact expected errors, scoped grants, unauthorized-write rejection and unchanged rows. | Linux Step 7 has 27 probe SQL artifacts and directly tests reader UPDATE denial. The additional targeted Linux reader CREATE attempt reports MariaDB error 1142; SELECT-only grants remained exact, the table is absent before/after, and row dumps match. Windows Step 7 PASS is owner-reported and its runner includes reader CREATE denial, table-absence and row checks. PASS on both. |
+| Compatibility and manual test (Step 6; T12.18–T12.19) | Schema 4 restore; historical migrator and desktop refuse schema 4 before workspace opens; preserve rows. | Linux verified historical migrator refusal and independent restore. Windows Step 6 PASS includes owner-observed GUI P: validation error shown, no editable workspace, empty window closed. PASS, owner-reported on Windows. |
+| Invalid source and interruption recovery (Step 8; T12.10, T13.06–T13.20) | Reject invalid source before journal reservation; test seven interruption/publication boundaries; reject verify/replay without changing fixture state; preserve evidence. | Linux `08-evidence/complete.txt` records Steps 5–8 passed; evidence contains seven retained interrupted dumps and replay-refusal outputs, with committed publication separately verified. Windows final continuation reached port 34151 and ended with Steps 1–8 PASS; summary: `build-phase14-native-windows/evidence/08-resume-after-first-refusal-20261209T054915Z-12060/summary.json`. Windows result is owner-reported. PASS. |
 
 Automated tests are not repeated here. Prior entries record focused migration,
 schema, backup, storage, codec, constraints, SQL-preview and Windows
@@ -3855,14 +3864,14 @@ other.
 - Linux workspaces, fixtures, backups and failure records remain under
   `build-phase14-native-linux.061MET5D/`,
   `build-phase14-native-resume.H0VIHFwa/` and the other dated build roots. The
-  final Linux resume root is about 1.9 GB and contains Stage 05–08 evidence,
+  final Linux resume root is about 1.9 GB and contains Steps 5–8 evidence,
   including `08-evidence/complete.txt`. Read-only hashing confirmed the
   recorded Stage 06 backup checksum and identical source/restored row dumps.
   No evidence, fixture or backup was deleted or modified for this review.
 - The Windows evidence directory is on the owner’s Windows host and was not
   accessible from this Linux workspace. Windows statuses, the 17,557-byte
-  Stage 07 `evidence/07/after-constraints.sql` backup, Stage 08 summary path,
-  and Stage 06 GUI P are owner-reported. I did not independently inspect
+  Step 7 `evidence/07/after-constraints.sql` backup, Step 8 summary path,
+  and Step 6 GUI P are owner-reported. I did not independently inspect
   Windows hashes or database contents. Earlier failed attempts remain in the
   chronology; recovery used separate continuation evidence and preserved the
   original Stage 08 failure evidence.
@@ -3870,10 +3879,9 @@ other.
   not authorize migration of a development/user database; target-specific live
   migration remains governed by Stage L and separate approval. Stages D–L
   implementation remains pending. No Stage D work began.
-- The only Stage C acceptance gap identified is the targeted Linux reader DDL
-  check described above. No other Stage C blocker or unapproved scope change
-  was found. Existing approved Phase 1.4 deferrals remain unchanged; this
-  review adds none.
+- No remaining Stage C acceptance evidence gap or unapproved scope change was
+  identified. Existing approved Milestone 1.4 deferrals remain unchanged;
+  this review adds none.
 
 ### Windows infrastructure lessons for later stages
 
@@ -3905,14 +3913,15 @@ the database acceptance checks. Carry these practices into later Windows work:
    continuation followed this rule by rechecking port 34145 and continuing
    only with untouched fault fixtures.
 
-### Approval Requested — targeted Linux Stage 07 DDL probe
+### Historical first attempts — targeted Linux Step 7 DDL probe
 
-Approve one additional native Linux check to close the documented Stage 07
-cross-platform evidence gap before formal Stage C acceptance. The only target
-is the existing isolated Phase 1.4 schema 4 reader fixture on loopback port
-34152 from `build-phase14-native-resume.H0VIHFwa`. The guarded procedure will
-revalidate fixture identity, server, datadir, schema and exact reader grant;
-capture table/row state; then issue exactly:
+The owner approved one additional native Linux check to close the documented
+Step 7 cross-platform evidence gap before formal Stage C acceptance. Its only
+target is the existing isolated Milestone 1.4 schema 4 reader fixture on
+loopback port 34152 at
+`build-phase14-native-resume.H0VIHFwa/r/34152`. Before connecting, the guarded
+procedure must revalidate the fixture identity, server, datadir, schema and
+exact reader grant; capture table/row state; then issue exactly:
 
 ```sql
 CREATE TABLE ReaderDdlDenied (id INT);
@@ -3920,14 +3929,139 @@ CREATE TABLE ReaderDdlDenied (id INT);
 
 as `taskcompass_phase14_read`. Expected result is MariaDB permission error
 1142 or 1044, followed by a metadata check that the table is absent and an
-unchanged logical-row comparison. If the statement unexpectedly succeeds or
-any precondition differs, stop and preserve state; never attempt cleanup.
-This performs no migration, restore, grant change, fixture replacement or
-development/user database access. The remaining risk is an unexpected grant
-allowing table creation; the procedure detects it and preserves evidence
-instead of dropping the table. No successful native test or unrelated
-regression will be repeated.
+unchanged logical-row comparison against
+`07-evidence/schema4-after-probes-rows.sql`. If the statement unexpectedly
+succeeds or any precondition differs, stop and preserve state; never attempt
+cleanup. This performs no migration, restore, grant change, fixture
+replacement or development/user database access. The approved operation
+creates only its evidence output under a new evidence directory; it preserves
+all fixtures, backups, prior success/failure evidence and account grants.
 
-Formal Stage C acceptance and the 13-point progress increase (12% to 25%)
-remain pending this check and the owner’s explicit acceptance. Stage D is not
-authorized and will not begin as part of this reconciliation.
+Before the attempt, the fixture was verified from its saved marker,
+read-account identity and grant record, and was cleanly stopped. The approved
+command used the shared readiness adapter to start the same fixture against
+its existing datadir. It then failed at reader authentication with MariaDB's
+logged error `Access denied for user 'taskcompass_phase14_read'@'127.0.0.1'
+(using password: YES)`. The approved `CREATE TABLE` statement was not issued;
+no account, grant or database contents were changed by the attempt. The
+original reader password was generated only in memory by the completed Step 7
+runner and was not saved, so the owner did not set or retain it.
+
+The failed attempt is preserved at
+`build-phase14-native-resume.H0VIHFwa/07-evidence/reader-ddl-denial-20261209T081947Z-383870/`.
+Its `stop.txt` records the authentication command failure; the fixture's
+`server.log` contains the MariaDB access-denied diagnostic, and `readiness.log`
+records the guarded restart. The attempt left the fixture PID/socket markers
+and logs intact. A post-attempt listener check could not be completed from the
+restricted shell because `ss` returned `Cannot open netlink socket: Operation
+not permitted`; no further readiness, restart or database action was taken.
+
+The one-purpose guarded command remains:
+
+```bash
+python3 scripts/phase14/linux-step7-reader-ddl-probe.py
+```
+
+It is run from the repository root, prompts without echoing the password, and
+uses a fresh `07-evidence/reader-ddl-denial-*` directory. It cannot be used
+successfully with the lost generated credential. The script has passed syntax
+compilation; the recorded attempt accessed only the isolated fixture and
+stopped before the target DDL.
+
+No successful native test or unrelated regression will be repeated. No
+development/user database will be accessed or migrated.
+
+### Owner approved — reset isolated Linux reader password for Step 7
+
+The original reader secret is unrecoverable. Approval is requested to change
+only the password for `taskcompass_phase14_read`@`127.0.0.1` on the isolated
+fixture at port 34152, then run the single previously approved reader DDL
+denial probe. The database, schema, account grants, fixture files and all
+existing evidence remain untouched except for the account password and fresh
+probe evidence. No privilege or schema repair is included.
+
+After approval, the guarded operation will first revalidate the existing
+fixture process, listener, datadir, MariaDB/schema identity, account and
+SELECT-only grants; verify the MariaDB general log is disabled; and confirm
+the target table is absent and logical rows match the sealed baseline. It will
+then apply this account-only statement using an owner-chosen password entered
+securely and passed through SQL input, never a command argument or log:
+
+```sql
+ALTER USER 'taskcompass_phase14_read'@'127.0.0.1' IDENTIFIED BY '<owner-chosen password>';
+```
+
+The operation will verify the grants are unchanged, authenticate as the reader,
+issue exactly `CREATE TABLE ReaderDdlDenied (id INT);`, require MariaDB error
+1142 or 1044, and verify table absence and unchanged rows. It will preserve
+fresh output and stop on any unexpected state or error without cleanup or
+replay. The old random password cannot be restored because it was not retained;
+the owner-chosen password must be retained securely if needed later. This
+The owner approved the isolated password reset and probe on 2026-12-09. During
+the guarded attempt, readiness verified the expected port 34152 process and
+the admin checks confirmed the expected server, disabled general log,
+SELECT-only reader grant, absent target table and baseline rows. The command
+then stopped before password entry or account mutation because the execution
+environment did not provide an interactive terminal; its `getpass` prompt
+could not safely accept input. The follow-up read-only check confirmed PID
+384026 running `/usr/sbin/mariadbd` with the recorded `server.cnf` and listening
+on `127.0.0.1:34152`. The temporary marker-path disturbance caused by the
+restricted-shell readiness attempt was repaired by restoring the exact PID and
+socket markers after verifying that live process/listener identity. No
+password reset or DDL was executed. The script now checks for an interactive
+terminal before prompting, so it stops cleanly instead of showing a traceback.
+The second attempt's evidence is preserved at
+`build-phase14-native-resume.H0VIHFwa/07-evidence/reader-ddl-denial-20261209T083219Z-394464/`,
+including the admin row dump matching the sealed baseline. Its historical
+attempt ended with a `getpass` EOF traceback before the script's stop-record
+handler was added; the first restricted-shell timeout evidence remains at
+`build-phase14-native-resume.H0VIHFwa/07-evidence/reader-ddl-denial-20261209T082702Z-2/`.
+
+The approved command must be run in the owner's native Linux interactive
+terminal, where the owner can enter a new password without echo:
+
+```bash
+python3 scripts/phase14/linux-step7-reader-ddl-probe.py
+```
+
+It performs the approved password reset and the one DDL denial probe in the
+same guarded invocation. No other tests or database operations are authorized.
+
+### 2026-12-09 — Repository terminology standardization
+
+Added the permanent Milestone/Stage/Step hierarchy to `AGENTS.md` and the
+roadmap. Updated current Milestone 1.4 specification, migration contract,
+verification matrix, manual acceptance checklist and native rehearsal to use
+the hierarchy. Updated the current reconciliation and status summary while
+retaining historical logs and the `Phase1.4.md`, `01`–`08` script, evidence
+directory and checkpoint-key names. Core requirements, architecture and data
+model headings now call the numbered project level a Milestone. The Windows
+Stage C console now labels numbered operations “Stage C, Step N”; persisted
+status fields, recovery comparisons and evidence names remain unchanged.
+
+Validation performed: `git diff --check`; Python AST parsing of
+`scripts/phase14/WindowsExecution.py`; and focused checks of its operator label
+formatter for one step, a step range and an alphabetic stage. All passed. No
+application build, database operation or native/regression test was performed
+for terminology changes. The one-purpose probe script received a Python
+syntax compilation check; its native result is owner-reported PASS and its
+saved evidence was inspected read-only.
+
+### Superseding targeted Step 7 result and formal acceptance request
+
+The owner ran `python3 scripts/phase14/linux-step7-reader-ddl-probe.py` in a
+native Linux terminal. It reported PASS at
+`build-phase14-native-resume.H0VIHFwa/07-evidence/reader-ddl-denial-20261209T083540Z-397162/`.
+The saved summary reports expected MariaDB error 1142, table absence before
+and after, unchanged rows and the sealed baseline hash. Saved grant output
+retains only SELECT on the fixture schema; its password hash is redacted. The
+explicit acceptance gaps are closed. The earlier authentication/readiness/
+prompt failures and their separate evidence directories remain in the report
+as history; they do not change the successful final result.
+
+**Approval Requested — formal Stage C acceptance.** Confirm acceptance of
+Milestone 1.4, Stage C based on the reconciled implementation, automated
+checks, Linux and Windows native Steps 1–8, Windows Step 6 manual compatibility
+check and the targeted Linux Step 7 probe. On acceptance, record accepted
+Milestone 1.4 progress as 25% (from 12%). No database migration or Stage D
+implementation is included or authorized by this request.
