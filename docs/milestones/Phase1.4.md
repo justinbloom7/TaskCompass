@@ -6,8 +6,8 @@
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
-MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–07 are
-owner-reported **PASS**; Stage 08 is **NOT RUN**. Stage 05 completed the
+MariaDB 10.5.29. Native Windows Stage C Stages 01–08 are owner-reported
+**PASS**. Stage 05 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
@@ -3793,3 +3793,16 @@ checkout, rerun:
 This update is not yet validated on native Windows. The 38-test package suite,
 Python compilation, wrapper `bash -n`, and `git diff --check` are the required
 local checks for this correction; no database was accessed by Codex.
+
+### 2026-12-09 — Owner-reported native Windows Stage 08 PASS
+
+The owner reran `./scripts/phase14/08-windows-recovery.sh
+--resume-after-first-refusal`. The continuation reached the final fault fixture
+on port 34151 and completed with Stages 01–08 all reported PASS. The automated
+summary path reported by the owner is
+`build-phase14-native-windows/evidence/08-resume-after-first-refusal-20261209T054915Z-12060/summary.json`.
+This is owner-reported native Windows evidence; Codex did not access the
+Windows evidence directory or database. The prior failures and recovery
+history above remain part of the record. Stage C formal acceptance remains
+pending; this report records the Stage 08 result and does not itself grant
+formal milestone acceptance.
