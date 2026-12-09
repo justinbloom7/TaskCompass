@@ -3731,3 +3731,41 @@ the report; this entry records the provided final summary and backup evidence
 metadata without claiming unseen individual probe output. Codex did not access
 the Windows evidence directory or database. Stage 08 and Stage C formal
 acceptance remain pending.
+
+### 2026-12-09 — Owner-reported native Windows Stage 08 first-refusal mismatch
+
+The owner reports Stages 01–07 PASS and Stage 08 FAIL at
+`refuse-incomplete-34145`. The expected exit code was 1, and the command did
+exit 1 with `Uninitialized, partial, or unexpected schema. Use the reviewed
+migration/recovery procedure.` This confirms the intended fail-closed refusal
+of the partially altered schema. The assertion had expected the later
+`Unexpected migration attempt` diagnostic, which cannot be reached while
+`MigrationRunner::verify()` rejects the partial physical schema first. The
+failure is in Stage 08's expected diagnostic, not evidence that this refusal
+failed.
+
+The local Stage 08 runner now expects the partial-schema refusal and has a
+targeted `--resume-after-first-refusal` continuation. Before continuing, it
+checks the exact Stage 08 evidence, Stage 01–07 PASS checkpoints, source/build
+ancestry, the sealed Stage 04 backup, the recorded step-3 interruption state
+on port 34145, and the absence of artifacts showing that later fault ports
+started. It preserves the original `evidence/08` and uses a new evidence
+directory. The continuation rechecks port 34145 without restoring its schema
+or replaying migration, compares its read-only dump before and after refusal,
+and then runs only the untouched fault cases on ports 34146–34151. Any mismatch
+stops the continuation before those cases. The ordinary Stage 08 fault matrix
+also now expects the partial-schema refusal for incomplete interruptions.
+
+After publishing the source correction to the clean native Windows checkout,
+run exactly:
+
+```bash
+./scripts/phase14/08-windows-recovery.sh --resume-after-first-refusal
+```
+
+Do not rerun Stage 08 normally or restore/replay port 34145. This continuation
+has not yet been validated on native Windows; the owner-reported refusal and
+the offline checks are distinct evidence. Local offline validation passed:
+`python3 tests/Phase14WindowsPackageTests.py` (37 tests), Python compilation of
+the runner and package tests, `bash -n scripts/phase14/08-windows-recovery.sh`,
+and `git diff --check`. No database was accessed by Codex.

@@ -78,6 +78,7 @@ FOCUSED_CASES = ("duplicate-scheduled", "duplicate-unallocated", "duplicate-cont
                  "preference-duplicate-application")
 FAULTS = {34145: (-3, 3), 34146: (17, 10), 34147: (11, 11), 34148: (12, 12),
           34149: (-10, 12), 34150: (15, 14), 34151: (16, 14)}
+STAGE08_PARTIAL_SCHEMA_REFUSAL = b"Uninitialized, partial, or unexpected schema"
 STAGES = {
    1: ("Build and prerequisites", ()),
    2: ("Isolated fixture provisioning", (1,)),
@@ -3030,8 +3031,13 @@ class WindowsRehearsal:
       attempts = self.sql(34154, READER, "SELECT COUNT(*) FROM MigrationAttempt WHERE version=4;",
                           "corrupt-source-no-attempt")
       self.require(attempts == b"0\n", "Corrupt source reserved a schema 4 attempt.")
+      self.stage08_fault_matrix(list(FAULTS.items()), populated)
+
+   def stage08_fault_matrix(self, faultItems, populated):
+      backup = Path(populated["backup"])
+      backupHash = populated["backupSha256"]
       restoredPlan = Path(populated["restoredPlan"])
-      for port, (fault, expectedStep) in FAULTS.items():
+      for port, (fault, expectedStep) in faultItems:
          if port == 34145:
             self.shutdown_and_replace(port, "g08")
          self.restore(port, backup, backupHash, f"fault-{port}")
@@ -3060,12 +3066,170 @@ class WindowsRehearsal:
             self.cli(port, READER, f"verify-committed-{port}", "--verify", "--to-version", "4")
             refusalText = b"Required schema version is unavailable"
          else:
-            refusalText = b"Unexpected migration attempt"
+            refusalText = STAGE08_PARTIAL_SCHEMA_REFUSAL
             self.cli(port, READER, f"refuse-incomplete-{port}", "--verify", expected=1,
                      contains=refusalText)
          self.cli(port, WRITER, f"refuse-replay-{port}", *args[:-2], expected=1, contains=refusalText)
          after = self.dump(port, READER, f"interrupted-after-refusal-{port}")
          self.require(digest(before) == digest(after), f"Refusal changed interrupted fixture {port}.")
+
+   def resume_stage08_after_first_refusal(self):
+      """Resume the fault matrix after its first refusal-message expectation mismatch."""
+      self.check_platform()
+      self.stage = 8
+      self.load_state()
+      record = self.status(8)
+      reason = record.get("reason", "")
+      self.require(record.get("status") == "FAIL"
+                   and reason.startswith("refuse-incomplete-34145: exit 1, expected 1:")
+                   and STAGE08_PARTIAL_SCHEMA_REFUSAL.decode("ascii") in reason,
+                   "Stage 08 is not at the reviewed first incomplete-refusal diagnostic checkpoint.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active or interrupted stage lock exists; preserve and inspect it.")
+      for number in range(1, 8):
+         self.require(self.status(number).get("status") == "PASS" and self.verify_completed_stage(number),
+                      f"Stage {number:02d} is not a verified PASS checkpoint.")
+      currentPin = self.assert_run_pin()
+      for pinKey in ("sourceRevision", "buildRevision"):
+         pin = self.state.get(pinKey)
+         self.require(pin and checked_process(["git", "merge-base", "--is-ancestor", pin, currentPin],
+                                              cwd=REPO, tag=f"Stage 08 resume {pinKey} ancestry check").returncode == 0,
+                      f"Current source is not descended from the recorded {pinKey}.")
+      changed = git_changed_paths(self.state["sourceRevision"], currentPin)
+      self.require(not (changed - APPROVED_SOURCE_CHANGES),
+                   f"Stage 08 resume includes unreviewed source paths: {sorted(changed - APPROVED_SOURCE_CHANGES)}")
+      self.require(self.state.get("fixtureGenerations", {}).get("34145") == "g08"
+                   and all(self.state.get("fixtureGenerations", {}).get(str(port)) == "g03"
+                           for port in (34142, 34146, 34147, 34148, 34149, 34150, 34151, 34154)),
+                   "Stage 08 fixture generation mapping differs from the first-refusal checkpoint.")
+
+      priorEvidence = self.stage_path(8)
+      self.require(priorEvidence.is_dir() and not priorEvidence.is_symlink(),
+                   "Original Stage 08 evidence directory is missing or unsafe.")
+      for path in priorEvidence.rglob("*"):
+         self.require(not path.is_symlink(), f"Stage 08 evidence contains a symbolic/reparse entry: {path}")
+      def evidence_file(name):
+         path = priorEvidence / name
+         self.require(path.is_file() and not path.is_symlink(),
+                      f"Stage 08 first-refusal evidence is missing or unsafe: {name}")
+         return path
+
+      populated = self.source_record(34142)
+      backup = Path(populated["backup"])
+      backupHash = populated["backupSha256"]
+      self.require(digest(backup) == backupHash,
+                   "Stage 08 reviewed schema 3 backup changed; preserve and inspect.")
+      self.require(evidence_file("restore-invalid-source-34154.sql").read_bytes() == backup.read_bytes()
+                   and evidence_file("empty-before-invalid-source-34154.out").read_bytes() == b"0\t0\t0\t0\n",
+                   "Stage 08 corrupt-source fixture restore evidence differs from the reviewed checkpoint.")
+      corruption = evidence_file("inject-reviewed-source-corruption.sql").read_bytes()
+      self.require(b"UPDATE LocalChange SET immutablePayload='{}'" in corruption
+                   and b"43140000-0000-4000-8000-000000000009" in corruption,
+                   "Stage 08 source-corruption SQL differs from its reviewed fixture.")
+      corruptRefusal = (evidence_file("reject-corrupt-source.out").read_bytes()
+                        + evidence_file("reject-corrupt-source.err").read_bytes())
+      self.require(b"matching change record" in corruptRefusal
+                   and evidence_file("corrupt-source-no-attempt.out").read_bytes() == b"0\n",
+                   "Stage 08 corrupt-source refusal checkpoint is incomplete.")
+
+      restore = evidence_file("restore-fault-34145.sql")
+      self.require(restore.read_bytes() == backup.read_bytes()
+                   and evidence_file("empty-before-fault-34145.out").read_bytes() == b"0\t0\t0\t0\n",
+                   "Stage 08 port 34145 restore evidence differs from the reviewed backup.")
+      plan = evidence_file("fault-plan-34145.out")
+      sealPath = evidence_file("fault-seal-34145.json")
+      seal = json.loads(sealPath.read_text(encoding="utf-8"))
+      self.require(self.review.readPlan(plan)["port"] == 34145
+                   and seal.get("sourcePort") == 34145
+                   and seal.get("planSha256") == digest(plan)
+                   and seal.get("restoredPlanSha256") == populated["restoredPlanSha256"]
+                   and seal.get("backupSha256") == backupHash,
+                   "Stage 08 port 34145 plan/backup seal differs from its reviewed source.")
+      interruptOutput = (evidence_file("interrupt-34145.out").read_bytes()
+                         + evidence_file("interrupt-34145.err").read_bytes())
+      self.require(b"checkpoint -3" in interruptOutput,
+                   "Stage 08 port 34145 interruption evidence lacks the expected checkpoint.")
+      expectedState = b"3\trunning\n0\n0\n"
+      self.require(evidence_file("interrupt-state-34145.out").read_bytes() == expectedState,
+                   "Stage 08 port 34145 journal evidence differs from the recorded step-3 interruption.")
+      partialRefusal = (evidence_file("refuse-incomplete-34145.out").read_bytes()
+                        + evidence_file("refuse-incomplete-34145.err").read_bytes())
+      self.require(STAGE08_PARTIAL_SCHEMA_REFUSAL in partialRefusal
+                   and not (priorEvidence / "refuse-replay-34145.out").exists()
+                   and not (priorEvidence / "interrupted-after-refusal-34145.sql").exists(),
+                   "Stage 08 port 34145 did not stop at the exact incomplete-refusal checkpoint.")
+      before = evidence_file("interrupted-before-refusal-34145.sql")
+      beforeSeal = evidence_file("interrupted-before-refusal-34145.sha256").read_text(encoding="utf-8")
+      self.require(beforeSeal == f"{digest(before)}  {before.name}\n",
+                   "Stage 08 port 34145 pre-refusal dump checksum does not match.")
+      for port in tuple(FAULTS)[1:]:
+         prefixes = (f"empty-before-fault-{port}", f"restore-fault-{port}", f"fault-plan-{port}",
+                     f"fault-seal-{port}", f"interrupt-{port}", f"journal-catalog-{port}")
+         self.require(not any(path.is_file() and any(path.name.startswith(prefix) for prefix in prefixes)
+                              for path in priorEvidence.rglob("*")),
+                      f"Stage 08 evidence shows later fault port {port} already started; preserve it.")
+
+      resumeName = "08-resume-after-first-refusal-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) \
+                   + f"-{os.getpid()}"
+      self.evidence = BASE / "evidence" / resumeName
+      self.evidence.mkdir(parents=True, exist_ok=False)
+      priorFailures = list(record.get("priorFailures", []))
+      priorFailures.append({key: record[key] for key in ("status", "startedAt", "finishedAt", "reason")
+                            if key in record} | {
+                               "evidenceDirectory": "08",
+                               "evidenceSha256AtResume": tree_hashes(priorEvidence),
+                           })
+      self.state["stages"]["8"] = {"status": "RUNNING", "priorFailures": priorFailures,
+                                    "resumeEvidenceDirectory": resumeName,
+                                    "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+      self.state["sourceRevision"] = currentPin
+      self.save_state()
+      self.lockPath.mkdir()
+      with (self.lockPath / "owner.json").open("x", encoding="utf-8", newline="\n") as stream:
+         json.dump({"stage": 8, "processId": os.getpid(), "sourceRevision": currentPin}, stream, sort_keys=True)
+         stream.write("\n")
+      self.save("first-refusal-checkpoint.json", json.dumps({
+         "failedEvidence": "08",
+         "failedEvidenceSha256": tree_hashes(priorEvidence),
+         "faultPort": 34145,
+         "fault": -3,
+         "lastCompletedStep": 3,
+         "schema4VersionPublished": False,
+         "recovery": "repeat refusal checks and continue with untouched fault ports 34146-34151",
+         "restoreReplayedForPort34145": False,
+      }, indent=3, sort_keys=True) + "\n")
+      try:
+         self.ready(8)
+         populated = self.source_record(34142)
+         beforeCurrent = self.dump(34145, READER, "resume-before-refusal-34145")
+         self.require(digest(beforeCurrent) == digest(before),
+                      "Port 34145 changed since its interrupted-schema pre-refusal dump.")
+         observed = self.sql(34145, READER,
+            "SELECT lastCompletedStep,attemptState FROM MigrationAttempt WHERE version=4; "
+            "SELECT COUNT(*) FROM SchemaMigration WHERE version=4; SELECT COUNT(*) FROM Allocation;",
+            "resume-interrupt-state-34145")
+         self.require(observed == expectedState,
+                      f"Port 34145 no longer matches the saved interruption state: {observed!r}.")
+         self.cli(34145, READER, "resume-refuse-incomplete-34145", "--verify", expected=1,
+                  contains=STAGE08_PARTIAL_SCHEMA_REFUSAL)
+         seal = json.loads(sealPath.read_text(encoding="utf-8"))
+         args = ["--apply", "--to-version", "4", "--reviewed-plan", str(plan),
+                 "--expected-plan-sha256", seal["planSha256"], "--reviewed-backup", str(backup),
+                 "--expected-backup-sha256", seal["backupSha256"], "--interrupt-004-at", "-3"]
+         self.cli(34145, WRITER, "resume-refuse-replay-34145", *args[:-2], expected=1,
+                  contains=STAGE08_PARTIAL_SCHEMA_REFUSAL)
+         afterCurrent = self.dump(34145, READER, "resume-after-refusal-34145")
+         self.require(digest(beforeCurrent) == digest(afterCurrent),
+                      "Read-only refusal checks changed interrupted port 34145.")
+         self.stage08_fault_matrix(list(FAULTS.items())[1:], populated)
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError,
+              subprocess.SubprocessError) as error:
+         self.finish(8, "FAIL", error)
+         self.print_summary()
+         raise
+      else:
+         self.finish(8, "PASS")
+         self.print_summary()
 
    def execute(self, number):
       self.run(number)
@@ -3091,12 +3255,16 @@ def parse_execution_request(arguments):
    if arguments and arguments[0] == "--resume-stage06-desktop-check" \
          and arguments[1:] in ([], ["--verbose"]):
       return "--resume-stage06-desktop-check", None, len(arguments) == 2
+   if arguments and arguments[0] == "--resume-stage08-after-first-refusal" \
+         and arguments[1:] in ([], ["--verbose"]):
+      return "--resume-stage08-after-first-refusal", None, len(arguments) == 2
    if arguments and arguments[0] in {f"{value:02d}" for value in STAGES} \
          and arguments[1:] in ([], ["--verbose"]):
       return "stage", int(arguments[0]), len(arguments) == 2
    raise ValueError("Provide a numbered stage 01–08, --recover-stage02-g03, "
                     "--recover-stage05-ddl-gate, --resume-stage06-after-shutdown, "
-                    "--resume-stage06-after-restores, or --resume-stage06-desktop-check, "
+                    "--resume-stage06-after-restores, --resume-stage06-desktop-check, "
+                    "or --resume-stage08-after-first-refusal, "
                     "optionally followed by --verbose.")
 
 
@@ -3127,6 +3295,9 @@ def main():
       return
    if action == "--resume-stage06-desktop-check":
       WindowsRehearsal(verbose=verbose).resume_stage06_desktop_check()
+      return
+   if action == "--resume-stage08-after-first-refusal":
+      WindowsRehearsal(verbose=verbose).resume_stage08_after_first_refusal()
       return
    runner = WindowsRehearsal(verbose=verbose)
    runner.run(number)

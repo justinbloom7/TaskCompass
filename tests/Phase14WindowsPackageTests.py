@@ -123,6 +123,13 @@ class WindowsPackageTests(unittest.TestCase):
          ("--resume-stage06-after-restores", None, True))
       self.assertEqual(execution.parse_execution_request(["--resume-stage06-desktop-check"]),
                        ("--resume-stage06-desktop-check", None, False))
+      self.assertEqual(execution.parse_execution_request(["--resume-stage08-after-first-refusal"]),
+                       ("--resume-stage08-after-first-refusal", None, False))
+      self.assertEqual(execution.parse_execution_request(
+         ["--resume-stage08-after-first-refusal", "--verbose"]),
+         ("--resume-stage08-after-first-refusal", None, True))
+      stage08Wrapper = (ROOT / "scripts/phase14/08-windows-recovery.sh").read_text(encoding="utf-8")
+      self.assertIn("--resume-after-first-refusal", stage08Wrapper)
       wrapper = (ROOT / "scripts/phase14/recover-windows-stage06.sh").read_text(encoding="utf-8")
       self.assertIn("--resume-desktop-check", wrapper)
       with self.assertRaises(ValueError):
