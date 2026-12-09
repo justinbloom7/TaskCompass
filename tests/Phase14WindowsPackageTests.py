@@ -876,6 +876,8 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertIn("restore-schema4-{port}.sql", recovery)
       self.assertIn("resume-verify-schema4-{port}", recovery)
       self.assertIn("digest(source) == digest(restored)", recovery)
+      self.assertIn("Fixture marker lacks taskcompass_phase14_read identity on 34153.", recovery)
+      self.assertIn("account = LEGACY_USER if port == 34153 else READER", recovery)
 
    def testInitializedDataAclGuardAllowsOnlyApprovedPhase14Generations(self):
       guard = (ROOT / "scripts/phase13/windows-db-guard.ps1").read_text(encoding="utf-8")

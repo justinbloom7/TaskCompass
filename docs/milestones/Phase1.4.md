@@ -3619,3 +3619,39 @@ Local offline validation for this correction passed:
 These checks do not establish native Windows behavior. No build, database
 connection, restart, restore, migration, or live Stage 06 continuation was run
 by Codex.
+
+### 2026-12-09 — Owner-reported Stage 06 continuation account mismatch
+
+The owner ran the post-restore continuation. The saved restore checks passed
+and the shared readiness path confirmed the fixtures on ports 34142, 34144,
+34152, and 34153 were already running. It stopped before the legacy checks with
+`Fixture marker lacks taskcompass_phase14_read identity on 34153.` This is a
+continuation defect: port 34153 is the Phase 1.3 compatibility fixture and its
+recorded read-capable account is `taskcompass_phase13_test` (`LEGACY_USER`),
+not the Phase 1.4 `READER` account. The preceding continuation made only
+read-only readiness checks, schema verification, and row dumps before stopping;
+it did not replay any restore.
+
+The local continuation now selects `LEGACY_USER` for read-only schema
+verification and row comparison on port 34153, and still uses `READER` on
+34144 and 34152. It accepts this one exact prior account-mismatch failure as a
+retry checkpoint, retains its evidence, and repeats the read-only verification
+under a fresh evidence directory. The restore helper remains unreachable from
+this continuation. This correction is local and has not been published or
+verified natively.
+
+After publishing this correction to the clean Windows checkout, run the same
+command:
+
+```bash
+./scripts/phase14/recover-windows-stage06.sh --resume-after-restores
+```
+
+Do not run Stage 06 or `--resume-after-shutdown`. Codex did not connect to or
+modify a database. Stage 06 remains FAIL; Stages 07–08 remain NOT RUN pending
+the native continuation and interactive desktop checklist.
+
+Local offline checks after this correction passed: the 36-test
+`python3 tests/Phase14WindowsPackageTests.py` suite, Python compilation of the
+runner and package tests, `bash -n scripts/phase14/recover-windows-stage06.sh`,
+and `git diff --check`. Native Windows validation is pending.

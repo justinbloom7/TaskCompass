@@ -1315,9 +1315,22 @@ class WindowsRehearsal:
       self.stage = 6
       self.load_state()
       record = self.status(6)
-      self.require(record.get("status") == "FAIL"
-                   and "unexpected keyword argument 'old'" in record.get("reason", ""),
+      legacyKeywordFailure = "unexpected keyword argument 'old'" in record.get("reason", "")
+      knownLegacyAccountFailure = record.get("reason") == \
+         "Fixture marker lacks taskcompass_phase14_read identity on 34153."
+      self.require(record.get("status") == "FAIL" and (legacyKeywordFailure or knownLegacyAccountFailure),
                    "Stage 06 is not at the reviewed post-restore legacy-option failure checkpoint.")
+      if knownLegacyAccountFailure:
+         priorResume = record.get("postRestoreResumeEvidenceDirectory")
+         self.require(isinstance(priorResume, str)
+                      and re.fullmatch(r"06-post-restore-resume-\d{8}T\d{6}Z-\d+", priorResume),
+                      "Stage 06 account-check failure lacks its recorded read-only continuation evidence.")
+         priorResumePath = BASE / "evidence" / priorResume
+         self.require(priorResumePath.is_dir() and not priorResumePath.is_symlink(),
+                      "Prior Stage 06 read-only continuation evidence is missing or unsafe.")
+         for path in priorResumePath.rglob("*"):
+            self.require(not path.is_symlink(),
+                         f"Prior Stage 06 continuation evidence contains a symbolic/reparse entry: {path}")
       self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
                    "An active or interrupted stage lock exists; preserve state and inspect it.")
       self.require(all(self.status(number).get("status") == "PASS" for number in range(1, 6)),
@@ -1402,7 +1415,8 @@ class WindowsRehearsal:
       priorFailures = list(record.get("priorFailures", []))
       priorFailures.append({key: record[key] for key in
                             ("status", "startedAt", "finishedAt", "reason", "retryEvidenceDirectory",
-                             "stage06RecoveryEvidenceDirectory") if key in record})
+                             "stage06RecoveryEvidenceDirectory", "postRestoreResumeEvidenceDirectory")
+                            if key in record})
       self.state["stages"]["6"] = {"status": "RUNNING", "priorFailures": priorFailures,
                                     "retryEvidenceDirectory": retryName,
                                     "stage06RecoveryEvidenceDirectory": recoveryName,
@@ -1427,9 +1441,10 @@ class WindowsRehearsal:
          self.ready(6)
          source = self.dump(34142, READER, "resume-schema4-source-rows", rowsOnly=True)
          for port in (34144, 34152, 34153):
-            self.cli(port, READER, f"resume-verify-schema4-{port}", "--verify", "--to-version", "4",
+            account = LEGACY_USER if port == 34153 else READER
+            self.cli(port, account, f"resume-verify-schema4-{port}", "--verify", "--to-version", "4",
                      contains=b"Schema 4 verified")
-            restored = self.dump(port, READER, f"resume-schema4-restored-rows-{port}", rowsOnly=True)
+            restored = self.dump(port, account, f"resume-schema4-restored-rows-{port}", rowsOnly=True)
             self.require(digest(source) == digest(restored),
                          f"Live schema 4 fixture {port} differs from the verified source rows.")
          self.stage06_legacy_compatibility()
