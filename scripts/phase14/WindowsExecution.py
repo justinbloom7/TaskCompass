@@ -142,6 +142,28 @@ def shutdown_log_observation(raw):
            "lastLine": lines[-1] if lines else ""}
 
 
+def read_safe_log(path, *, optional=False):
+   """Read a log path safely and report the specific filesystem failure."""
+   if path.is_symlink():
+      raise RuntimeError(f"Log path is a symbolic link: {path}")
+   if not path.exists():
+      if optional:
+         return None
+      raise RuntimeError(f"Required launcher log does not exist: {path}")
+   if not path.is_file():
+      raise RuntimeError(f"Log path is not a regular file: {path}")
+   try:
+      return path.read_bytes()
+   except OSError as error:
+      reason = error.strerror or str(error)
+      raise RuntimeError(f"Cannot read log {path}: {reason}") from None
+
+
+def read_optional_safe_log(path):
+   """Read auxiliary server.log when present; --console's launcher log is authoritative."""
+   return read_safe_log(path, optional=True)
+
+
 def status_summary(state):
    result = {}
    for number in STAGES:
@@ -1696,17 +1718,18 @@ class WindowsRehearsal:
          raise RuntimeError("Failed fixture did not shut down cleanly; preserve generation f.")
       consoleLog = oldInstance.root / "launcher.log"
       serverLog = oldInstance.root / "server.log"
-      self.require(consoleLog.is_file() and not consoleLog.is_symlink()
-                   and serverLog.is_file() and not serverLog.is_symlink(),
-                   "Fixture launcher/server log is missing or unsafe; preserve generation f.")
-      rawConsoleLog = consoleLog.read_bytes()
-      rawServerLog = serverLog.read_bytes()
+      rawConsoleLog = read_safe_log(consoleLog)
+      rawServerLog = read_optional_safe_log(serverLog)
+      self.progress(f"Fixture 34140 shutdown logs: launcher.log captured ({len(rawConsoleLog)} bytes); "
+                    f"server.log {'captured' if rawServerLog is not None else 'absent (optional with --console)' }.")
       self.save("shutdown-34140-launcher.log", rawConsoleLog)
-      self.save("shutdown-34140-server.log", rawServerLog)
+      if rawServerLog is not None:
+         self.save("shutdown-34140-server.log", rawServerLog)
       logObservation = shutdown_log_observation(rawConsoleLog)
       logObservation["shutdownLogSource"] = "launcher.log (--console redirects messages to stdout/stderr)"
+      logObservation["serverLogPresent"] = rawServerLog is not None
       logObservation["serverLogShutdownCompleteMarkerPresent"] = \
-         shutdown_log_observation(rawServerLog)["shutdownCompleteMarkerPresent"]
+         shutdown_log_observation(rawServerLog)["shutdownCompleteMarkerPresent"] if rawServerLog is not None else False
       self.require(logObservation["shutdownCompleteMarkerPresent"],
                    "Console launcher log lacks a normal shutdown marker; preserve generation f and inspect captured logs.")
       logObservation.update({"shutdownCommandReturned": True, "listenerAbsent": True,
@@ -1854,17 +1877,18 @@ class WindowsRehearsal:
       self.db.save(self.evidence / "prior-active-stage-owner.json", priorLock)
       consoleLog = failedInstance.root / "launcher.log"
       serverLog = failedInstance.root / "server.log"
-      self.require(consoleLog.is_file() and not consoleLog.is_symlink()
-                   and serverLog.is_file() and not serverLog.is_symlink(),
-                   "Fixture launcher/server log is missing or unsafe; preserve generation f.")
-      rawConsoleLog = consoleLog.read_bytes()
-      rawServerLog = serverLog.read_bytes()
+      rawConsoleLog = read_safe_log(consoleLog)
+      rawServerLog = read_optional_safe_log(serverLog)
+      self.progress(f"Preserved fixture shutdown logs: launcher.log captured ({len(rawConsoleLog)} bytes); "
+                    f"server.log {'captured' if rawServerLog is not None else 'absent (optional with --console)' }.")
       self.save("shutdown-34140-launcher.log", rawConsoleLog)
-      self.save("shutdown-34140-server.log", rawServerLog)
+      if rawServerLog is not None:
+         self.save("shutdown-34140-server.log", rawServerLog)
       observation = shutdown_log_observation(rawConsoleLog)
       observation["shutdownLogSource"] = "launcher.log (--console redirects messages to stdout/stderr)"
+      observation["serverLogPresent"] = rawServerLog is not None
       observation["serverLogShutdownCompleteMarkerPresent"] = \
-         shutdown_log_observation(rawServerLog)["shutdownCompleteMarkerPresent"]
+         shutdown_log_observation(rawServerLog)["shutdownCompleteMarkerPresent"] if rawServerLog is not None else False
       observation.update({"priorExecutionReported": "Failed fixture shutdown was not confirmed; preserve generation f.",
                           "shutdownCommandWasAcknowledgedByPriorExecution": True,
                           "listenerAbsent": True, "pidFileAbsent": True, "fixtureProcessAbsent": True,
@@ -2447,17 +2471,18 @@ class WindowsRehearsal:
          raise RuntimeError(f"Fixture {port} did not shut down cleanly; preserve its datadir.")
       consoleLog = old.root / "launcher.log"
       serverLog = old.root / "server.log"
-      self.require(consoleLog.is_file() and not consoleLog.is_symlink()
-                   and serverLog.is_file() and not serverLog.is_symlink(),
-                   f"Fixture {port} launcher/server log is missing or unsafe; preserve its datadir.")
-      rawConsoleLog = consoleLog.read_bytes()
-      rawServerLog = serverLog.read_bytes()
+      rawConsoleLog = read_safe_log(consoleLog)
+      rawServerLog = read_optional_safe_log(serverLog)
+      self.progress(f"Fixture {port} shutdown logs: launcher.log captured ({len(rawConsoleLog)} bytes); "
+                    f"server.log {'captured' if rawServerLog is not None else 'absent (optional with --console)' }.")
       self.save(f"shutdown-{port}-launcher.log", rawConsoleLog)
-      self.save(f"shutdown-{port}-server.log", rawServerLog)
+      if rawServerLog is not None:
+         self.save(f"shutdown-{port}-server.log", rawServerLog)
       logObservation = shutdown_log_observation(rawConsoleLog)
       logObservation["shutdownLogSource"] = "launcher.log (--console redirects messages to stdout/stderr)"
+      logObservation["serverLogPresent"] = rawServerLog is not None
       logObservation["serverLogShutdownCompleteMarkerPresent"] = \
-         shutdown_log_observation(rawServerLog)["shutdownCompleteMarkerPresent"]
+         shutdown_log_observation(rawServerLog)["shutdownCompleteMarkerPresent"] if rawServerLog is not None else False
       self.require(logObservation["shutdownCompleteMarkerPresent"],
                    f"Fixture {port} console launcher log lacks a normal shutdown marker; preserve its datadir.")
       logObservation.update({"shutdownCommandReturned": True, "listenerAbsent": True,

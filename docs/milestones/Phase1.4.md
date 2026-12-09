@@ -7,7 +7,8 @@
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
 MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–05 are
-owner-reported **PASS**; Stages 06–08 are **NOT RUN**. Stage 05 completed the
+owner-reported **PASS**; Stage 06 is owner-reported **FAIL**; Stages 07–08 are
+**NOT RUN**. Stage 05 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
@@ -3462,3 +3463,58 @@ Windows command. Stage 05 is now **PASS**. Stage 06–08 Windows validation and
 Stage C formal acceptance remain pending. Earlier Stage 05 failures and the
 preflight-only legacy checkpoint stop are retained above as historical
 evidence.
+
+### 2026-12-09 — Owner-reported native Windows Stage 06 stop
+
+The owner reports that `./scripts/phase14/06-windows-compatibility.sh` stopped
+in its pre-restore shutdown guard for fixture 34144. The command had passed
+source revision/clean-checkout checks, verified the embedded Migration 004,
+authenticated to the intended isolated fixture, and saved the schema 4 source
+backup `evidence/06/schema4-34142.sql` (52,941 bytes). `SHUTDOWN` then returned;
+the subsequent guard observed no fixture process and no listener. It stopped
+with `Fixture 34144 launcher/server log is missing or unsafe; preserve its
+datadir.` No replacement fixture was created, no restore was started, and
+Stage 06 reports FAIL; Stages 07–08 did not run. The provided excerpt does not
+identify which log path was absent, and Codex did not inspect the Windows
+evidence directory or access the database.
+
+**Confirmed guard defect; exact trigger remains unconfirmed:** the Windows adapter launches MariaDB with
+`--console` and redirects stdout/stderr to `launcher.log`. MariaDB's Windows
+`--console` behavior makes this the authoritative log; `server.log` is a
+configured `log-error` path and may not be created in console mode. The Stage
+06 guard incorrectly required both files before it would inspect the launcher
+log. Since the excerpt does not distinguish which file was missing, this is a
+plausible explanation of the observed stop, not proof that `server.log` was
+the missing path. The guard now requires the launcher log, reads `server.log` only if present,
+rejects a symlink or non-file at that optional path, and records its presence
+and marker status. The same logic was applied to the shared shutdown and
+Stage 02 stopped-fixture evidence paths so their behavior agrees with the
+documented log routing. The source edits are local and not yet published or
+verified natively.
+
+Do not rerun Stage 06 against this stopped fixture as-is: its checkpoint is
+FAIL, and the current run has no reviewed continuation path. Preserve the
+34144 datadir and all Stage 06 evidence. After review/publication, inspect the
+preserved fixture directory listing and raw `launcher.log`/`server.log` to
+confirm which file triggered the original guard; then prepare a reviewed
+recovery/continuation plan before any fixture restart or restoration. No
+database restart, restore, migration, or destructive operation is authorized
+by this report. Stage 06 remains FAIL pending that review; Stage 07–08 remain
+NOT RUN.
+
+The focused local check `python3 tests/Phase14WindowsPackageTests.py` ran 34
+tests and passed. `python3 -m py_compile scripts/phase14/WindowsExecution.py
+tests/Phase14WindowsPackageTests.py` and `git diff --check` also passed. The
+new offline regression covers absent/present auxiliary `server.log` and
+rejects symlink paths. These checks do not verify native Windows log capture,
+the preserved Stage 06 evidence, or permit resuming its failed database
+checkpoint. No application build or database operation was run.
+
+The follow-up diagnostic refinement distinguishes a missing required
+`launcher.log`, a symbolic link, a non-regular file, and an OS read failure,
+including the affected path and OS error text where available. The run also
+reports launcher log byte count and explicitly says when optional `server.log`
+is absent. Regression coverage now checks missing required log, absent and
+present optional log, symlink rejection, and directory rejection. The same
+34-test package suite, Python compilation, and whitespace check passed again
+after this refinement. Native Windows behavior remains unverified.

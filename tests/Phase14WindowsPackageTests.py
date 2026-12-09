@@ -493,6 +493,23 @@ class WindowsPackageTests(unittest.TestCase):
          b"server startup\r\n2026-12-06 Shutdown complete\r\nWindows final log line\r\n")
       self.assertTrue(details["shutdownCompleteMarkerPresent"])
       self.assertEqual(details["lastLine"], "Windows final log line")
+      with tempfile.TemporaryDirectory() as temporary:
+         root = Path(temporary)
+         absent = root / "server.log"
+         self.assertIsNone(execution.read_optional_safe_log(absent))
+         launcher = root / "launcher.log"
+         with self.assertRaisesRegex(RuntimeError, "Required launcher log does not exist"):
+            execution.read_safe_log(launcher)
+         absent.write_bytes(b"auxiliary log\n")
+         self.assertEqual(execution.read_optional_safe_log(absent), b"auxiliary log\n")
+         absent.unlink()
+         absent.symlink_to(root / "missing-target")
+         with self.assertRaisesRegex(RuntimeError, "symbolic link"):
+            execution.read_optional_safe_log(absent)
+         directory = root / "not-a-log"
+         directory.mkdir()
+         with self.assertRaisesRegex(RuntimeError, "not a regular file"):
+            execution.read_safe_log(directory)
       source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
       self.assertIn("def resume_stage02_after_shutdown(self):", source)
       self.assertIn('self.adapter.ps("process-status", port=priorProcessId)', source)
