@@ -6,8 +6,8 @@
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
-MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–06 are
-owner-reported **PASS**; Stages 07–08 are **NOT RUN**. Stage 05 completed the
+MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–07 are
+owner-reported **PASS**; Stage 08 is **NOT RUN**. Stage 05 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
@@ -3720,3 +3720,14 @@ editable workspace, and closing the empty window. The script completed with
 Stages 01–06 PASS and Stages 07–08 NOT RUN. This is owner-reported native
 Windows evidence; Codex did not access the Windows evidence files or database.
 The prior Stage 06 failures and their recovery history remain documented above.
+
+### 2026-12-09 — Owner-reported native Windows Stage 07 PASS
+
+The owner reports Stage 07 completed successfully. The final output recorded
+the port 34152 fixture as already running, captured the 17,557-byte
+`evidence/07/after-constraints.sql` backup, and summarized Stages 01–07 as
+PASS with Stage 08 NOT RUN. The full earlier probe output was not included in
+the report; this entry records the provided final summary and backup evidence
+metadata without claiming unseen individual probe output. Codex did not access
+the Windows evidence directory or database. Stage 08 and Stage C formal
+acceptance remain pending.
