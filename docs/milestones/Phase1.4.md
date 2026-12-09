@@ -10,8 +10,8 @@ checkpoints and command names retain their original spelling.
 
 ## Current status
 
-**Stages A, B and C formally accepted. Stage D implementation is underway;
-accepted weighted progress remains 25%.**
+**Stages A, B and C formally accepted. Stage D Steps 1–4 are complete and
+submitted for formal acceptance; accepted weighted progress remains 25%.**
 Linux and Windows Stage C Steps 1–8 passed; the supplemental Linux Step 7
 reader DDL denial probe also passed. The formal acceptance and all earlier
 failures/recovery history are recorded at the end of this document. Step 5 completed the
@@ -68,7 +68,7 @@ absent. Protected operations require their own explicit approval.
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
 | C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Accepted 2026-12-09; Linux and Windows Steps 1–8 PASS; supplemental Linux Step 7 DDL probe PASS |
-| D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03; native DB adapter checkpoint pending separate approval | IMPLEMENTATION IN PROGRESS; accepted weight not yet counted |
+| D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03 and approved native Linux adapter probe; formal owner acceptance | VALIDATION COMPLETE; AWAITING ACCEPTANCE; accepted weight not yet counted |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
 | G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | NOT RUN |
@@ -4126,9 +4126,9 @@ The proposed operation is limited to one additive probe on that fixture:
    enforcement. Capture a fresh logical row backup and table counts first.
 2. Build only with
    `cmake --build build --target TaskCompassPhase14AllocationProbe -j2`.
-   Run it with the existing Phase 1.4 secret-vault wrapper and explicit
-   `TASKCOMPASS_PHASE14_TEST_DB_*` configuration; do not place the password in
-   command arguments or logs.
+   Run `python3 scripts/phase14/linux-allocation-adapter-probe.py` from native
+   Linux. It prompts with `getpass`, passes the password only through the
+   probe process environment, and never writes it to evidence or logs.
 3. The probe verifies schema 4, unique-marker absence and baseline counts. It
    injects a failure after the Task insert and requires transaction rollback
    with all four table counts unchanged. Then it creates one dated Task and
@@ -4159,9 +4159,9 @@ fixture write was made during implementation.
 | Step | Implementation status | Validation/evidence |
 | --- | --- | --- |
 | 1 — Domain contracts | Implemented. Added Allocation state and resolved-date contracts, per-record validation, effective-date calculation, and final workspace validation for task/context/replacement relationships, active/completed invariants, NULL-context uniqueness, historical/tombstone exclusion, and implicit eligibility. | `AllocationTests` covers active/completed state, duplicate unallocated/scheduled rows, distinct dates/contexts, tombstones, and implicit deadline rules. |
-| 2 — Persistence and workspace | Implemented. Added schema 4 Allocation table/column mapping, date formatting, allocation decoding, schema 4 receipt payload/target binding, and revision/CAS writes. Schema 2/3 mappings remain version-specific. | `WorkspaceCodecTests` checks schema 4 Allocation round trip, rejects it in schema 3, and confirms schema 4 Task payload omits removed priority/order columns. Adapter SQL has compile coverage; native SQL remains pending. |
-| 3 — Atomic creation and invariants | Implemented. New schema 4 Tasks get a separate initial implicit Allocated row when dated, otherwise Unallocated, in the same receipt/transaction. Clearing an implicit deadline atomically changes that row to Unallocated. Undo/redo tombstones/restores Task and Allocation together. Schema 4 completion/reopen remains deferred to Stage E. | `CommandServiceTests` covers atomic workspace receipt, deadline invalidation, transaction-state validation, and coordinated undo/redo. |
-| 4 — Focused validation and requirements reconciliation | Focused Linux checks passed; full acceptance reconciliation is pending the separately approved native adapter probe. | `cmake --build build --target TaskCoreTests AllocationTests CommandServiceTests WorkspaceCodecTests -j2`; `ctest --test-dir build --output-on-failure -R '^(TaskCoreTests|AllocationTests|CommandServiceTests|WorkspaceCodecTests)$'` — 4/4 PASS. `cmake --build build --target TaskCompass -j2` — PASS. `cmake --build build --target TaskCompassPhase14AllocationProbe -j2` — PASS (build only, no DB access). Environment report: `build/validation-notes/environment-2026-12-09T091114.071550_0000-d977c35a.json`. |
+| 2 — Persistence and workspace | Implemented. Added schema 4 Allocation table/column mapping, date formatting, allocation decoding, schema 4 receipt payload/target binding, and revision/CAS writes. Schema 2/3 mappings remain version-specific. | `WorkspaceCodecTests` checks schema 4 Allocation round trip, rejects it in schema 3, and confirms schema 4 Task payload omits removed priority/order columns. The native schema 4 probe passed its persisted adapter write and audit/outbox checks. |
+| 3 — Atomic creation and invariants | Implemented. New schema 4 Tasks get a separate initial implicit Allocated row when dated, otherwise Unallocated, in the same receipt/transaction. Clearing an implicit deadline atomically changes that row to Unallocated. Undo/redo tombstones/restores Task and Allocation together. Schema 4 completion/reopen remains deferred to Stage E. | `CommandServiceTests` covers atomic workspace receipt, deadline invalidation, transaction-state validation, and coordinated undo/redo. The native probe confirmed the adapter operation persisted atomically. |
+| 4 — Focused validation and requirements reconciliation | Focused Linux validation and final Stage D reconciliation complete; awaiting formal owner acceptance. | Focused build/CTest commands and native probe evidence are recorded below. The schema 4 write probe passed once; no broad suite was repeated. |
 
 No broad Stage C native tests or unrelated regression tests were repeated. No
 Stage E implementation or native Windows validation was performed. Accepted
@@ -4171,11 +4171,11 @@ Milestone 1.4 progress remains **25%**.
 
 | Requirement area | Result in this Step set | Boundary |
 | --- | --- | --- |
-| R03.1 identity/ownership and independent revisions | Implemented in domain/workspace and codec; Task and Allocation use separate IDs and allocation task relation is immutable. | Native SQL round trip awaits approval. |
-| R03.2 atomic initial allocation, active/completed invariants, duplicate key handling and history/tombstone exclusions | Implemented for validated proposed state and Task creation; focused tests passed. | Allocation lifecycle commands and completing/reopening tasks belong to Stage E. |
-| R03.3 implicit eligibility, effective date and invalidation on deadline removal | Implemented for initial dated creation and deadline removal; focused tests passed. | Additional allocation lifecycle transitions remain Stage E. |
+| R03.1 identity/ownership and independent revisions | Implemented in domain/workspace and codec; Task and Allocation use separate IDs and allocation task relation is immutable. | Native adapter write confirmed distinct persisted Task/Allocation IDs and schema 4 receipt binding. PASS. |
+| R03.2 atomic initial allocation, active/completed invariants, duplicate key handling and history/tombstone exclusions | Implemented for validated proposed state and Task creation; focused tests passed. | Native injected failure left all four tracked table counts unchanged and the failed Task ID absent; success added exactly one row to each expected table. Allocation lifecycle commands and task completion/reopen belong to Stage E. PASS for Step D scope. |
+| R03.3 implicit eligibility, effective date and invalidation on deadline removal | Implemented for initial dated creation and deadline removal; focused tests passed. | Native row verified as a separate implicit Allocated row with no scheduled date. Additional allocation lifecycle transitions remain Stage E. PASS for Step D scope. |
 | R03.4 effective-time authority | Existing Stage B `effectiveSchedule` remains the authority; no independent scheduled-time field was introduced. | No repeated Stage B tests. |
-| T03.01–T03.23 | Domain checks, command creation, state validation and codec cases have focused coverage as listed above; effective-time checks remain accepted Stage B evidence. | Full storage-adapter behavior is not yet accepted pending the native probe; this Step set does not implement T04/T05 lifecycle behavior. |
+| T03.01–T03.23 | Domain checks, command creation, state validation and codec cases have focused coverage as listed above; effective-time checks remain accepted Stage B evidence. | Native adapter checks pass for the Step D Task/Allocation creation path. This Step set does not implement the remaining T04/T05 lifecycle behavior. |
 
 ### Stage C lessons applied
 
@@ -4188,12 +4188,238 @@ comparison, and preservation of all prior evidence. Native Windows execution
 remains deferred to Stage E. These controls address Stage C readiness,
 checkpoint, diagnostic and narrow-recovery failures.
 
-**Approval Requested — one additive Linux schema 4 adapter probe.** Approve the
-single operation described above on the existing isolated Stage C fixture
-34152. It will add one Task, one Allocation and their matching receipt/outbox
-rows after verifying that rollback injection leaves baseline counts unchanged.
-No account/grant/schema/migration change, deletion, fixture replacement,
-development/user database access, broad test run or Windows test is requested.
-On approval, Stage D Step 4 can finish its adapter verification and final
-acceptance report; accepted Milestone 1.4 progress stays 25% pending formal
-Stage D acceptance.
+**Superseded approval checkpoint — approved and completed once.** The owner
+approved one additive Linux schema 4 adapter probe on the existing isolated
+fixture 34152. It completed successfully as recorded in the final Step D
+acceptance report below. No migration, fixture replacement, development/user
+database access, Windows validation or unrelated test run occurred.
+
+### 2026-12-09 — Authorized probe execution attempt (not run)
+
+The owner approved the single additive Linux schema 4 adapter probe against the
+existing isolated fixture on port 34152, including pre/post logical row
+snapshots, rollback verification, exact additive record checks and preservation
+of all evidence. The initial shared readiness check found the fixture stopped.
+Its first restart attempt was blocked by sandbox networking (`Cannot open
+netlink socket: Operation not permitted`; MariaDB reported `Can't create IP
+socket: Operation not permitted`). The failed attempt is retained in
+`build-phase14-native-resume.H0VIHFwa/r/34152/launcher.log` and
+`readiness.log`. The same shared readiness path then restarted and verified
+the identity-marked fixture under elevated execution; no data directory,
+account, grant or schema was changed.
+
+The one-shot runner was prepared to verify the saved fixture marker, migrator
+identity and exact grant, take a fresh row-only backup, compare it to the sealed
+pre-probe baseline, invoke `TaskCompassPhase14AllocationProbe` once, and take
+a post-run backup even if the probe returned failure. It reached a secure
+`getpass` prompt for the existing isolated migrator account. No approved secret
+vault contains that account's password, and no password was supplied through
+chat or the command line. The process was interrupted at that prompt before
+authentication, backup creation or any database operation. The local
+interactive runner is now available at
+`scripts/phase14/linux-allocation-adapter-probe.py`; it reuses the one securely
+entered password for the before/after backups and single probe invocation.
+Therefore the probe has **not run**, no probe evidence directory was created, and no probe
+rows were written. The prepared probe refuses to repeat if its unique marker is
+present; do not rerun until the owner can supply the password through a local
+interactive secure prompt. The approved operation remains exactly one run; no
+additional authorization is needed for that same operation.
+
+The runner’s Python syntax check (`python3 -m py_compile
+scripts/phase14/linux-allocation-adapter-probe.py`) and `git diff --check`
+passed. The runner itself has not been executed. Its local execution command is
+`python3 scripts/phase14/linux-allocation-adapter-probe.py`; it creates a fresh
+private evidence directory, verifies the current row dump matches the sealed
+baseline, and after the single probe compares every pre-existing dumped row and
+the exact per-table additions. The owner must run it in a local interactive
+Linux terminal so the existing migrator password can be entered at the hidden
+prompt. The fixture was verified running at the end of this attempt.
+
+Current Step 4 disposition: focused offline checks/builds remain PASS; native
+adapter verification and Stage D requirements reconciliation remain pending.
+Accepted Milestone 1.4 progress remains **25%**. Do not replay a probe or clean
+up records after any unexpected result. No Stage E work or validation began.
+
+### 2026-12-09 — Owner-reported migrator authentication refusals
+
+The owner ran `python3 scripts/phase14/linux-allocation-adapter-probe.py`
+twice. Both attempts stopped with MariaDB `ERROR 1045 (28000): Access denied
+for user 'taskcompass_phase14_migrate'@'127.0.0.1' (using password: YES)`.
+Read-only inspection found each attempt directory contains only the saved
+fixture marker, saved migrator identity and saved migrator grants. Neither has
+an observed live identity, row backup, probe output or summary. Thus neither
+attempt authenticated, captured a backup or executed the adapter probe; no
+probe write occurred. Both directories are preserved at
+`build-phase14-native-resume.H0VIHFwa/step-d-evidence/allocation-probe-20261209T221007Z-15477`
+and
+`build-phase14-native-resume.H0VIHFwa/step-d-evidence/allocation-probe-20261209T221025Z-15491`.
+
+The runner now creates its evidence directory only after live migrator
+identity and exact-grant verification, preventing failed password attempts
+from looking like started probes. Python syntax and whitespace checks passed
+after this edit. The isolated account password cannot be recovered from saved
+identity/grant evidence. Resetting it would change the existing account
+credential, which is outside the current probe authorization; no reset has
+been performed. Stage D Step 4 remains pending that credential or separate
+authorization to reset only this isolated account while retaining its grants.
+
+### 2026-12-09 — Owner-authorized isolated migrator password reset
+
+After the two `ERROR 1045` refusals above, the owner stated that the password
+must be reset because they do not know the original value. This supersedes the
+earlier restriction for exactly one password-only change to
+`taskcompass_phase14_migrate@127.0.0.1` on the existing isolated port 34152.
+The saved schema-scoped grant must remain unchanged. No other account, grant,
+fixture or database is in scope.
+
+The local helper
+`scripts/phase14/linux-reset-allocation-probe-migrator-password.py` is prepared
+to check the saved marker, use the shared readiness path, verify the local
+administrative socket's fixture identity and the account's exact current
+grants, and prompt twice with `getpass` for a user-selected replacement
+password. It sends only an `ALTER USER ... IDENTIFIED BY` statement through
+stdin, suppresses SQL error output that might echo the statement, verifies the
+same grant afterward, and authenticates the new password. It does not save or
+print the password. A reset journal prevents repeating a submitted or verified
+reset automatically. The helper passed `py_compile` and `git diff --check`;
+the owner subsequently ran it locally with the hidden password prompt. Its
+preserved summary reports PASS: the password changed, no password was saved,
+the existing schema grant was preserved, and the new credential authenticated.
+The evidence is
+`build-phase14-native-resume.H0VIHFwa/step-d-evidence/migrator-password-reset-20261209T222021Z-15836`.
+The owner ran:
+
+```sh
+python3 scripts/phase14/linux-reset-allocation-probe-migrator-password.py
+```
+
+After it reports PASS, run the one-shot adapter probe once:
+`python3 scripts/phase14/linux-allocation-adapter-probe.py`. Do not run either
+helper again after an unexpected/submitted reset or probe result; inspect the
+preserved evidence first. The two failed probe-authentication directories and
+all earlier fixtures and evidence remain preserved.
+
+**Superseding Step 4 note:** The owner then ran the adapter probe. Authentication
+succeeded, but the runner stopped before backup or writes because it compared
+the complete `SHOW GRANTS` result (which includes MariaDB's `USAGE` line) to
+the saved schema-only grant file. The reset evidence confirms the schema grant
+was preserved. The adapter runner now uses the existing `ProvisionFixture.py`
+grant verifier, checks the exact expected scoped privileges and permitted
+`USAGE` line, and records redacted grants after authentication. This check
+failure happened before a row backup and before invoking the native probe; no
+probe write occurred. The earlier attempt did not create an evidence directory
+for this grant-check stop; its owner-provided terminal output is recorded here.
+The runner passed `py_compile` and `git diff --check` after the fix. Stage D
+Step 4 remains pending the single adapter probe; accepted progress remains
+**25%**. No Stage E work has started.
+
+## 2026-12-09 — Stage D final acceptance report
+
+**Status:** Stage D Steps 1–4 implementation and authorized validation are
+complete. Submitted for formal owner acceptance. Accepted Milestone 1.4
+progress remains **25%** until acceptance; acceptance will move it to **35%**.
+
+**Implementation files:** `CMakeLists.txt`; `src/application/CommandService.cpp`,
+`ContextCommands.cpp`, `OrganizationCommand.h`, `WorkspaceRepository.h`;
+`src/domain/Allocation.cpp`, `Allocation.h`;
+`src/infrastructure/storage/MariaDbWorkspaceRepository.cpp`,
+`WorkspaceCodec.cpp`, `WorkspaceCodec.h`;
+`tests/AllocationTests.cpp`, `CommandServiceTests.cpp`,
+`MemoryWorkspaceRepository.h`, `Phase14AllocationNativeProbe.cpp`,
+`WorkspaceCodecTests.cpp`. Probe and reset operators added during validation:
+`scripts/phase14/linux-allocation-adapter-probe.py` and
+`scripts/phase14/linux-reset-allocation-probe-migrator-password.py`. Milestone
+and overview records: `docs/milestones/Phase1.4.md`, `docs/Roadmap.md`.
+
+### Step results
+
+| Step | Result | Evidence and scope boundary |
+| --- | --- | --- |
+| 1 — Domain contracts | PASS | Allocation identity, lifecycle/date state, effective-date rules, task/context/replacement links, uniqueness, tombstones and implicit eligibility are implemented and covered by `AllocationTests`. |
+| 2 — Persistence and workspace | PASS | Schema 4 Allocation mapping, Task allocation linkage, receipt/outbox payload mapping and revision/CAS behavior are implemented. `WorkspaceCodecTests` covers schema 4 round-trip and schema 3 exclusion. Native persisted schema 4 writes and receipts passed in the Step 4 probe. No schema migration was run. |
+| 3 — Atomic creation and invariants | PASS | New dated Task and initial implicit Allocated record are committed together; deadline clearing and undo/redo behavior are covered by `CommandServiceTests`. The native probe confirmed rollback and the successful atomic persistence path. Allocation lifecycle commands and task complete/reopen remain Stage E. |
+| 4 — Focused validation and requirements reconciliation | PASS; acceptance requested | Focused Linux tests and the single approved native Linux probe passed. Requirements and boundaries are reconciled below. No broad Stage C suite or unrelated regression tests were repeated. |
+
+### Validation evidence
+
+Focused commands run during Steps 1–4:
+
+```text
+cmake --build build --target TaskCoreTests AllocationTests CommandServiceTests WorkspaceCodecTests -j2
+ctest --test-dir build --output-on-failure -R '^(TaskCoreTests|AllocationTests|CommandServiceTests|WorkspaceCodecTests)$'   # 4/4 PASS
+cmake --build build --target TaskCompass -j2                              # PASS
+cmake --build build --target TaskCompassPhase14AllocationProbe -j2        # PASS; build only
+```
+
+The focused test/build evidence predates the native run and was not repeated.
+The environment report is
+`build/validation-notes/environment-2026-12-09T091114.071550_0000-d977c35a.json`.
+
+The owner ran this command once after the runner fixes:
+
+```text
+python3 scripts/phase14/linux-allocation-adapter-probe.py
+```
+
+The native run used only the existing identity-verified isolated MariaDB
+fixture on `127.0.0.1:34152`, schema `taskcompass_phase14_test`, account
+`taskcompass_phase14_migrate@127.0.0.1`, MariaDB 10.5.29, strict mode and
+enabled FK/CHECK enforcement. Its unique marker was absent before writing. The
+probe result and preserved evidence are:
+
+- Evidence: `build-phase14-native-resume.H0VIHFwa/step-d-evidence/allocation-probe-20261209T222418Z-16074/`.
+- `summary.json`: PASS, exit 0; expected and actual additions both equal one
+  each for `Task`, `Allocation`, `CommandRecord` and `LocalChange`.
+- `probe.stderr`: empty. `probe.stdout` records PASS and baseline counts:
+  Task=10, Allocation=10, CommandRecord=5, LocalChange=5. Post-run counts are
+  therefore 11, 11, 6 and 6 respectively.
+- Injected failure occurred after the root Task write. The probe verified all
+  four table counts unchanged after rollback and confirmed the injected Task
+  ID absent. No partial row from the failed operation remained.
+- Successful records have distinct Task and Allocation IDs, with the initial
+  Allocation in implicit Allocated state and no scheduled date. The schema 4
+  audit and outbox receipt agree and uncertain-commit lookup succeeds. Task ID
+  `24e3d241-2318-458a-a4ff-0f72c379c376`; operation ID
+  `be401dda-498a-47a2-b7af-3af37af9b48a`.
+- Every pre-existing row in the row-only logical dump remains in the post-run
+  dump. The pre-run dump exactly matches the sealed earlier baseline at SHA-256
+  `7d3b25fe791ec5077ff191836b9671a98e528c78c96dc673d763d8141d94d8d0`; the
+  post-run dump is
+  `ebd549f02ba43a525fc0d1c5b98327441db669e051cf419cc3c8f404466f5062`.
+  The per-table comparison found no other rows added, removed or changed.
+- Evidence directory mode is 0700. Its summary SHA-256 is
+  `350abf131137f219c4f0c13cfb02c37a203343be0f1b8602137bee6584a51946`;
+  row-comparison SHA-256 is
+  `4fa05cbcece99b57e6e778f08085abde2e1de06d5afa6bdca44cba4370e216b4`.
+
+The separately owner-authorized password-only reset for the same isolated
+migrator account is recorded above; its summary verifies the existing scoped
+grant stayed unchanged. No migration, schema change, fixture replacement,
+development/user database access or other account/grant modification occurred.
+Failed startup, two authentication refusals, the corrected grant-check stop,
+reset evidence and all prior successful/failed evidence remain preserved. The
+successful probe record has not been cleaned up and must not be replayed.
+
+### Final requirements reconciliation and limitations
+
+R03.1–R03.4 and the Stage D portion of T03.01–T03.23 are implemented and have
+the focused domain/codec/service coverage recorded above. The native adapter
+probe closes the schema 4 persistence gap for the initial Task/Allocation
+creation path, including rollback, audit/outbox and row-preservation behavior.
+Stage B effective-time authority remains the accepted source for R03.4; its
+tests were not repeated.
+
+The following are intentionally deferred to Stage E under the approved plan:
+the remaining Allocation lifecycle commands, completing/reopening Tasks with
+allocations, shared calendar and preferences, native Windows validation and
+Stage E recovery validation. No Stage E implementation has started. Windows
+validation and the broad Stage C native suite were not rerun. No unresolved
+Stage D discrepancy remains; the historical credential and grant-check
+failures were resolved without replaying the native write.
+
+### Approval Requested — formal Stage D acceptance
+
+Approve Milestone 1.4 Stage D Steps 1–4 as complete based on this report and
+the preserved evidence. On approval, Stage D will be marked complete and
+accepted progress will change from **25%** to **35%**. Stage E will remain
+unstarted until separately authorized.

@@ -7,11 +7,11 @@ accepted primary Stage F database validation on both. The
 [Milestone 1.3 record](milestones/Phase1.3.md#2026-12-04--formal-phase-13-acceptance)
 preserves the original failed runs, recovery evidence and seven deferred
 database scenarios. Milestone 1.4 Stages A, B and C are formally accepted;
-accepted progress is 25%. Stage C native Steps 1–8 passed on Linux and
-Windows, including the targeted Linux Step 7 reader DDL denial probe. Stage D
-Steps 1–3 are implemented, with focused Linux validation passed; its required
-native schema 4 adapter probe awaits separate approval. Native Windows
-validation remains deferred to Stage E. See the
+accepted progress remains 25% pending Stage D approval. Stage C native Steps
+1–8 passed on Linux and Windows, including the targeted Linux Step 7 reader
+DDL denial probe. Stage D Steps 1–4 are implemented and validated on Linux,
+including the approved schema 4 adapter probe; the acceptance report awaits
+owner approval. Native Windows validation remains deferred to Stage E. See the
 [Milestone 1.4 Stage D implementation record](milestones/Phase1.4.md#2026-12-09--stage-d-implementation-and-focused-validation).
 
 ## Progression terminology
@@ -106,7 +106,7 @@ overview and requirements/architecture as the shared design baseline.
 | 1.1 (accepted 2026-11-14) | Persistent task foundation with undo from its first edits | Owner accepted Linux/Windows validation, GUI restart/persistence, transaction/history and backup/restore evidence. |
 | 1.2 (source review / validation pending) | Organizational management | B1–B5 source/B6 offline tools delivered; Linux 10.5 isolated integration passed (owner-reported). Windows 13 isolated integration also passed (owner-reported); development migration, narrow privilege validation, GUI and backup/restore remain separate pending gates. |
 | 1.3 | Everyday progress, contexts, numeric priority and drag ordering | 1.1/1.2; context order first, then grouped insertion/atomic moves and undo. |
-| 1.4 (25% accepted) | Dates, scheduling, filtering and task presentation | Stages A–C accepted; Stage D implementation underway with focused Linux checks passed and isolated MariaDB probe awaiting separate approval. Remaining scope: unified allocations, shared calendar and preferences, native validation and recovery. |
+| 1.4 (25% accepted) | Dates, scheduling, filtering and task presentation | Stages A–C accepted; Stage D implementation and focused/native Linux validation complete, awaiting formal acceptance. Remaining scope: Stage E unified allocation lifecycle, shared calendar/preferences, native Windows validation and recovery. |
 | 2 | Recurrence, dependencies, related/next actions | 1.x; stable occurrence identity and preserved instance history. |
 | 3 | Quarter/sprint/week/day planning and period filters | 1.4/2; persisted period ranges and independent objective selections. |
 | 3.1 | Custom task fields | 3 and shared commands/typed filtering; no Task column per custom field. |
