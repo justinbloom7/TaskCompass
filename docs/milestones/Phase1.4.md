@@ -6,10 +6,13 @@
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
-MariaDB 10.5.29. Prior failures remain recorded. Native Windows has not
-been run; the owner has authorized the Windows rehearsal, pending access to
-the native MSYS2 UCRT64/MariaDB 13.0.2 environment. An automated eight-stage
-Windows package is prepared and offline-checked. Stage C formal acceptance and
+MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–04 are
+owner-reported **PASS**, Stage 05 is **FAIL** after a false-negative success
+probe, and Stages 06–08 are **NOT RUN**. The latest reported gate fixture on
+port 34144 contains the populated schema 3 seed plus the first nine committed
+Migration 004 DDL statements. Preserve all prior evidence. The reviewed source
+correction and guarded recovery procedure are pending owner publication and
+one authorized native recovery run. Stage C formal acceptance and
 Stages D–L remain pending.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
@@ -3232,3 +3235,155 @@ resume Stage 05. It will stop on any evidence, identity, row-count, schema,
 source or interrupted-operation mismatch. Ports 34140 and 34142 will not be
 cleaned or restored as part of recovery; source migration 004 is reached only
 after the focused DDL gate passes.
+
+### 2026-12-08 — Stage 05–08 pre-recovery review and harness corrections
+
+The owner authorized one additional guarded DDL-gate recovery on isolated
+port 34144, and directed that source publication wait for a comprehensive
+review. Codex did not access the native Windows evidence or database, did not
+run recovery, and did not change fixture or source data. Stage 01–04 PASS
+records and all earlier failure evidence remain in place.
+
+#### Comparison with the executed Linux Stage C sequence
+
+The Linux completion record documents two independently restored populated
+schema 3 gate clones (34144 and 34145), nine individual expansion DDL
+statements checked under strict mode and strict mode plus
+`PAD_CHAR_TO_FULL_LENGTH`, all eleven focused probes on both clones, committed
+row-count comparison before/after, then migration 004/verification/repeat
+refusal and persisted outcome checks on 34140 and 34142. Windows follows that
+same ordering and target separation in `run_focused_gate()` and `stage05()`.
+The Windows runner uses the same `Schema4ProbePlan.py`, migration SQL, seed
+identifiers, expected TSV, and sealed populated Stage 04 backup. Its
+platform-specific boundaries are byte subprocess capture, MariaDB 13.0.2
+client output, Windows table-name casing, and MSYS2 path/argument conversion.
+There is no separate checked-in Linux Stage 05 driver to diff against; this
+comparison uses the successful Linux execution record and the authoritative
+native rehearsal procedure. The corrected Windows-only result wrapper now
+normalizes returned SQL row output to LF while retaining raw CRLF evidence,
+allows only the exact client SSL notice, and treats SQL error alternatives as
+alternatives. The table-casing normalization was already added after the
+previous recovery preflight. Native argument conversion and filesystem
+behavior still require owner validation on Windows.
+
+#### Probe review
+
+Every focused probe runs in one client session with `START TRANSACTION` and
+an explicit trailing `ROLLBACK`; fixture setup inserts the probe user in that
+same transaction. Expected success stdout is exact (`2`, `3`, or the expected
+deadline TSV); expected SQL failures require one exact error code, empty
+stdout, and the intended duplicate index where applicable. The runner checks
+seeded task/context/allocation/user/preference counts before the probes and
+requires the same counts afterward.
+
+| Focused case | Seed prerequisite and operation | Expected result |
+| --- | --- | --- |
+| `duplicate-scheduled` | Seeded dataset and task `...0003`; two contextless allocated rows for 2099-01-01 | 1062, `allocationContextlessOngoing` |
+| `duplicate-unallocated` | Same task; two contextless unallocated rows with NULL date | 1062, `allocationContextlessOngoing` |
+| `duplicate-context-scheduled` | Seeded context `...0002`; two same-task allocations on the same day/context | 1062, `allocationOngoing` |
+| `different-contexts` | Same task/day, one contextless and one in seeded context | exit 0, stdout `2` |
+| `sentinel` | Same task; 1000-01-01 scheduled row and NULL-date unallocated row | exit 0, stdout `2` |
+| `history-exclusion` | Insert an active dated row, resolve it as `missed` with explicit date, then insert a replacement active row | exit 0, stdout `2` |
+| `tombstone-exclusion` | Insert dated row, soft-delete it, then insert another active row in the same slot | exit 0, stdout `2` |
+| `preference-overlap` | Transaction-local user; user, dataset, and application scopes for one preference key | exit 0, stdout `3` |
+| `preference-duplicate` | Transaction-local user; duplicate user-scope key | 1062, `preferenceActiveUser` |
+| `preference-duplicate-dataset` | Transaction-local user; duplicate dataset-scope key | 1062, `preferenceActiveDataset` |
+| `preference-duplicate-application` | Transaction-local user; duplicate application-scope key | 1062, `preferenceActiveApplication` |
+
+Stage 07's additional raw-SQL probe cases are reviewed against the same
+transaction/result contract:
+
+| Probe family | Cases | Fixture dependency | Expected result |
+| --- | --- | --- | --- |
+| Cross-task composite foreign keys | `replacement-cross-task`, `work-cross-task`, `cross-dataset-task` | Seeded task 003, task 004 allocation, and WorkEntry 016 on the completed task; cross-dataset case creates a transaction-local second dataset | 1452; stdout empty |
+| Allocation CHECK constraints | `unallocated-dated`, `no-resolution-metadata`, `priority-zero` | Existing task 003 allocation from schema 4 migration | 4025; stdout empty |
+| Deadline successes | `fixed-midnight`, `floating-midnight`, `date-only` | Seeded task 003 | Exit 0 with exact `SUCCESS_ROWS` TSV |
+| Deadline CHECK constraints | `negative-time`, `long-time`, `fixed-missing-zone`, `floating-with-zone`, `time-without-date` | Seeded task 003 | 4025; stdout empty |
+| Preference scope CHECK | `preference-bad-scope` | Transaction-local user and dataset | 4025; stdout empty |
+| Reader DML denial | `reader-cannot-write` | Reader has SELECT only; targets seeded task 003 | 1142; stdout empty; query is only `UPDATE Task` |
+
+The remaining `CASES` entries in this Stage 07 plan include the eleven focused
+cases in the preceding table, so the full plan is 27 transactional cases.
+The Stage 07 runner also separately attempts reader CREATE TABLE and accepts
+one denial code (1142 or 1044), then requires zero matching table rows and
+compares the before/after ordered row dumps. A denial failure never triggers
+cleanup.
+
+DDL probes also depend on source task/context rows. The exact populated gate
+baseline is now required (`Task=9`, `Context=1`, and zero Allocation,
+ApplicationUser and UserPreference rows) before testing. Source migration 004
+remains ordered after both gate clones pass. Its native execution on 34140 and
+34142 has not occurred in the current failed attempt.
+
+Review of the broader `Schema4ProbePlan.py` found that Stage 07's
+`reader-cannot-write` query inherited the common prefix, which first inserted
+an `ApplicationUser`. That could make the read-only test fail before the
+intended task update. The query now has its own read-only transaction setup
+and attempts only `UPDATE Task`; it does not insert the probe user.
+Stage 07's direct reader DDL guard passes `(1142,1044)` as alternatives. The
+SQL wrapper incorrectly treated that tuple as a required sequence; it now
+requires exactly one error whose code is one of the alternatives. Additional
+SQL errors still fail, and unrecognized MariaDB warning diagnostics fail
+without being removed from captured stderr.
+
+#### Windows output, warnings and paths
+
+Successful SQL protocol output now returns LF-normalized bytes for comparisons
+while saving the unmodified stdout/stderr bytes as evidence. Probe success
+verification allows only the exact known MariaDB client SSL warning. SQL
+commands reject other warning diagnostics; expected-error probes still require
+exactly one error code and successful commands reject `ERROR` diagnostics even
+if a client exits zero. SQL errors and their full raw stderr remain captured.
+CRLF normalization is limited to returned SQL protocol output and warning-line
+classification; sealed dumps and saved evidence are not rewritten.
+
+The shared `checkpoint_path(stage)` accessor now resolves the recorded
+`evidenceDirectory` from a PASS record, rejects unsafe/reparse/symbolic paths,
+hashes the full evidence tree, and returns that verified directory. Stages
+05–08 use it for Stage 01 build artifacts, Stage 04 seals/backups and Stage 08
+summary lookup; normal stage dependency checks also use the same accessor.
+The one remaining `evidence/04` literal in Stage 05 is an exact historical
+failure-reason matcher for the already-recorded seal-path defect, not a
+checkpoint lookup.
+
+#### Offline validation and limits
+
+The new offline package simulation runs the complete Stage 05 call sequence:
+two clone restores, both nine-statement SQL-mode passes, all eleven probes on
+each clone, exact success/error protocol verification, rollback row-count
+checks, source applies/verifications/repeat refusals on 34140 and 34142, and
+the persisted deadline/completed-task outcome comparisons. Additional offline
+checks cover LF/CRLF handling, raw evidence preservation, known/unknown client
+warnings, one-of-two SQL error alternatives, reader probe statement shape,
+retry-directory checkpoint resolution and evidence hash changes.
+
+Agent-executed Linux checks:
+
+```text
+python3 tests/Phase14RehearsalChecks.py — 7 tests, PASS
+python3 tests/Phase14WindowsPackageTests.py — 33 tests, PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py scripts/phase14/Schema4ProbePlan.py tests/Phase14WindowsPackageTests.py tests/Phase14RehearsalChecks.py — PASS
+bash -n scripts/phase14/05-windows-migrate.sh — PASS
+git diff --check — PASS
+```
+
+The sequence simulation is mocked offline coverage; it does not establish
+MariaDB behavior, subprocess behavior on native Windows, MSYS2 conversion,
+Windows filesystem casing, or native Windows Stage 05 success. No Linux
+database regression was rerun. Native Windows still requires owner execution.
+The focused corrective changes and this report are ready for review; they
+have not been committed or published.
+
+#### Recovery authorization and handoff
+
+The owner's approval covers one additional run of
+`./scripts/phase14/05-windows-migrate.sh --recover-ddl-gate --verbose` after
+these changes are published, only against the verified isolated g03 fixture
+on port 34144. The recovery may capture/hash a new dump, drop only the fixed
+16 gate tables on that port, verify emptiness, restore the sealed populated
+Stage 04 backup, and continue Stage 05. It must not clean or restore source
+fixtures 34140 or 34142. Their Migration 004 execution remains authorized only
+after the focused gate passes. Stop if any exact evidence, identity, table,
+row-count, backup, source-pin or interrupted-operation guard fails. Stage 05
+remains **FAIL** until the owner reports native PASS. No publication or native
+execution has been performed by Codex.

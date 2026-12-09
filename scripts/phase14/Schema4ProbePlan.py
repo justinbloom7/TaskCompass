@@ -37,6 +37,13 @@ def updateDeadline(date, time, mode, zone):
    return f"UPDATE Task SET dueDate={date},dueTime={time},dueTimeMode={mode},dueTimeZone={zone} WHERE id=@task;"
 
 
+def statement_for(case):
+   if case == "reader-cannot-write":
+      return ("START TRANSACTION;\nSET @task='43140000-0000-4000-8000-000000000003';\n"
+              + CASES[case][1] + SUFFIX)
+   return PREFIX + CASES[case][1] + SUFFIX
+
+
 EMPTY = "NULL"
 DAY = "'2099-01-01'"
 DUPLICATE = ALLOCATE + ",".join(allocation(key, EMPTY, DAY) for key in ("@first", "@second")) + ";"
@@ -120,6 +127,14 @@ def unexpected_client_output(stderr):
    return [line for line in lines if line != CLIENT_WARNING]
 
 
+def unexpected_warning_lines(stderr):
+   """Find MariaDB warning diagnostics other than the known client notice."""
+   normalized = stderr.replace(b"\r\n", b"\n")
+   return [line for line in normalized.splitlines()
+           if (line.startswith((b"WARNING:", b"Warning:", b"Warning (Code ")))
+           and line != CLIENT_WARNING]
+
+
 def verifyResult(case, status, stdout, stderr):
    # Compare the TSV protocol, retaining its original bytes in evidence.
    output = stdout.replace(b"\r\n", b"\n")
@@ -128,7 +143,8 @@ def verifyResult(case, status, stdout, stderr):
       valid = status == 0 and not unexpected_client_output(stderr) and output == SUCCESS_ROWS[case]
    else:
       messages = re.findall(rb"(?m)^ERROR (\d+) [^\r\n]+", stderr)
-      valid = status == 1 and not output and messages == [str(error).encode("ascii")]
+      valid = (status == 1 and not output and messages == [str(error).encode("ascii")]
+               and not unexpected_warning_lines(stderr))
       if case in DUPLICATE_INDEXES:
          valid = valid and DUPLICATE_INDEXES[case] in stderr
    if not valid:

@@ -5,9 +5,12 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +80,7 @@ class WindowsPackageTests(unittest.TestCase):
          runner = execution.WindowsRehearsal()
          runner.state = {"stages": {"4": {"status": "PASS",
             "evidenceDirectory": "04-listener-retry-20261208T220152Z-8080",
-            "evidenceSha256": {"seal-34140.json": execution.digest(stageEvidence / "seal-34140.json")}}}}
+            "evidenceSha256": {"seal-34140.json": "evidence-hash"}}}}
          runner.verify_completed_stage = lambda _number: True
          class Database:
             @staticmethod
@@ -549,6 +552,141 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(runner.stage_path(1), execution.BASE / "evidence" / "01")
       source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
       self.assertNotIn("self.BASE", source)
+
+   def testSharedCheckpointAccessorUsesRecordedRetryDirectoryAndHashes(self):
+      with tempfile.TemporaryDirectory() as directory, patch.object(execution, "BASE", Path(directory)):
+         evidence = Path(directory) / "evidence/04-listener-retry-20261208T220152Z-8080"
+         evidence.mkdir(parents=True)
+         content = evidence / "seal-34142.json"
+         with content.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write("{}\n")
+         runner = execution.WindowsRehearsal()
+         runner.state = {"stages": {"4": {
+            "status": "PASS", "evidenceDirectory": evidence.relative_to(Path(directory) / "evidence").as_posix(),
+            "evidenceSha256": {"seal-34142.json": execution.digest(content)}}}}
+         self.assertEqual(runner.checkpoint_path(4), evidence)
+         with content.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write("changed\n")
+         with self.assertRaises(RuntimeError):
+            runner.checkpoint_path(4)
+
+   def testCompleteStage05SequenceOfflineSimulation(self):
+      runner = execution.WindowsRehearsal()
+      runner.evidence = Path(tempfile.mkdtemp())
+      self.addCleanup(shutil.rmtree, runner.evidence)
+      runner.verbose = False
+      calls = {"restore": [], "cli": [], "sql": [], "rowCounts": []}
+      warning = runner.probes.CLIENT_WARNING + b"\r\n"
+
+      def source_record(port):
+         return {"sourcePort": port, "backup": f"backup-{port}.sql", "backupSha256": f"hash-{port}",
+                 "sourcePlan": f"plan-{port}.json", "planSha256": f"plan-hash-{port}"}
+
+      def restore(*args):
+         calls["restore"].append(args)
+
+      def cli(port, account, tag, *args, **kwargs):
+         calls["cli"].append((port, account, tag, args, kwargs))
+         return runner.evidence / f"{tag}.out"
+
+      def sql(port, account, statement, tag, *, expected=None, schema=None):
+         calls["sql"].append((port, account, statement, tag, expected, schema))
+         if re.fullmatch(r"ddl-gate-(?:34144|34145)-\d{2}", tag):
+            mode = execution.STRICT_MODE + (",PAD_CHAR_TO_FULL_LENGTH" if port == 34145 else "")
+            return mode.encode("ascii")
+         if tag.startswith("ddl-gate-baseline-counts-") or tag.startswith("ddl-gate-rollback-counts-"):
+            calls["rowCounts"].append(tag)
+            return b"9\n1\n0\n0\n0\n"
+         if tag.startswith("ddl-gate-probe-"):
+            case = tag.removeprefix(f"ddl-gate-probe-{port}-")
+            error = runner.probes.CASES[case][0]
+            if error:
+               index = runner.probes.DUPLICATE_INDEXES.get(case, b"expectedConstraint")
+               (runner.evidence / f"{tag}.err").write_bytes(
+                  warning + f"ERROR {error} (23000): test rejected ".encode("ascii") + index + b"\r\n")
+               return b""
+            (runner.evidence / f"{tag}.err").write_bytes(warning)
+            return runner.probes.SUCCESS_ROWS[case].replace(b"\n", b"\r\n")
+         if tag == "persisted-deadline-outcomes":
+            return ("003\t2024-04-26\tallocated\tNULL\n004\tNULL\tunallocated\tNULL\n"
+                    "005\t2024-04-22\tallocated\tNULL\n008\t2024-04-23\tallocated\tNULL\n"
+                    "017\t2024-04-22\tallocated\tNULL\n018\tNULL\tunallocated\tNULL\n"
+                    "019\tNULL\tunallocated\tNULL\n").encode("ascii")
+         if tag == "completed-representative":
+            return b"satisfied\t1713735000000\tNULL\tunknown\n"
+         return b""
+
+      with patch.object(runner, "ready"), patch.object(runner, "source_record", side_effect=source_record), \
+           patch.object(runner, "restore", side_effect=restore), patch.object(runner, "cli", side_effect=cli), \
+           patch.object(runner, "sql", side_effect=sql):
+         runner.stage05()
+
+      ddlCalls = [call for call in calls["sql"]
+                  if re.fullmatch(r"ddl-gate-(?:34144|34145)-\d{2}", call[3])]
+      self.assertEqual(len(ddlCalls), 18)
+      self.assertEqual([call[0] for call in ddlCalls], [34144] * 9 + [34145] * 9)
+      ddlParts = [part.strip() + ";\n" for part in
+                  (ROOT / "migrations/mariadb/004_AllocationsAndPreferences.sql")
+                  .read_text(encoding="utf-8").split(";") if part.strip()]
+      for index, call in enumerate(ddlCalls):
+         mode = execution.STRICT_MODE + (",PAD_CHAR_TO_FULL_LENGTH" if call[0] == 34145 else "")
+         prefix = f"SET SESSION sql_mode='{mode}';\nSELECT @@SESSION.sql_mode;\n"
+         self.assertTrue(call[2].startswith(prefix))
+         self.assertEqual(call[2][len(prefix):], ddlParts[index % 9])
+      probes = [call for call in calls["sql"] if call[3].startswith("ddl-gate-probe-")]
+      self.assertEqual(len(probes), 2 * len(execution.FOCUSED_CASES))
+      self.assertEqual([call[4] for call in probes[:len(execution.FOCUSED_CASES)]],
+                       [runner.probes.CASES[name][0] or None for name in execution.FOCUSED_CASES])
+      self.assertEqual([call[2] for call in calls["cli"] if call[2].startswith("apply-004-")],
+                       ["apply-004-34140", "apply-004-34142"])
+      self.assertEqual([call[2] for call in calls["cli"] if call[2].startswith("refuse-repeat-004-")],
+                       ["refuse-repeat-004-34140", "refuse-repeat-004-34142"])
+      self.assertTrue(all(call[4].get("contains") == b"Schema 4 verified"
+                          for call in calls["cli"] if call[2].startswith("apply-004-")))
+      self.assertTrue(all(call[4].get("expected") == 1
+                          and call[4].get("contains") == b"Required schema version is unavailable"
+                          for call in calls["cli"] if call[2].startswith("refuse-repeat-004-")))
+      self.assertEqual([call[0] for call in calls["restore"]], [34144, 34145])
+      for port in (34144, 34145):
+         self.assertIn(f"ddl-gate-baseline-counts-{port}", calls["rowCounts"])
+         self.assertIn(f"ddl-gate-rollback-counts-{port}", calls["rowCounts"])
+
+   def testWindowsSqlProtocolNormalizesReturnedRowsButPreservesRawEvidence(self):
+      with tempfile.TemporaryDirectory() as directory:
+         runner = execution.WindowsRehearsal()
+         runner.evidence = Path(directory)
+         runner.db = SimpleNamespace(CLIENT_ENV={}, SCHEMA="fixture")
+         runner.secret_values = lambda: ()
+         runner.record_command = lambda _args: None
+
+         class Fixture:
+            @staticmethod
+            def args(_account):
+               return ["mariadb"]
+
+         runner.fixture = lambda _port, _account: Fixture()
+         warning = runner.probes.CLIENT_WARNING + b"\r\n"
+         completed = subprocess.CompletedProcess(["mariadb"], 0, b"2\r\n", warning)
+         with patch.object(execution.subprocess, "run", return_value=completed):
+            output = runner.sql(34144, "reader", "SELECT 2;", "line-ending-probe")
+         self.assertEqual(output, b"2\n")
+         self.assertEqual((runner.evidence / "line-ending-probe.out").read_bytes(), b"2\r\n")
+         unexpected = subprocess.CompletedProcess(["mariadb"], 0, b"2\n",
+                                                   b"WARNING: unreviewed server warning\n")
+         with patch.object(execution.subprocess, "run", return_value=unexpected):
+            with self.assertRaises(RuntimeError):
+               runner.sql(34144, "reader", "SELECT 2;", "unexpected-warning")
+
+   def testSqlErrorAlternativesAreSingleExpectedErrorAndWarningIsNotHidden(self):
+      self.assertTrue(execution.sql_exit_matches(1, b"ERROR 1142 (42000): denied\n", (1142, 1044)))
+      self.assertTrue(execution.sql_exit_matches(1, b"ERROR 1044 (42000): denied\n", (1142, 1044)))
+      self.assertFalse(execution.sql_exit_matches(1,
+         b"ERROR 1142 (42000): denied\nERROR 1044 (42000): denied\n", (1142, 1044)))
+      self.assertFalse(execution.sql_exit_matches(0, b"", (1142, 1044)))
+      probePlan = load("phase14_probe_warning_check", ROOT / "scripts/phase14/Schema4ProbePlan.py")
+      self.assertEqual(probePlan.unexpected_warning_lines(b"WARNING: other diagnostic\n"),
+                       [b"WARNING: other diagnostic"])
+      self.assertEqual(probePlan.unexpected_warning_lines(probePlan.CLIENT_WARNING + b"\r\n"), [])
 
    def testSourceReconciliationAgainstActualLinuxPinStage01AndCurrentTree(self):
       revisions = (execution.LINUX_PIN, "5d5ffa69c7452dccf7918580435d5ffa34573cba")

@@ -30,6 +30,8 @@ STAGE04_LISTENER_FAILURE = \
    "The listener is not the expected fixture-owned loopback endpoint."
 STAGE05_MISSING_STAGE04_SEAL = "Missing fixture evidence:"
 STAGE05_DDL_GATE_FAILURE = "ddl-gate-probe-34144-duplicate-scheduled: expected SQL errors (1062,), received [b'1452']"
+MARIADB_CLIENT_WARNING = (b"WARNING: option --ssl-verify-server-cert is disabled, because of an "
+                         b"insecure passwordless login.")
 STAGE05_SCHEMA3_TABLES = frozenset({
    "SchemaMigration", "Dataset", "Task", "CommandRecord", "LocalChange", "MigrationAttempt",
    "Pillar", "Project", "Objective", "Context", "TaskContext", "WorkEntry",
@@ -266,8 +268,7 @@ def stage05_gate_failure_evidence_is_exact(record, failedEvidence):
          return False
       if outputPath.read_bytes().replace(b"\r\n", b"\n") != b"2\n":
          return False
-      warning = (b"WARNING: option --ssl-verify-server-cert is disabled, because of an "
-                 b"insecure passwordless login.")
+      warning = MARIADB_CLIENT_WARNING
       errorLines = [line for line in errorPath.read_bytes().replace(b"\r\n", b"\n").splitlines() if line]
       if errorLines != [warning]:
          return False
@@ -280,8 +281,12 @@ def stage05_gate_failure_evidence_is_exact(record, failedEvidence):
          expectedIndex = (b"allocationContextlessOngoing" if case in
                           {"duplicate-scheduled", "duplicate-unallocated"}
                           else b"allocationOngoing")
-         if (output.read_bytes() or
-             not re.search(rb"(?m)^ERROR 1062 ", errorBytes) or expectedIndex not in errorBytes):
+         normalizedErrors = errorBytes.replace(b"\r\n", b"\n")
+         warningLines = [line for line in normalizedErrors.splitlines()
+                         if line.startswith((b"WARNING:", b"Warning:", b"Warning (Code "))]
+         errorCodes = re.findall(rb"(?m)^ERROR (\d+) \(", normalizedErrors)
+         if (output.read_bytes() or errorCodes != [b"1062"] or expectedIndex not in normalizedErrors
+             or warningLines != [MARIADB_CLIENT_WARNING]):
             return False
       if any((failedEvidence / f"ddl-gate-probe-34144-{case}.out").exists()
              or (failedEvidence / f"ddl-gate-probe-34144-{case}.err").exists()
@@ -317,6 +322,14 @@ def stage05_gate_tables_match(observed):
    """Compare MariaDB's platform-dependent table-name casing canonically."""
    return {name.casefold() for name in observed} == {
       name.casefold() for name in STAGE05_PARTIAL_DDL_TABLES}
+
+
+def sql_exit_matches(returncode, stderr, expected):
+   """Check one expected MariaDB error, treating a code tuple as alternatives."""
+   codes = expected if isinstance(expected, tuple) else (expected,)
+   matches = re.findall(rb"(?m)^ERROR (\d+) \(", stderr)
+   return returncode == 1 and len(matches) == 1 and matches[0] in {
+      str(code).encode("ascii") for code in codes}
 
 
 def schema_for_port(port):
@@ -491,29 +504,51 @@ class WindowsRehearsal:
       for label, result in status_summary(state).items():
          print(f"{label} {result}")
       print(f"Evidence root: {BASE}")
-      summaryPath = self.stage_path(8) / "summary.json"
-      if summaryPath.is_file() and not summaryPath.is_symlink():
-         print(f"Automated summary: {summaryPath}")
+      if self.status(8).get("status") == "PASS":
+         summaryPath = self.checkpoint_path(8) / "summary.json"
+         if summaryPath.is_file() and not summaryPath.is_symlink():
+            print(f"Automated summary: {summaryPath}")
 
-   def verify_completed_stage(self, number):
+   def checkpoint_path(self, number):
+      """Return a PASS stage's recorded, hash-verified evidence directory."""
       record = self.status(number)
-      if record.get("status") != "PASS":
-         return False
-      relative = Path(record.get("evidenceDirectory", f"{number:02d}"))
-      self.require(not relative.is_absolute() and ".." not in relative.parts,
+      self.require(record.get("status") == "PASS",
+                   f"Stage {number:02d} is not a PASS checkpoint.")
+      relativeValue = record.get("evidenceDirectory")
+      self.require(isinstance(relativeValue, str) and relativeValue,
+                   f"Stage {number:02d} has no recorded evidence directory.")
+      relative = Path(relativeValue)
+      self.require(not relative.is_absolute() and not relative.drive and relative.parts
+                   and relative != Path(".") and ".." not in relative.parts,
                    f"Stage {number:02d} evidence directory is unsafe.")
-      directory = BASE / "evidence" / relative
+      evidenceRoot = BASE / "evidence"
+      self.require(evidenceRoot.is_dir() and not evidenceRoot.is_symlink(),
+                   "Stage evidence root is missing or unsafe.")
+      directory = evidenceRoot / relative
+      cursor = evidenceRoot
+      for part in relative.parts:
+         cursor /= part
+         self.require(not cursor.is_symlink(),
+                      f"Stage {number:02d} evidence path contains a symbolic/reparse entry: {cursor}")
       self.require(directory.is_dir() and not directory.is_symlink(),
                    f"Stage {number:02d} evidence directory is missing or unsafe.")
-      recorded = record.get("evidenceSha256", {})
-      actual = {path.relative_to(directory).as_posix(): digest(path)
-                for path in sorted(directory.rglob("*")) if path.is_file()}
-      self.require(recorded == actual, f"Stage {number:02d} evidence changed after PASS; preserve and inspect.")
+      recorded = record.get("evidenceSha256")
+      self.require(isinstance(recorded, dict),
+                   f"Stage {number:02d} has no recorded evidence hashes.")
+      actual = tree_hashes(directory)
+      self.require(recorded == actual,
+                   f"Stage {number:02d} evidence changed after PASS; preserve and inspect.")
+      return directory
+
+   def verify_completed_stage(self, number):
+      if self.status(number).get("status") != "PASS":
+         return False
+      self.checkpoint_path(number)
       return True
 
    def verify_stage01_artifacts(self):
       self.require(self.verify_completed_stage(1), "Stage 01 is not a verified PASS checkpoint.")
-      binaryHashes = self.db.load(self.stage_path(1) / "binary-hashes.json")
+      binaryHashes = self.db.load(self.checkpoint_path(1) / "binary-hashes.json")
       for name, relative in (("TaskCompassMigrate.exe", "build/TaskCompassMigrate.exe"),
                              ("TaskCompass.exe", "build/TaskCompass.exe"),
                              ("legacy-TaskCompassMigrate.exe", "legacy-build/TaskCompassMigrate.exe"),
@@ -2172,20 +2207,25 @@ class WindowsRehearsal:
       stderr = redact_bytes(result.stderr, self.secret_values())
       stdoutPath = self.save(tag + ".out", stdout)
       stderrPath = self.save(tag + ".err", stderr)
+      unexpectedWarnings = self.probes.unexpected_warning_lines(stderr)
+      self.require(not unexpectedWarnings,
+                   f"{tag}: unexpected MariaDB warning(s): {unexpectedWarnings!r}; "
+                   f"stderr evidence {stderrPath}.")
+      matches = re.findall(rb"(?m)^ERROR (\d+) \(", stderr)
       if expected is None:
-         self.require(result.returncode == 0,
-                      f"{tag}: SQL exit {result.returncode}; stdout evidence {stdoutPath}; "
+         self.require(result.returncode == 0 and not matches,
+                      f"{tag}: SQL exit {result.returncode}, error diagnostics {matches}; "
+                      f"stdout evidence {stdoutPath}; "
                       f"stderr evidence {stderrPath}; stderr: {output_excerpt(stderr)}")
       else:
          codes = expected if isinstance(expected, tuple) else (expected,)
-         matches = re.findall(rb"(?m)^ERROR (\d+) \(", stderr)
-         self.require(result.returncode == 1 and matches == [str(code).encode("ascii") for code in codes],
-                      f"{tag}: expected SQL errors {codes}, received {matches}; stdout evidence {stdoutPath}; "
+         self.require(sql_exit_matches(result.returncode, stderr, expected),
+                      f"{tag}: expected one SQL error from {codes}, received {matches}; stdout evidence {stdoutPath}; "
                       f"stderr evidence {stderrPath}; stderr: {output_excerpt(stderr)}")
       if self.verbose:
          self.progress(f"{tag} on port {port} exited {result.returncode}; stdout:\n"
                        f"{output_excerpt(stdout, 12000)}\nstderr:\n{output_excerpt(stderr, 12000)}")
-      return stdout
+      return stdout.replace(b"\r\n", b"\n")
 
    def cli(self, port, account, tag, *args, expected=0, contains=None, legacy=False):
       instance = self.fixture(port, account)
@@ -2293,11 +2333,7 @@ class WindowsRehearsal:
    def source_record(self, port):
       record = self.db.load(BASE / f"schema3-{port}.json")
       self.require(self.verify_completed_stage(4), "Stage 04 is not a verified PASS checkpoint.")
-      stage04 = self.status(4)
-      relative = Path(stage04.get("evidenceDirectory", "04"))
-      self.require(not relative.is_absolute() and ".." not in relative.parts,
-                   "Stage 04 evidence directory is unsafe; preserve state.")
-      stage04Evidence = BASE / "evidence" / relative
+      stage04Evidence = self.checkpoint_path(4)
       seal = self.db.load(stage04Evidence / f"seal-{port}.json")
       self.require(record["sourcePort"] == port and record["restorePort"] == seal["restorePort"]
                    and record["backupSha256"] == seal["backupSha256"]
@@ -2338,9 +2374,12 @@ class WindowsRehearsal:
             "SELECT COUNT(*) FROM Task; SELECT COUNT(*) FROM Context; SELECT COUNT(*) FROM Allocation;"
             "SELECT COUNT(*) FROM ApplicationUser; SELECT COUNT(*) FROM UserPreference;",
             f"ddl-gate-baseline-counts-{port}")
+         self.require(baselineCounts == b"9\n1\n0\n0\n0\n",
+                      f"DDL-gate fixture seed is not the reviewed populated baseline on {port}: "
+                      f"{baselineCounts!r}.")
          for case in FOCUSED_CASES:
             prefix = f"SET SESSION sql_mode='{sqlMode}';\n"
-            statement = prefix + self.probes.PREFIX + self.probes.CASES[case][1] + self.probes.SUFFIX
+            statement = prefix + self.probes.statement_for(case)
             output = self.sql(port, WRITER, statement, f"ddl-gate-probe-{port}-{case}",
                               expected=self.probes.CASES[case][0] or None)
             self.probes.verifyResult(case, 1 if self.probes.CASES[case][0] else 0,
@@ -2493,9 +2532,10 @@ class WindowsRehearsal:
       self.ready(7)
       self.cli(34152, READER, "verify-stage07-schema", "--verify", "--to-version", "4")
       before = self.dump(34152, READER, "before-constraints", rowsOnly=True)
-      for name, (error, statement) in self.probes.CASES.items():
+      for name in self.probes.CASES:
+         error = self.probes.CASES[name][0]
          account = READER if name == "reader-cannot-write" else WRITER
-         output = self.sql(34152, account, self.probes.PREFIX + statement + self.probes.SUFFIX,
+         output = self.sql(34152, account, self.probes.statement_for(name),
                            "constraint-" + name, expected=error or None)
          self.probes.verifyResult(name, 1 if error else 0, output,
             (self.evidence / f"constraint-{name}.err").read_bytes())

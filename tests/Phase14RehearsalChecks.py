@@ -98,10 +98,51 @@ class RehearsalChecks(unittest.TestCase):
    def testFailureRequiresCorrectErrorExitAndIndex(self):
       correct = b"ERROR 1062 (23000) at line 12: Duplicate entry for key 'allocationContextlessOngoing'\n"
       probe.verifyResult("duplicate-unallocated", 1, b"", correct)
+      probe.verifyResult("duplicate-unallocated", 1, b"",
+                         probe.CLIENT_WARNING + b"\r\n" + correct)
       for status, error in ((0, correct), (86, correct), (1, b"ERROR 1142 (42000) denied"),
                             (1, correct.replace(b"allocationContextlessOngoing", b"PRIMARY"))):
          with self.assertRaises(ValueError):
             probe.verifyResult("duplicate-unallocated", status, b"", error)
+      with self.assertRaises(ValueError):
+         probe.verifyResult("duplicate-unallocated", 1, b"",
+                            b"WARNING: unexpected diagnostic\n" + correct)
+
+   def testFocusedGateProbeContractAndTransactionShape(self):
+      expected = {
+         "duplicate-scheduled": 1062,
+         "duplicate-unallocated": 1062,
+         "duplicate-context-scheduled": 1062,
+         "different-contexts": 0,
+         "sentinel": 0,
+         "history-exclusion": 0,
+         "tombstone-exclusion": 0,
+         "preference-overlap": 0,
+         "preference-duplicate": 1062,
+         "preference-duplicate-dataset": 1062,
+         "preference-duplicate-application": 1062,
+      }
+      self.assertEqual(set(probe.CASES) & set(expected), set(expected))
+      self.assertEqual(len(expected), 11)
+      for case, error in expected.items():
+         self.assertEqual(probe.CASES[case][0], error)
+         statement = probe.statement_for(case)
+         self.assertTrue(statement.startswith("START TRANSACTION;\n"), case)
+         self.assertTrue(statement.endswith("\nROLLBACK;\n"), case)
+      self.assertEqual(probe.DUPLICATE_INDEXES["duplicate-scheduled"],
+                       b"allocationContextlessOngoing")
+      self.assertEqual(probe.DUPLICATE_INDEXES["duplicate-unallocated"],
+                       b"allocationContextlessOngoing")
+      self.assertEqual(probe.DUPLICATE_INDEXES["duplicate-context-scheduled"], b"allocationOngoing")
+      self.assertEqual(probe.SUCCESS_ROWS["different-contexts"], b"2\n")
+      self.assertEqual(probe.SUCCESS_ROWS["sentinel"], b"2\n")
+      self.assertEqual(probe.SUCCESS_ROWS["history-exclusion"], b"2\n")
+      self.assertEqual(probe.SUCCESS_ROWS["tombstone-exclusion"], b"2\n")
+      self.assertEqual(probe.SUCCESS_ROWS["preference-overlap"], b"3\n")
+      readerStatement = probe.statement_for("reader-cannot-write")
+      self.assertIn("UPDATE Task SET title=title WHERE id=@task;", readerStatement)
+      self.assertNotIn("INSERT INTO ApplicationUser", readerStatement)
+      self.assertEqual(readerStatement.count("UPDATE "), 1)
 
 
 if __name__ == "__main__":
