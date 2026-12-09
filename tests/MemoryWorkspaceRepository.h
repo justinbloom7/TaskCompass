@@ -32,6 +32,7 @@ public:
       }
       if (receipt.daily) { applyDailyChanges(next, *receipt.daily, std::get<Task>(receipt.after), receipt.id); }
       validateContextState(next, entityDataset(receipt.after));
+      if (next.schemaVersion == 4) { validateAllocationState(next, entityDataset(receipt.after)); }
       if (failAfter >= 0) { throw std::runtime_error("Injected rolled-back workspace transaction"); }
       snapshot = std::move(next);
       receipts.push_back(receipt);

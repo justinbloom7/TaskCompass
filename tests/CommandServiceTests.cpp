@@ -88,6 +88,55 @@ int main() {
       CommandService restarted(repository, dataset, [&]() { return now++; }, uuid);
       check(!restarted.canUndo() && restarted.read().tasks.size() == 1, "Restart history/state policy");
 
+      MemoryWorkspaceRepository allocationRepository;
+      allocationRepository.snapshot.schemaVersion = 4;
+      CommandService allocationService(allocationRepository, dataset, [&]() { return now++; }, uuid);
+      TaskCommand datedCapture{TaskOperation::CREATE, {}, 0, "Dated", {}};
+      datedCapture.dueDateChange = std::optional<std::string>("2026-12-09");
+      const auto dated = allocationService.execute(datedCapture);
+      check(dated.patches.size() == 1 && allocationRepository.snapshot.allocations.size() == 1,
+            "Schema 4 task creation was not atomic with its initial allocation");
+      const auto initialAllocation = allocationRepository.snapshot.allocations.front();
+      check(initialAllocation.taskId == std::get<Task>(dated.after).id
+            && initialAllocation.status == AllocationStatus::ALLOCATED
+            && !initialAllocation.scheduledDate,
+            "Dated task did not receive an implicit allocation");
+      auto removeDeadline = TaskCommand{TaskOperation::EDIT, std::get<Task>(dated.after).id, 1, "Dated", {}};
+      removeDeadline.dueDateChange = std::optional<std::string>{};
+      const auto undated = allocationService.execute(removeDeadline);
+      check(undated.patches.size() == 1
+            && allocationRepository.snapshot.allocations.front().status == AllocationStatus::UNALLOCATED,
+            "Removing the implicit deadline did not invalidate its allocation");
+      rejects([&]() {
+         allocationService.execute(TaskCommand{TaskOperation::COMPLETE, std::get<Task>(dated.after).id, 2, {}, {}});
+      });
+      allocationService.undo();
+      check(allocationRepository.snapshot.tasks.front().dueDate == std::optional<std::string>("2026-12-09")
+            && allocationRepository.snapshot.allocations.front().status == AllocationStatus::ALLOCATED,
+            "Undo did not restore deadline and implicit allocation atomically");
+      allocationService.redo();
+      allocationService.undo();
+      allocationService.undo();
+      check(allocationRepository.snapshot.tasks.front().deletedAt
+            && allocationRepository.snapshot.allocations.front().deletedAt,
+            "Undo-create did not tombstone task and initial allocation together");
+      allocationService.redo();
+      check(!allocationRepository.snapshot.tasks.front().deletedAt
+            && !allocationRepository.snapshot.allocations.front().deletedAt,
+            "Redo-create did not restore task and initial allocation together");
+
+      WorkspaceSnapshot invalidAllocations;
+      invalidAllocations.schemaVersion = 4;
+      invalidAllocations.tasks.push_back(std::get<Task>(undated.after));
+      invalidAllocations.tasks.front().dueDate.reset();
+      invalidAllocations.allocations.push_back(allocationRepository.snapshot.allocations.front());
+      invalidAllocations.allocations.front().status = AllocationStatus::UNALLOCATED;
+      validateAllocationState(invalidAllocations, dataset);
+      auto duplicate = invalidAllocations.allocations.front();
+      duplicate.id = uuid();
+      invalidAllocations.allocations.push_back(duplicate);
+      rejects([&]() { validateAllocationState(invalidAllocations, dataset); });
+
       MemoryWorkspaceRepository independent;
       CommandService createUndo(independent, dataset, [&]() { return now++; }, uuid);
       auto parent = createUndo.execute(create(OrganizationKind::PILLAR, "Parent"));

@@ -8,7 +8,7 @@ namespace taskcompass {
 
 QString entityTypeName(EntityKind kind);
 QString commandTypeName(CommandOperation operation);
-QJsonObject encodeEntity(const EntitySnapshot &entity);
+QJsonObject encodeEntity(const EntitySnapshot &entity, int payloadVersion = 3);
 EntitySnapshot decodeEntity(const QJsonObject &object, int payloadVersion = 2);
 QJsonObject encodeWorkEntry(const WorkEntry &entry);
 WorkEntry decodeWorkEntry(const QJsonObject &object);

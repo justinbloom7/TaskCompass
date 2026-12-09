@@ -4,7 +4,7 @@
 
 namespace taskcompass {
 
-enum class EntityKind { TASK, PILLAR, PROJECT, OBJECTIVE, CONTEXT, TASK_CONTEXT };
+enum class EntityKind { TASK, PILLAR, PROJECT, OBJECTIVE, CONTEXT, TASK_CONTEXT, ALLOCATION };
 struct EntityKey {
    EntityKind kind = EntityKind::TASK;
    std::string id;

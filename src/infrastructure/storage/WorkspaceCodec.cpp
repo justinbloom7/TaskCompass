@@ -13,6 +13,7 @@ QString entityTypeName(EntityKind kind) {
       case EntityKind::OBJECTIVE: return "objective";
       case EntityKind::CONTEXT: return "context";
       case EntityKind::TASK_CONTEXT: return "taskContext";
+      case EntityKind::ALLOCATION: return "allocation";
    }
    throw std::invalid_argument("Unknown entity type.");
 }
@@ -64,7 +65,7 @@ std::optional<Timestamp> optionalNumber(const QJsonObject &object, const char *k
    return number(object, key);
 }
 }
-QJsonObject encodeEntity(const EntitySnapshot &entity) {
+QJsonObject encodeEntity(const EntitySnapshot &entity, int payloadVersion) {
    QJsonObject result;
    result["entityType"] = entityTypeName(entityKey(entity).kind);
    std::visit([&](const auto &value) {
@@ -75,10 +76,14 @@ QJsonObject encodeEntity(const EntitySnapshot &entity) {
          result["title"] = QString::fromStdString(value.title); result["notes"] = optionalString(value.notes);
          result["lifecycleStatus"] = value.status == TaskStatus::ACTIVE ? "active" : "completed";
          result["completedAt"] = optionalTime(value.completedAt);
-         result["taskType"] = value.type == TaskType::REPEATABLE ? "repeatable" : "consumable";
-         result["dueDate"] = optionalString(value.dueDate);
-         result["priority"] = QString::number(value.priority);
-         result["manualOrderKey"] = QString::fromStdString(value.manualOrderKey);
+         if (payloadVersion >= 3) {
+            result["taskType"] = value.type == TaskType::REPEATABLE ? "repeatable" : "consumable";
+            result["dueDate"] = optionalString(value.dueDate);
+         }
+         if (payloadVersion == 3) {
+            result["priority"] = QString::number(value.priority);
+            result["manualOrderKey"] = QString::fromStdString(value.manualOrderKey);
+         }
          result["objectiveId"] = value.owner.kind == TaskOwnerKind::OBJECTIVE ? QJsonValue(QString::fromStdString(value.owner.id)) : QJsonValue(QJsonValue::Null);
          result["directProjectId"] = value.owner.kind == TaskOwnerKind::PROJECT ? QJsonValue(QString::fromStdString(value.owner.id)) : QJsonValue(QJsonValue::Null);
       } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, Context>) {
@@ -88,6 +93,21 @@ QJsonObject encodeEntity(const EntitySnapshot &entity) {
       } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, TaskContext>) {
          result["taskId"] = QString::fromStdString(value.taskId);
          result["contextId"] = QString::fromStdString(value.contextId);
+      } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, Allocation>) {
+         validateAllocation(value);
+         static constexpr const char *STATUSES[] = {"unallocated", "allocated", "satisfied", "missed", "cancelled", "rescheduled"};
+         static constexpr const char *SOURCES[] = {"explicit", "implicit", "none", "unknown"};
+         result["taskId"] = QString::fromStdString(value.taskId);
+         result["contextId"] = optionalString(value.contextId);
+         result["priority"] = QString::number(value.priority);
+         result["manualOrderKey"] = QString::fromLatin1(value.manualOrderKey.data(), static_cast<qsizetype>(value.manualOrderKey.size()));
+         result["scheduledDate"] = optionalString(value.scheduledDate);
+         result["allocationStatus"] = STATUSES[static_cast<int>(value.status)];
+         result["resolvedAt"] = optionalTime(value.resolvedAt);
+         result["resolvedEffectiveDate"] = optionalString(value.resolvedEffectiveDate);
+         result["resolvedDateSource"] = value.resolvedDateSource
+            ? QJsonValue(SOURCES[static_cast<int>(*value.resolvedDateSource)]) : QJsonValue(QJsonValue::Null);
+         result["replacesAllocationId"] = optionalString(value.replacesAllocationId);
       } else {
          result["description"] = optionalString(value.description); result["archivedAt"] = optionalTime(value.archivedAt);
          if constexpr (std::is_same_v<std::decay_t<decltype(value)>, Pillar>) {
@@ -102,14 +122,15 @@ QJsonObject encodeEntity(const EntitySnapshot &entity) {
    return result;
 }
 EntitySnapshot decodeEntity(const QJsonObject &object, int payloadVersion) {
-   if (payloadVersion != 1 && payloadVersion != 2 && payloadVersion != 3) { throw std::invalid_argument("Unsupported snapshot payload version."); }
+   if (payloadVersion < 1 || payloadVersion > 4) { throw std::invalid_argument("Unsupported snapshot payload version."); }
    const auto kind = payloadVersion == 1 ? QString("task") : object["entityType"].toString();
    EntitySnapshot result;
    if (kind == "pillar") { result = Pillar{}; }
    else if (kind == "project") { result = Project{}; }
    else if (kind == "objective") { result = Objective{}; }
-   else if (payloadVersion == 3 && kind == "context") { result = Context{}; }
+   else if (payloadVersion >= 3 && kind == "context") { result = Context{}; }
    else if (payloadVersion == 3 && kind == "taskContext") { result = TaskContext{}; }
+   else if (payloadVersion == 4 && kind == "allocation") { result = Allocation{}; }
    else if (kind != "task") { throw std::invalid_argument("Unknown snapshot entity type."); }
    std::visit([&](auto &value) {
       value.id = text(object, "id"); value.datasetId = text(object, "datasetId");
@@ -127,13 +148,15 @@ EntitySnapshot decodeEntity(const QJsonObject &object, int payloadVersion) {
             if (objective) { value.owner = {TaskOwnerKind::OBJECTIVE, *objective}; }
             if (project) { value.owner = {TaskOwnerKind::PROJECT, *project}; }
          }
-         if (payloadVersion == 3) {
+         if (payloadVersion >= 3) {
             const auto type = optionalText(object, "taskType").value_or("consumable");
             if (type != "consumable" && type != "repeatable") { throw std::runtime_error("Invalid task type."); }
             value.type = type == "repeatable" ? TaskType::REPEATABLE : TaskType::CONSUMABLE;
             value.dueDate = optionalText(object, "dueDate");
-            value.priority = number(object, "priority");
-            value.manualOrderKey = text(object, "manualOrderKey");
+            if (payloadVersion == 3) {
+               value.priority = number(object, "priority");
+               value.manualOrderKey = text(object, "manualOrderKey");
+            }
          }
          validateTask(value);
       } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, Context>) {
@@ -145,6 +168,29 @@ EntitySnapshot decodeEntity(const QJsonObject &object, int payloadVersion) {
          value.taskId = text(object, "taskId");
          value.contextId = text(object, "contextId");
          validateTaskContext(value);
+      } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, Allocation>) {
+         value.taskId = text(object, "taskId");
+         value.contextId = optionalText(object, "contextId");
+         value.priority = number(object, "priority");
+         const auto rank = text(object, "manualOrderKey");
+         value.manualOrderKey.assign(rank.begin(), rank.end());
+         value.scheduledDate = optionalText(object, "scheduledDate");
+         const auto status = text(object, "allocationStatus");
+         static const QStringList statuses{"unallocated", "allocated", "satisfied", "missed", "cancelled", "rescheduled"};
+         const auto statusIndex = statuses.indexOf(QString::fromStdString(status));
+         if (statusIndex < 0) { throw std::invalid_argument("Unsupported allocation status."); }
+         value.status = static_cast<AllocationStatus>(statusIndex);
+         value.resolvedAt = optionalNumber(object, "resolvedAt");
+         value.resolvedEffectiveDate = optionalText(object, "resolvedEffectiveDate");
+         const auto source = optionalText(object, "resolvedDateSource");
+         if (source) {
+            static const QStringList sources{"explicit", "implicit", "none", "unknown"};
+            const auto sourceIndex = sources.indexOf(QString::fromStdString(*source));
+            if (sourceIndex < 0) { throw std::invalid_argument("Unsupported resolved date source."); }
+            value.resolvedDateSource = static_cast<ResolvedDateSource>(sourceIndex);
+         }
+         value.replacesAllocationId = optionalText(object, "replacesAllocationId");
+         validateAllocation(value);
       } else {
          value.description = optionalText(object, "description"); value.archivedAt = optionalNumber(object, "archivedAt");
          if constexpr (std::is_same_v<std::decay_t<decltype(value)>, Pillar>) {
@@ -194,7 +240,8 @@ WorkEntry decodeWorkEntry(const QJsonObject &object) {
 }
 
 QString encodeReceiptSnapshot(const WorkspaceReceipt &receipt, bool before, int version) {
-   auto object = encodeEntity(before ? *receipt.before : receipt.after);
+   if (version < 2 || version > 4) { throw std::invalid_argument("Unsupported receipt payload version."); }
+   auto object = encodeEntity(before ? *receipt.before : receipt.after, version);
    if (version == 2) {
       object.remove("taskType");
       object.remove("dueDate");
@@ -208,24 +255,24 @@ QString encodeReceiptSnapshot(const WorkspaceReceipt &receipt, bool before, int 
                                      {"revision", QString::number(item.revision)}});
    }
    object["dependencies"] = dependencies;
-   if (version == 3) {
-      const auto snapshot = [](const std::optional<EntitySnapshot> &entity) -> QJsonValue {
-         return entity ? QJsonValue(encodeEntity(*entity)) : QJsonValue(QJsonValue::Null);
+   if (version >= 3) {
+      const auto snapshot = [version](const std::optional<EntitySnapshot> &entity) -> QJsonValue {
+         return entity ? QJsonValue(encodeEntity(*entity, version)) : QJsonValue(QJsonValue::Null);
       };
       QJsonArray patches;
       for (const auto &patch : receipt.patches) {
          QJsonObject item{{"before", snapshot(patch.before)}, {"changedFields", static_cast<int>(patch.changedFields)},
                           {"entityType", entityTypeName(entityKey(patch.after).kind)},
                           {"id", QString::fromStdString(entityKey(patch.after).id)}};
-         if (!before) { item["after"] = encodeEntity(patch.after); }
+         if (!before) { item["after"] = encodeEntity(patch.after, version); }
          patches.append(item);
       }
       QJsonArray guards;
       for (const auto &guard : receipt.contextGuards) {
          QJsonArray beforeRows;
          QJsonArray afterRows;
-         for (const auto &row : guard.before) { beforeRows.append(encodeEntity(row)); }
-         for (const auto &row : guard.after) { afterRows.append(encodeEntity(row)); }
+         for (const auto &row : guard.before) { beforeRows.append(encodeEntity(row, version)); }
+         for (const auto &row : guard.after) { afterRows.append(encodeEntity(row, version)); }
          static constexpr const char *KINDS[] = {"order", "links", "band", "taskLink"};
          const auto boundary = [](const std::optional<EntityKey> &key) {
             return key ? QJsonValue(QString::fromStdString(key->id)) : QJsonValue(QJsonValue::Null);
@@ -236,12 +283,12 @@ QString encodeReceiptSnapshot(const WorkspaceReceipt &receipt, bool before, int 
          if (!before) { item["after"] = afterRows; }
          guards.append(item);
       }
-      object = {{"version", 3}, {"id", QString::fromStdString(receipt.id)},
+      object = {{"version", version}, {"id", QString::fromStdString(receipt.id)},
                 {"operationId", QString::fromStdString(receipt.operationId)},
                 {"datasetId", QString::fromStdString(entityDataset(receipt.after))},
                 {"kind", commandTypeName(receipt.operation)}, {"issuedAt", QString::number(receipt.issuedAt)},
-                {"recordedAt", encodeEntity(receipt.after)["updatedAt"]}, {"rootBefore", snapshot(receipt.before)},
-                {"rootAfter", encodeEntity(receipt.after)}, {"resultingRevision", QString::number(entityRevision(receipt.after))},
+                {"recordedAt", encodeEntity(receipt.after, version)["updatedAt"]}, {"rootBefore", snapshot(receipt.before)},
+                {"rootAfter", encodeEntity(receipt.after, version)}, {"resultingRevision", QString::number(entityRevision(receipt.after))},
                 {"changedFields", static_cast<int>(receipt.changedFields)}, {"dependencies", dependencies},
                 {"patches", patches}, {"guards", guards}, {"compensates", optionalString(receipt.compensatesCommandId)},
                 {"reapplies", optionalString(receipt.reappliesCommandId)}};

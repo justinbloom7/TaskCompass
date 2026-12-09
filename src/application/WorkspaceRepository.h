@@ -3,13 +3,14 @@
 #include "OrganizationCommand.h"
 #include "TaskMove.h"
 #include "DailyWork.h"
+#include "domain/Allocation.h"
 #include "domain/Context.h"
 #include "CommitOutcomeUnknown.h"
 #include <functional>
 
 namespace taskcompass {
 
-using EntitySnapshot = std::variant<Task, Pillar, Project, Objective, Context, TaskContext>;
+using EntitySnapshot = std::variant<Task, Pillar, Project, Objective, Context, TaskContext, Allocation>;
 enum class CommandOperation { CREATE, EDIT, COMPLETE, REOPEN, MOVE, ARCHIVE, RESTORE, UNDO, REDO, DELETE_CONTEXT, ASSIGN, REORDER, WORK, CORRECT_WORK, DONE_TODAY };
 enum ChangedField : unsigned { TITLE = 1, NOTES = 2, OWNER = 4, ARCHIVE = 8, REMOVAL = 16, LIFECYCLE = 32, RANK = 64, PRIORITY = 128, TASK_TYPE = 256, DUE_DATE = 512 };
 struct WorkspacePatch {
@@ -65,6 +66,7 @@ struct WorkspaceSnapshot {
    int schemaVersion = 2;
    std::vector<WorkEntry> workEntries = {};
    std::vector<LegacyCompletion> legacyCompletions = {};
+   std::vector<Allocation> allocations = {};
    bool operator==(const WorkspaceSnapshot &) const = default;
 };
 
@@ -78,6 +80,7 @@ std::vector<RevisionCheck> workspaceRevisions(const WorkspaceSnapshot &snapshot)
 std::optional<EntitySnapshot> findEntity(const WorkspaceSnapshot &snapshot, const EntityKey &key);
 void putEntity(WorkspaceSnapshot &snapshot, const EntitySnapshot &entity);
 void validateContextState(const WorkspaceSnapshot &snapshot, const std::string &datasetId);
+void validateAllocationState(const WorkspaceSnapshot &snapshot, const std::string &datasetId);
 const TaskContext *primaryContext(const WorkspaceSnapshot &snapshot, const std::string &taskId);
 const Context *effectiveContext(const WorkspaceSnapshot &snapshot, const std::string &taskId, bool includeArchived = false);
 std::vector<Context> orderedContexts(const WorkspaceSnapshot &snapshot, bool includeArchived);

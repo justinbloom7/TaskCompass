@@ -10,15 +10,16 @@ checkpoints and command names retain their original spelling.
 
 ## Current status
 
-**Stages A, B and C formally accepted. Accepted weighted progress is 25%.**
+**Stages A, B and C formally accepted. Stage D implementation is underway;
+accepted weighted progress remains 25%.**
 Linux and Windows Stage C Steps 1–8 passed; the supplemental Linux Step 7
 reader DDL denial probe also passed. The formal acceptance and all earlier
 failures/recovery history are recorded at the end of this document. Step 5 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
-their evidence remain preserved below. Stage D is awaiting explicit owner
-authorization; Stages E–L remain pending.
+their evidence remain preserved below. The owner authorized Stage D Steps 1–4
+on 2026-12-09. Stages E–L remain pending and unauthorized.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -67,7 +68,7 @@ absent. Protected operations require their own explicit approval.
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
 | C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Accepted 2026-12-09; Linux and Windows Steps 1–8 PASS; supplemental Linux Step 7 DDL probe PASS |
-| D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused T03 | NOT RUN |
+| D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03; native DB adapter checkpoint pending separate approval | IMPLEMENTATION IN PROGRESS; accepted weight not yet counted |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
 | G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | NOT RUN |
@@ -4091,9 +4092,11 @@ scope.
    creation one transaction; enforce active/completed allocation rules,
    duplicate detection, NULL-context uniqueness, and history/tombstone
    exclusions without partial writes.
-4. **Focused validation:** add/run the T03 matrix (T03.01–T03.23), focused
-   builds and tests on Linux and Windows, then reconcile each requirement and
-   record exact commands/results. Do not rerun the broad Stage C native suite.
+4. **Focused validation:** add/run focused T03 tests and builds on Linux,
+   reconcile the applicable T03.01–T03.23 requirements, and record exact
+   commands/results. Windows-specific offline checks may run on Linux; native
+   Windows validation is deferred to Stage E. Do not rerun the broad Stage C
+   native suite.
 
 **Stage C lessons carried forward:** keep each continuation's entry point,
 state fields and evidence paths covered by offline tests; distinguish fixture
@@ -4105,14 +4108,92 @@ use fresh evidence directories and immutable prior evidence; stop rather than
 replay uncertain writes; make simulated-platform fixtures explicit and fail
 closed instead of falling through to a real database client.
 
-Native database-backed Stage D validation, if required by T03 implementation,
-will use only an explicitly approved isolated TaskCompass fixture and the
-shared readiness path. Its target, accounts, grants, permitted writes and
-recovery procedure will be presented for separate approval before execution.
-No development/user database migration is in scope.
+The owner authorized source implementation and focused Linux validation on
+2026-12-09. Native database-backed Stage D validation is required to verify the
+schema 4 SQL adapter mappings and atomic persisted writes. It has not been run.
+The prepared opt-in target is `TaskCompassPhase14AllocationProbe`; it uses the
+existing Linux Stage C schema 4 fixture on port 34152, the existing
+`taskcompass_phase14_test` schema and its existing `taskcompass_phase14_migrate`
+identity. It checks the shared readiness identity variables and server
+identity, and it stops if its unique task-title marker already exists. No new
+fixture, schema, account, grant or migration is part of the plan.
 
-**Approval Requested — begin Stage D implementation.** Approve source changes
-and focused offline tests limited to the Stage D scope and plan above. This
-does not authorize database-account or grant changes, native database writes,
-migrations, fixture replacement, Stage E work, or Git publication. Stage D
-remains NOT STARTED until this approval is given.
+The proposed operation is limited to one additive probe on that fixture:
+
+1. Use the shared readiness path to verify port 34152, its recorded datadir,
+   MariaDB 10.5 identity, the explicit `taskcompass_phase14_test` schema,
+   `taskcompass_phase14_migrate@127.0.0.1`, strict SQL mode and enabled FK/CHECK
+   enforcement. Capture a fresh logical row backup and table counts first.
+2. Build only with
+   `cmake --build build --target TaskCompassPhase14AllocationProbe -j2`.
+   Run it with the existing Phase 1.4 secret-vault wrapper and explicit
+   `TASKCOMPASS_PHASE14_TEST_DB_*` configuration; do not place the password in
+   command arguments or logs.
+3. The probe verifies schema 4, unique-marker absence and baseline counts. It
+   injects a failure after the Task insert and requires transaction rollback
+   with all four table counts unchanged. Then it creates one dated Task and
+   implicit Allocation through `CommandService` and checks their separate
+   IDs, persisted rows, schema 4 audit/outbox equality and uncertain-commit
+   lookup. The successful records are additive and retained.
+4. Capture post-run counts and row backup. Compare every pre-existing row to
+   the pre-run baseline; only the new probe Task, Allocation, CommandRecord
+   and LocalChange may be added. Preserve fixture, backups and evidence. Never
+   drop rows or replay the probe: a prior title marker requires read-only
+   journal/evidence reconciliation. Stop on identity/checkpoint mismatch,
+   unexpected count changes, SQL errors, or uncertain commit.
+
+Only the guarded additive native write and its fresh backup/evidence capture
+require separate approval. No development/user database, migration, account,
+grant, or fixture replacement is included.
+
+**Superseded approval checkpoint:** Stage D implementation was authorized by
+the owner on 2026-12-09. Its source and focused offline work are in progress;
+accepted progress remains 25% until formal Stage D acceptance.
+
+## 2026-12-09 — Stage D implementation and focused validation
+
+The owner authorized Stage D Steps 1–4, with focused Linux validation and
+native Windows validation deferred to Stage E. No database connection or
+fixture write was made during implementation.
+
+| Step | Implementation status | Validation/evidence |
+| --- | --- | --- |
+| 1 — Domain contracts | Implemented. Added Allocation state and resolved-date contracts, per-record validation, effective-date calculation, and final workspace validation for task/context/replacement relationships, active/completed invariants, NULL-context uniqueness, historical/tombstone exclusion, and implicit eligibility. | `AllocationTests` covers active/completed state, duplicate unallocated/scheduled rows, distinct dates/contexts, tombstones, and implicit deadline rules. |
+| 2 — Persistence and workspace | Implemented. Added schema 4 Allocation table/column mapping, date formatting, allocation decoding, schema 4 receipt payload/target binding, and revision/CAS writes. Schema 2/3 mappings remain version-specific. | `WorkspaceCodecTests` checks schema 4 Allocation round trip, rejects it in schema 3, and confirms schema 4 Task payload omits removed priority/order columns. Adapter SQL has compile coverage; native SQL remains pending. |
+| 3 — Atomic creation and invariants | Implemented. New schema 4 Tasks get a separate initial implicit Allocated row when dated, otherwise Unallocated, in the same receipt/transaction. Clearing an implicit deadline atomically changes that row to Unallocated. Undo/redo tombstones/restores Task and Allocation together. Schema 4 completion/reopen remains deferred to Stage E. | `CommandServiceTests` covers atomic workspace receipt, deadline invalidation, transaction-state validation, and coordinated undo/redo. |
+| 4 — Focused validation and requirements reconciliation | Focused Linux checks passed; full acceptance reconciliation is pending the separately approved native adapter probe. | `cmake --build build --target TaskCoreTests AllocationTests CommandServiceTests WorkspaceCodecTests -j2`; `ctest --test-dir build --output-on-failure -R '^(TaskCoreTests|AllocationTests|CommandServiceTests|WorkspaceCodecTests)$'` — 4/4 PASS. `cmake --build build --target TaskCompass -j2` — PASS. `cmake --build build --target TaskCompassPhase14AllocationProbe -j2` — PASS (build only, no DB access). Environment report: `build/validation-notes/environment-2026-12-09T091114.071550_0000-d977c35a.json`. |
+
+No broad Stage C native tests or unrelated regression tests were repeated. No
+Stage E implementation or native Windows validation was performed. Accepted
+Milestone 1.4 progress remains **25%**.
+
+### Stage D requirement reconciliation
+
+| Requirement area | Result in this Step set | Boundary |
+| --- | --- | --- |
+| R03.1 identity/ownership and independent revisions | Implemented in domain/workspace and codec; Task and Allocation use separate IDs and allocation task relation is immutable. | Native SQL round trip awaits approval. |
+| R03.2 atomic initial allocation, active/completed invariants, duplicate key handling and history/tombstone exclusions | Implemented for validated proposed state and Task creation; focused tests passed. | Allocation lifecycle commands and completing/reopening tasks belong to Stage E. |
+| R03.3 implicit eligibility, effective date and invalidation on deadline removal | Implemented for initial dated creation and deadline removal; focused tests passed. | Additional allocation lifecycle transitions remain Stage E. |
+| R03.4 effective-time authority | Existing Stage B `effectiveSchedule` remains the authority; no independent scheduled-time field was introduced. | No repeated Stage B tests. |
+| T03.01–T03.23 | Domain checks, command creation, state validation and codec cases have focused coverage as listed above; effective-time checks remain accepted Stage B evidence. | Full storage-adapter behavior is not yet accepted pending the native probe; this Step set does not implement T04/T05 lifecycle behavior. |
+
+### Stage C lessons applied
+
+The Stage D probe is an explicit opt-in build target and is not registered with
+CTest. It checks fixture identity and an existing unique marker before writes,
+captures rollback behavior, emits task/operation identifiers, and refuses to
+replay after a committed marker. The planned run requires a pre-run backup,
+actual server/datadir/account/grant checks, redacted diagnostics, post-run row
+comparison, and preservation of all prior evidence. Native Windows execution
+remains deferred to Stage E. These controls address Stage C readiness,
+checkpoint, diagnostic and narrow-recovery failures.
+
+**Approval Requested — one additive Linux schema 4 adapter probe.** Approve the
+single operation described above on the existing isolated Stage C fixture
+34152. It will add one Task, one Allocation and their matching receipt/outbox
+rows after verifying that rollback injection leaves baseline counts unchanged.
+No account/grant/schema/migration change, deletion, fixture replacement,
+development/user database access, broad test run or Windows test is requested.
+On approval, Stage D Step 4 can finish its adapter verification and final
+acceptance report; accepted Milestone 1.4 progress stays 25% pending formal
+Stage D acceptance.

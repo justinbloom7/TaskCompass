@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <tuple>
@@ -143,6 +144,9 @@ std::optional<EntitySnapshot> findEntity(const WorkspaceSnapshot &snapshot, cons
       case EntityKind::TASK_CONTEXT:
          if (const auto *record = findRecord(snapshot.taskContexts, key.id)) { return *record; }
          return {};
+      case EntityKind::ALLOCATION:
+         if (const auto *record = findRecord(snapshot.allocations, key.id)) { return *record; }
+         return {};
       default:
          for (const auto &record : snapshot.organizations) {
             if (entityKey(asSnapshot(record)) == key) { return asSnapshot(record); }
@@ -155,12 +159,85 @@ void putEntity(WorkspaceSnapshot &snapshot, const EntitySnapshot &entity) {
    if (const auto *task = std::get_if<Task>(&entity)) { putRecord(snapshot.tasks, *task); }
    else if (const auto *context = std::get_if<Context>(&entity)) { putRecord(snapshot.contexts, *context); }
    else if (const auto *link = std::get_if<TaskContext>(&entity)) { putRecord(snapshot.taskContexts, *link); }
+   else if (const auto *allocation = std::get_if<Allocation>(&entity)) { putRecord(snapshot.allocations, *allocation); }
    else {
       auto found = std::ranges::find_if(snapshot.organizations, [&](const auto &record) {
          return entityKey(asSnapshot(record)) == entityKey(entity);
       });
       if (found == snapshot.organizations.end()) { snapshot.organizations.push_back(asOrganization(entity)); }
       else { *found = asOrganization(entity); }
+   }
+}
+
+void validateAllocationState(const WorkspaceSnapshot &snapshot, const std::string &datasetId) {
+   std::map<std::string, const Task *> tasks;
+   std::map<std::string, const Allocation *> allocations;
+   for (const auto &task : snapshot.tasks) {
+      validateTask(task);
+      if (task.datasetId != datasetId || !tasks.emplace(task.id, &task).second) {
+         throw std::invalid_argument("Task identity is duplicated or belongs to another dataset.");
+      }
+   }
+   for (const auto &context : snapshot.contexts) {
+      validateContext(context);
+      if (context.datasetId != datasetId) { throw std::invalid_argument("Allocation context belongs to another dataset."); }
+   }
+   for (const auto &allocation : snapshot.allocations) {
+      validateAllocation(allocation);
+      if (allocation.datasetId != datasetId || !allocations.emplace(allocation.id, &allocation).second) {
+         throw std::invalid_argument("Allocation identity is duplicated or belongs to another dataset.");
+      }
+      const auto task = tasks.find(allocation.taskId);
+      if (task == tasks.end() || task->second->datasetId != allocation.datasetId) {
+         throw std::invalid_argument("Allocation task relationship is invalid.");
+      }
+      if (allocation.contextId) {
+         const auto context = findRecord(snapshot.contexts, *allocation.contextId);
+         if (!context || context->datasetId != allocation.datasetId) {
+            throw std::invalid_argument("Allocation context relationship is invalid.");
+         }
+      }
+   }
+
+   std::map<std::string, std::size_t> ongoingCounts;
+   std::set<std::tuple<std::string, std::string, std::string>> ongoingKeys;
+   for (const auto &allocation : snapshot.allocations) {
+      if (allocation.replacesAllocationId) {
+         const auto prior = allocations.find(*allocation.replacesAllocationId);
+         if (prior == allocations.end() || prior->second->datasetId != allocation.datasetId
+             || prior->second->taskId != allocation.taskId) {
+            throw std::invalid_argument("Allocation replacement relationship is invalid.");
+         }
+      }
+      if (allocation.deletedAt || !isOngoing(allocation)) { continue; }
+      const auto task = tasks.at(allocation.taskId);
+      if (task->deletedAt) { throw std::invalid_argument("Deleted tasks cannot have ongoing allocations."); }
+      ++ongoingCounts[allocation.taskId];
+      const auto key = std::tuple{allocation.taskId, allocation.contextId.value_or(""),
+                                  allocation.scheduledDate.value_or("")};
+      if (!ongoingKeys.insert(key).second) {
+         throw std::invalid_argument("Duplicate ongoing task, context and scheduled-date allocation.");
+      }
+   }
+
+   for (const auto &allocation : snapshot.allocations) {
+      if (!allocation.deletedAt && allocation.status == AllocationStatus::ALLOCATED
+          && !allocation.scheduledDate) {
+         const auto count = ongoingCounts.at(allocation.taskId);
+         if (count != 1 || !tasks.at(allocation.taskId)->dueDate) {
+            throw std::invalid_argument("Implicit allocation requires one ongoing allocation and a valid task deadline.");
+         }
+      }
+   }
+   for (const auto &task : snapshot.tasks) {
+      if (task.deletedAt) { continue; }
+      const auto count = ongoingCounts[task.id];
+      if (task.status == TaskStatus::ACTIVE && count == 0) {
+         throw std::invalid_argument("Every active task must have an ongoing allocation.");
+      }
+      if (task.status == TaskStatus::COMPLETED && count != 0) {
+         throw std::invalid_argument("Completed tasks cannot have ongoing allocations.");
+      }
    }
 }
 
@@ -648,6 +725,7 @@ WorkspaceReceipt CommandService::compensateContext(const WorkspaceReceipt &origi
       result.patches.push_back(std::move(changed));
    }
    validateContextState(plan.after, datasetId);
+   if (snapshot.schemaVersion == 4) { validateAllocationState(plan.after, datasetId); }
    validateChange(snapshot, result.after, true);
    for (const auto &guard : original.contextGuards) {
       auto next = guard;

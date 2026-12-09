@@ -18,14 +18,19 @@ const QStringList WORK_COLUMNS{"id", "datasetId", "taskId", "commandId", "workDa
 
 
 void require(bool condition, const char *message) { if (!condition) { throw std::runtime_error(message); } }
-QString table(EntityKind kind) {
+QString table(EntityKind kind, int version) {
    switch (kind) {
       case EntityKind::TASK: return "Task";
       case EntityKind::PILLAR: return "Pillar";
       case EntityKind::PROJECT: return "Project";
       case EntityKind::OBJECTIVE: return "Objective";
       case EntityKind::CONTEXT: return "Context";
-      case EntityKind::TASK_CONTEXT: return "TaskContext";
+      case EntityKind::TASK_CONTEXT:
+         require(version == 3, "Legacy context assignments are unavailable in schema 4.");
+         return "TaskContext";
+      case EntityKind::ALLOCATION:
+         require(version == 4, "Allocations require schema 4.");
+         return "Allocation";
    }
    throw std::invalid_argument("Invalid entity kind.");
 }
@@ -35,12 +40,17 @@ QStringList columns(EntityKind kind, int version) {
       case EntityKind::TASK:
          result.append({"title", "notes", "lifecycleStatus", "completedAt", "objectiveId", "directProjectId"});
          if (version == 3) { result.append({"priority", "manualOrderKey", "taskType", "dueDate"}); }
+         if (version == 4) { result.append({"taskType", "dueDate"}); }
          break;
       case EntityKind::PILLAR: result.append({"name", "description", "archivedAt", "parentPillarId"}); break;
       case EntityKind::PROJECT: result.append({"title", "description", "archivedAt", "pillarId", "parentProjectId"}); break;
       case EntityKind::OBJECTIVE: result.append({"title", "description", "archivedAt", "pillarId", "projectId"}); break;
       case EntityKind::CONTEXT: result.append({"name", "sortKey", "archivedAt"}); break;
       case EntityKind::TASK_CONTEXT: result.append({"taskId", "contextId"}); break;
+      case EntityKind::ALLOCATION:
+         result.append({"taskId", "contextId", "priority", "manualOrderKey", "scheduledDate", "allocationStatus",
+                        "resolvedAt", "resolvedEffectiveDate", "resolvedDateSource", "replacesAllocationId"});
+         break;
    }
    return result;
 }
@@ -61,16 +71,22 @@ MariaDbWorkspaceRepository::MariaDbWorkspaceRepository(QSqlDatabase database, st
 WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
    WorkspaceSnapshot snapshot;
    snapshot.schemaVersion = version;
-   const auto count = version == 3 ? 6 : 4;
-   for (int index = 0; index < count; ++index) {
-      const auto kind = static_cast<EntityKind>(index);
+   std::vector<EntityKind> kinds{EntityKind::TASK, EntityKind::PILLAR, EntityKind::PROJECT, EntityKind::OBJECTIVE};
+   if (version >= 3) { kinds.push_back(EntityKind::CONTEXT); }
+   if (version == 3) { kinds.push_back(EntityKind::TASK_CONTEXT); }
+   if (version == 4) { kinds.push_back(EntityKind::ALLOCATION); }
+   for (const auto kind : kinds) {
       const auto names = columns(kind, version);
       QSqlQuery query(database);
       auto projection = names;
-      if (kind == EntityKind::TASK && version == 3) {
+      if (kind == EntityKind::TASK && version >= 3) {
          projection[names.indexOf("dueDate")] = "DATE_FORMAT(dueDate,'%Y-%m-%d')";
       }
-      query.prepare("SELECT " + projection.join(',') + " FROM " + table(kind) + " WHERE datasetId=? ORDER BY id");
+      if (kind == EntityKind::ALLOCATION) {
+         projection[names.indexOf("scheduledDate")] = "DATE_FORMAT(scheduledDate,'%Y-%m-%d')";
+         projection[names.indexOf("resolvedEffectiveDate")] = "DATE_FORMAT(resolvedEffectiveDate,'%Y-%m-%d')";
+      }
+      query.prepare("SELECT " + projection.join(',') + " FROM " + table(kind, version) + " WHERE datasetId=? ORDER BY id");
       query.addBindValue(QString::fromStdString(datasetId));
       require(query.exec(), "Cannot read workspace; check version/runtime SELECT grants and reload.");
       while (query.next()) {
@@ -82,6 +98,7 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
          if (const auto *task = std::get_if<Task>(&entity)) { snapshot.tasks.push_back(*task); }
          else if (const auto *context = std::get_if<Context>(&entity)) { snapshot.contexts.push_back(*context); }
          else if (const auto *link = std::get_if<TaskContext>(&entity)) { snapshot.taskContexts.push_back(*link); }
+         else if (const auto *allocation = std::get_if<Allocation>(&entity)) { snapshot.allocations.push_back(*allocation); }
          else { snapshot.organizations.push_back(asOrganization(entity)); }
       }
       require(!query.lastError().isValid(), "Workspace read was interrupted.");
@@ -91,7 +108,7 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
       if (!organizationFields(entity).deletedAt) { graph.requireAvailableParent(entity, true); }
    }
    for (const auto &task : snapshot.tasks) { if (!task.deletedAt) { graph.requireTaskOwner(task, true); } }
-   if (version == 3) {
+   if (version >= 3) {
       const auto loadDaily = [&](const QString &name, const QStringList &fields, const QString &order, auto append) {
          QSqlQuery query(database);
          auto projection = fields;
@@ -121,12 +138,13 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
       require(!legacy.lastError().isValid(), "Legacy completion history read was interrupted.");
    }
    validateContextState(snapshot, datasetId);
+   if (version == 4) { validateAllocationState(snapshot, datasetId); }
    return snapshot;
 }
 WorkspaceSnapshot MariaDbWorkspaceRepository::read() {
    MutationLease lease(database);
    MigrationRunner runner(database);
-   require(runner.verify() == datasetId && runner.verifiedVersion() >= 2 && runner.verifiedVersion() <= 3,
+   require(runner.verify() == datasetId && runner.verifiedVersion() >= 2 && runner.verifiedVersion() <= 4,
            "Workspace schema or dataset differs from configured session.");
    require(database.transaction(), "Cannot start coherent workspace read.");
    try {
@@ -139,15 +157,18 @@ bool MariaDbWorkspaceRepository::operationCommitted(const std::string &operation
    require(isUuid(operationId) && datasetId == expectedDataset, "Uncertain operation belongs to a different dataset.");
    MutationLease lease(database);
    MigrationRunner runner(database);
-   require(runner.verify(3) == datasetId, "Workspace dataset differs while resolving a commit.");
+   require(runner.verify() == datasetId && runner.verifiedVersion() >= 3 && runner.verifiedVersion() <= 4,
+           "Workspace dataset differs while resolving a commit.");
+   const auto version = runner.verifiedVersion();
    QSqlQuery query(database);
    query.prepare("SELECT (SELECT COUNT(*) FROM CommandRecord WHERE datasetId=? AND operationId=?),"
                  " (SELECT COUNT(*) FROM LocalChange WHERE datasetId=? AND operationId=?),"
                  " (SELECT COUNT(*) FROM CommandRecord audit JOIN LocalChange outbox ON audit.operationId=outbox.operationId"
                  " WHERE audit.datasetId=? AND audit.operationId=? AND audit.datasetId=outbox.datasetId"
-                 " AND audit.id=outbox.id AND audit.payloadVersion=3 AND outbox.payloadVersion=3"
-                 " AND audit.resultingRevision=outbox.localRevision"
-                 " AND CAST(audit.afterSnapshot AS BINARY)=CAST(outbox.immutablePayload AS BINARY))");
+                 " AND audit.id=outbox.id AND audit.payloadVersion=" + QString::number(version)
+                 + " AND outbox.payloadVersion=" + QString::number(version)
+                 + " AND audit.resultingRevision=outbox.localRevision"
+                 + " AND CAST(audit.afterSnapshot AS BINARY)=CAST(outbox.immutablePayload AS BINARY))");
    for (int i = 0; i < 3; ++i) {
       query.addBindValue(QString::fromStdString(datasetId));
       query.addBindValue(QString::fromStdString(operationId));
@@ -162,7 +183,7 @@ bool MariaDbWorkspaceRepository::operationCommitted(const std::string &operation
 WorkspaceReceipt MariaDbWorkspaceRepository::transact(const Prepare &prepare) {
    MutationLease lease(database);
    MigrationRunner runner(database);
-   require(runner.verify() == datasetId && runner.verifiedVersion() >= 2 && runner.verifiedVersion() <= 3,
+   require(runner.verify() == datasetId && runner.verifiedVersion() >= 2 && runner.verifiedVersion() <= 4,
            "Workspace schema or dataset differs from configured session.");
    require(database.transaction(), "Cannot start workspace transaction; no writes submitted.");
    try {
@@ -171,7 +192,7 @@ WorkspaceReceipt MariaDbWorkspaceRepository::transact(const Prepare &prepare) {
       if (!receipt.noChange) { write(receipt, snapshot); }
       if (!database.commit()) {
          throw CommitOutcomeUnknown("Workspace commit outcome unknown. Reload before attempting a new command.",
-                                    snapshot.schemaVersion == 3 ? receipt.operationId : std::string{}, datasetId);
+                                    snapshot.schemaVersion >= 3 ? receipt.operationId : std::string{}, datasetId);
       }
       return receipt;
    } catch (...) { database.rollback(); throw; }
@@ -183,15 +204,18 @@ void MariaDbWorkspaceRepository::writePatch(const WorkspacePatch &patch, const W
    require(original == patch.before, "Patch before state does not match authoritative transaction state.");
    require(!original || entityRevision(*original) < std::numeric_limits<std::int64_t>::max(), "Record revision exhausted.");
    require(entityRevision(patch.after) == (original ? entityRevision(*original) + 1 : 1), "Invalid patch revision transition.");
-   const auto object = encodeEntity(patch.after);
+   const auto object = encodeEntity(patch.after, current.schemaVersion);
    static_cast<void>(decodeEntity(object, current.schemaVersion));
    if (original) {
-      const auto old = encodeEntity(*original);
+      const auto old = encodeEntity(*original, current.schemaVersion);
       require(old["createdAt"] == object["createdAt"] && old["datasetId"] == object["datasetId"],
               "Immutable identity/creation fields changed.");
       if (key.kind == EntityKind::TASK_CONTEXT) {
          require(old["taskId"] == object["taskId"] && old["contextId"] == object["contextId"],
                  "Immutable assignment endpoints changed.");
+      }
+      if (key.kind == EntityKind::ALLOCATION) {
+         require(old["taskId"] == object["taskId"], "Allocation task identity is immutable.");
       }
    }
    auto names = columns(key.kind, current.schemaVersion);
@@ -200,11 +224,11 @@ void MariaDbWorkspaceRepository::writePatch(const WorkspacePatch &patch, const W
       names.removeAll("id"); names.removeAll("datasetId"); names.removeAll("createdAt");
       QStringList assignments;
       for (const auto &name : names) { assignments.append(name + "=?"); }
-      query.prepare("UPDATE " + table(key.kind) + " SET " + assignments.join(',') + " WHERE datasetId=? AND id=? AND localRevision=?");
+      query.prepare("UPDATE " + table(key.kind, current.schemaVersion) + " SET " + assignments.join(',') + " WHERE datasetId=? AND id=? AND localRevision=?");
    } else {
       QStringList placeholders;
       for (qsizetype index = 0; index < names.size(); ++index) { placeholders.append("?"); }
-      query.prepare("INSERT INTO " + table(key.kind) + " (" + names.join(',') + ") VALUES (" + placeholders.join(',') + ")");
+      query.prepare("INSERT INTO " + table(key.kind, current.schemaVersion) + " (" + names.join(',') + ") VALUES (" + placeholders.join(',') + ")");
    }
    for (const auto &name : names) { query.addBindValue(value(object, name)); }
    if (original) {
@@ -219,7 +243,7 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
    const auto key = entityKey(receipt.after);
    const int version = current.schemaVersion;
    require(key.kind != EntityKind::TASK_CONTEXT, "A link cannot be a command root.");
-   require(version == 3 || (receipt.patches.empty() && receipt.contextGuards.empty()), "Multi-record receipts require schema 3.");
+   require(version == 3 || version == 4 || (receipt.patches.empty() && receipt.contextGuards.empty()), "Multi-record receipts require schema 3 or 4.");
    auto next = current;
    putEntity(next, receipt.after);
    std::set<EntityKey> seen{key};
@@ -228,6 +252,7 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
       putEntity(next, patch.after);
    }
    validateContextState(next, datasetId);
+   if (version == 4) { validateAllocationState(next, datasetId); }
    if (receipt.daily) {
       require(version == 3 && key.kind == EntityKind::TASK, "Daily receipts require a schema-3 task.");
       applyDailyChanges(next, *receipt.daily, std::get<Task>(receipt.after), receipt.id);
@@ -242,16 +267,22 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
    const auto beforeJson = receipt.before ? QVariant(encodeReceiptSnapshot(receipt, true, version)) : QVariant(QMetaType::fromType<QString>());
    const auto recordedAt = value(encodeEntity(receipt.after), "updatedAt");
    const auto bindTargets = [&](QSqlQuery &statement) {
-      for (int kind = 0; kind < (version == 3 ? 5 : 4); ++kind) {
-         statement.addBindValue(kind == static_cast<int>(key.kind) ? QVariant(QString::fromStdString(key.id)) : QVariant(QMetaType::fromType<QString>()));
+      const std::vector<EntityKind> targets = version == 4
+         ? std::vector<EntityKind>{EntityKind::TASK, EntityKind::PILLAR, EntityKind::PROJECT, EntityKind::OBJECTIVE, EntityKind::CONTEXT, EntityKind::ALLOCATION}
+         : (version == 3 ? std::vector<EntityKind>{EntityKind::TASK, EntityKind::PILLAR, EntityKind::PROJECT, EntityKind::OBJECTIVE, EntityKind::CONTEXT}
+                         : std::vector<EntityKind>{EntityKind::TASK, EntityKind::PILLAR, EntityKind::PROJECT, EntityKind::OBJECTIVE});
+      for (const auto kind : targets) {
+         statement.addBindValue(kind == key.kind ? QVariant(QString::fromStdString(key.id)) : QVariant(QMetaType::fromType<QString>()));
       }
    };
    QSqlQuery query(database);
-   const QString contextColumn = version == 3 ? ",contextId" : "";
-   const QString contextBind = version == 3 ? ",?" : "";
+   const QString contextColumn = version >= 3 ? ",contextId" : "";
+   const QString allocationColumn = version == 4 ? ",allocationId" : "";
+   const QString contextBind = version >= 3 ? ",?" : "";
+   const QString allocationBind = version == 4 ? ",?" : "";
    query.prepare("INSERT INTO CommandRecord (id,operationId,datasetId,taskId,pillarId,projectId,objectiveId" + contextColumn
-                 + ",commandType,payloadVersion,recordedAt,beforeSnapshot,afterSnapshot,resultingRevision,compensatesCommandId,reappliesCommandId)"
-                   " VALUES (?,?,?,?,?,?,?" + contextBind + ",?,?,?,?,?,?,?,?)");
+                 + allocationColumn + ",commandType,payloadVersion,recordedAt,beforeSnapshot,afterSnapshot,resultingRevision,compensatesCommandId,reappliesCommandId)"
+                   " VALUES (?,?,?,?,?,?,?" + contextBind + allocationBind + ",?,?,?,?,?,?,?,?)");
    query.addBindValue(QString::fromStdString(receipt.id));
    query.addBindValue(QString::fromStdString(receipt.operationId));
    query.addBindValue(QString::fromStdString(datasetId));
@@ -304,9 +335,9 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
          if (!patch.before) { insert("WorkEntry", WORK_COLUMNS, encodeWorkEntry(patch.after)); }
       }
    }
-   query.prepare("INSERT INTO LocalChange (id,operationId,datasetId,taskId,pillarId,projectId,objectiveId" + contextColumn
+   query.prepare("INSERT INTO LocalChange (id,operationId,datasetId,taskId,pillarId,projectId,objectiveId" + contextColumn + allocationColumn
                  + ",localRevision,payloadVersion,immutablePayload,createdAt,acknowledgmentState) VALUES (?,?,?,?,?,?,?"
-                 + contextBind + ",?,?,?,?,'pending')");
+                 + contextBind + allocationBind + ",?,?,?,?,'pending')");
    query.addBindValue(QString::fromStdString(receipt.id));
    query.addBindValue(QString::fromStdString(receipt.operationId));
    query.addBindValue(QString::fromStdString(datasetId));

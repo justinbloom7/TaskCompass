@@ -42,6 +42,24 @@ int main(int argc, char **argv) {
       project.id = "00000000-0000-4000-8000-000000000003";
       Objective objective; static_cast<OrganizationFields &>(objective) = pillar; objective.title = "Objective"; objective.pillarId = id;
       for (const auto &entity : std::vector<EntitySnapshot>{pillar, project, objective}) { check(decodeEntity(encodeEntity(entity)) == entity); }
+      auto schema4Task = task;
+      schema4Task.priority = 5;
+      schema4Task.manualOrderKey = "1";
+      auto schema4TaskJson = encodeEntity(schema4Task, 4);
+      check(!schema4TaskJson.contains("priority") && !schema4TaskJson.contains("manualOrderKey")
+            && std::get<Task>(decodeEntity(schema4TaskJson, 4)) == schema4Task);
+      Allocation allocation;
+      allocation.id = "00000000-0000-4000-8000-000000000004";
+      allocation.datasetId = dataset;
+      allocation.taskId = id;
+      allocation.scheduledDate = "2026-12-09";
+      allocation.status = AllocationStatus::ALLOCATED;
+      allocation.createdAt = 1000;
+      allocation.updatedAt = 1000;
+      allocation.localRevision = 1;
+      const EntitySnapshot allocationSnapshot = allocation;
+      check(decodeEntity(encodeEntity(allocationSnapshot, 4), 4) == allocationSnapshot);
+      rejects([&]() { decodeEntity(encodeEntity(allocationSnapshot, 4), 3); });
       const auto sql1 = MigrationRunner::migrationSql(1);
       check(QCryptographicHash::hash(sql1, QCryptographicHash::Sha256).toHex() == "bb901d7580398893b5c04ee263f813b9d05873eb4bae08e0daf377faf73b0ea0");
       check(MigrationRunner::tableNamesForVersion(1).size() == 5 && MigrationRunner::tableNamesForVersion(2).size() == 9);
