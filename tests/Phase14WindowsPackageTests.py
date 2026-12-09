@@ -116,6 +116,11 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertEqual(execution.parse_execution_request(
          ["--resume-stage06-after-shutdown", "--verbose"]),
          ("--resume-stage06-after-shutdown", None, True))
+      self.assertEqual(execution.parse_execution_request(["--resume-stage06-after-restores"]),
+                       ("--resume-stage06-after-restores", None, False))
+      self.assertEqual(execution.parse_execution_request(
+         ["--resume-stage06-after-restores", "--verbose"]),
+         ("--resume-stage06-after-restores", None, True))
       with self.assertRaises(ValueError):
          execution.parse_execution_request(["03", "--verbose", "unexpected"])
       concise = execution.WindowsRehearsal()
@@ -856,6 +861,21 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertIn("retryEvidenceDirectory", recovery)
       self.assertIn("self.run(6)", recovery)
       self.assertIn("validStage06Retry = (number == 6 and isinstance(retryEvidence, str)", source)
+
+   def testStage06PostRestoreResumeNeverReplaysRestoreAndRequiresExactFailure(self):
+      wrapper = (ROOT / "scripts/phase14/recover-windows-stage06.sh").read_text(encoding="utf-8")
+      self.assertIn("--resume-after-restores", wrapper)
+      source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
+      start = source.index("   def resume_stage06_after_restores(self):")
+      end = source.index("   def finish(self, number, status, reason=None):", start)
+      recovery = source[start:end]
+      self.assertIn("unexpected keyword argument 'old'", recovery)
+      self.assertIn("restoresReplayed\": False", recovery)
+      self.assertIn("self.stage06_legacy_compatibility()", recovery)
+      self.assertNotIn("self.restore(", recovery)
+      self.assertIn("restore-schema4-{port}.sql", recovery)
+      self.assertIn("resume-verify-schema4-{port}", recovery)
+      self.assertIn("digest(source) == digest(restored)", recovery)
 
    def testInitializedDataAclGuardAllowsOnlyApprovedPhase14Generations(self):
       guard = (ROOT / "scripts/phase13/windows-db-guard.ps1").read_text(encoding="utf-8")

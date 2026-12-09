@@ -1309,6 +1309,138 @@ class WindowsRehearsal:
                     "evidence remain preserved; starting the ordinary Stage 06 guarded retry.")
       self.run(6)
 
+   def resume_stage06_after_restores(self):
+      """Continue after verified Stage 06 restores without replaying restore SQL."""
+      self.check_platform()
+      self.stage = 6
+      self.load_state()
+      record = self.status(6)
+      self.require(record.get("status") == "FAIL"
+                   and "unexpected keyword argument 'old'" in record.get("reason", ""),
+                   "Stage 06 is not at the reviewed post-restore legacy-option failure checkpoint.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active or interrupted stage lock exists; preserve state and inspect it.")
+      self.require(all(self.status(number).get("status") == "PASS" for number in range(1, 6)),
+                   "Stages 01–05 are not all PASS; preserve state and inspect it.")
+      for number in range(1, 6):
+         self.require(self.verify_completed_stage(number),
+                      f"Stage {number:02d} evidence is not a verified PASS checkpoint.")
+      retryName = record.get("retryEvidenceDirectory")
+      recoveryName = record.get("stage06RecoveryEvidenceDirectory")
+      self.require(isinstance(retryName, str)
+                   and re.fullmatch(r"06-log-guard-retry-\d{8}T\d{6}Z-\d+", retryName)
+                   and isinstance(recoveryName, str)
+                   and re.fullmatch(r"06-resume-after-shutdown-\d{8}T\d{6}Z-\d+", recoveryName),
+                   "Stage 06 retry/recovery evidence paths are missing or invalid.")
+      priorEvidence = BASE / "evidence" / retryName
+      priorRecovery = BASE / "evidence" / recoveryName
+      for directory in (priorEvidence, priorRecovery):
+         self.require(directory.is_dir() and not directory.is_symlink(),
+                      f"Stage 06 continuation evidence is missing or unsafe: {directory}")
+         for path in directory.rglob("*"):
+            self.require(not path.is_symlink(),
+                         f"Stage 06 continuation evidence contains a symbolic/reparse entry: {path}")
+
+      backup = priorEvidence / "schema4-34142.sql"
+      checksumPath = priorEvidence / "schema4.sha256"
+      checksumMatch = None
+      for path in (backup, checksumPath):
+         self.require(path.is_file() and not path.is_symlink(),
+                      f"Required Stage 06 restore evidence is missing or unsafe: {path.name}")
+      checksumMatch = re.fullmatch(r"([0-9a-f]{64})  schema4-34142\.sql\n",
+                                   checksumPath.read_text(encoding="utf-8"))
+      self.require(checksumMatch is not None and digest(backup) == checksumMatch.group(1),
+                   "Stage 06 schema 4 backup checksum does not match its evidence.")
+      expectedEmpty = b"0\t0\t0\t0\n"
+      for port in (34144, 34152, 34153):
+         emptyPath = priorEvidence / f"empty-before-schema4-{port}.out"
+         restorePath = priorEvidence / f"restore-schema4-{port}.sql"
+         restoreOut = priorEvidence / f"restore-schema4-{port}.out"
+         restoreErr = priorEvidence / f"restore-schema4-{port}.err"
+         for path in (emptyPath, restorePath, restoreOut, restoreErr):
+            self.require(path.is_file() and not path.is_symlink(),
+                         f"Stage 06 restore checkpoint evidence is missing or unsafe: {path.name}")
+         self.require(emptyPath.read_bytes() == expectedEmpty and restorePath.read_bytes() == backup.read_bytes()
+                      and restoreOut.read_bytes() == b""
+                      and not self.probes.unexpected_warning_lines(restoreErr.read_bytes()),
+                      f"Stage 06 restore checkpoint evidence does not prove a successful restore to {port}.")
+      sourceRows = priorEvidence / "schema4-source-rows.sql"
+      restoredRows = priorEvidence / "schema4-restored-rows.sql"
+      for path in (sourceRows, restoredRows):
+         self.require(path.is_file() and not path.is_symlink(),
+                      f"Stage 06 row comparison evidence is missing or unsafe: {path.name}")
+      self.require(digest(sourceRows) == digest(restoredRows),
+                   "Saved Stage 06 source/restored row dumps differ; preserve the checkpoint.")
+      for name, path in (("schema4-source-rows", sourceRows), ("schema4-restored-rows", restoredRows)):
+         sealPath = priorEvidence / f"{name}.sha256"
+         self.require(sealPath.is_file() and not sealPath.is_symlink()
+                      and sealPath.read_text(encoding="utf-8") == f"{digest(path)}  {path.name}\n",
+                      f"Stage 06 row dump checksum is missing or mismatched: {name}.")
+      verification = priorEvidence / "verify-schema4-independent-restore.out"
+      self.require(verification.is_file() and not verification.is_symlink()
+                   and b"Schema 4 verified" in verification.read_bytes(),
+                   "Stage 06 independent restore verification evidence is missing or unsuccessful.")
+
+      currentPin = self.assert_run_pin()
+      for pinKey in ("sourceRevision", "buildRevision"):
+         pin = self.state.get(pinKey)
+         self.require(pin and checked_process(["git", "merge-base", "--is-ancestor", pin, currentPin],
+                                              cwd=REPO, tag=f"Stage 06 resume {pinKey} ancestry check").returncode == 0,
+                      f"Current source is not descended from the recorded {pinKey}.")
+      changed = git_changed_paths(self.state["sourceRevision"], currentPin)
+      self.require(not (changed - APPROVED_SOURCE_CHANGES),
+                   f"Stage 06 resume includes unreviewed source paths: {sorted(changed - APPROVED_SOURCE_CHANGES)}")
+      self.require(self.state.get("fixtureGenerations", {}).get("34144") == "g06"
+                   and self.state.get("fixtureGenerations", {}).get("34152") == "g03"
+                   and self.state.get("fixtureGenerations", {}).get("34153") == "g03",
+                   "Stage 06 restored fixture generation mapping changed; preserve and inspect state.")
+
+      resumeName = "06-post-restore-resume-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) \
+                   + f"-{os.getpid()}"
+      self.evidence = BASE / "evidence" / resumeName
+      self.evidence.mkdir(parents=True, exist_ok=False)
+      priorFailures = list(record.get("priorFailures", []))
+      priorFailures.append({key: record[key] for key in
+                            ("status", "startedAt", "finishedAt", "reason", "retryEvidenceDirectory",
+                             "stage06RecoveryEvidenceDirectory") if key in record})
+      self.state["stages"]["6"] = {"status": "RUNNING", "priorFailures": priorFailures,
+                                    "retryEvidenceDirectory": retryName,
+                                    "stage06RecoveryEvidenceDirectory": recoveryName,
+                                    "postRestoreResumeEvidenceDirectory": resumeName,
+                                    "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+      self.state["sourceRevision"] = currentPin
+      self.save_state()
+      self.lockPath.mkdir()
+      with (self.lockPath / "owner.json").open("x", encoding="utf-8", newline="\n") as stream:
+         json.dump({"stage": 6, "processId": os.getpid(), "sourceRevision": currentPin}, stream, sort_keys=True)
+         stream.write("\n")
+      self.save("post-restore-checkpoint.json", json.dumps({
+         "failedAttemptEvidence": retryName,
+         "failedAttemptTreeSha256": tree_hashes(priorEvidence),
+         "recoveryEvidence": recoveryName,
+         "recoveryTreeSha256": tree_hashes(priorRecovery),
+         "schema4BackupSha256": checksumMatch.group(1),
+         "restoresReplayed": False,
+         "resumeAction": "read-only fixture verification, legacy migrator refusal, and desktop compatibility check",
+      }, indent=3, sort_keys=True) + "\n")
+      try:
+         self.ready(6)
+         source = self.dump(34142, READER, "resume-schema4-source-rows", rowsOnly=True)
+         for port in (34144, 34152, 34153):
+            self.cli(port, READER, f"resume-verify-schema4-{port}", "--verify", "--to-version", "4",
+                     contains=b"Schema 4 verified")
+            restored = self.dump(port, READER, f"resume-schema4-restored-rows-{port}", rowsOnly=True)
+            self.require(digest(source) == digest(restored),
+                         f"Live schema 4 fixture {port} differs from the verified source rows.")
+         self.stage06_legacy_compatibility()
+      except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+         self.finish(6, "FAIL", error)
+         self.print_summary()
+         raise
+      else:
+         self.finish(6, "PASS")
+         self.print_summary()
+
    def finish(self, number, status, reason=None):
       record = self.state["stages"].setdefault(str(number), {})
       record["status"] = status
@@ -2655,7 +2787,10 @@ class WindowsRehearsal:
       sourceRows = self.dump(34142, READER, "schema4-source-rows", rowsOnly=True)
       restoredRows = self.dump(34144, READER, "schema4-restored-rows", rowsOnly=True)
       self.require(digest(sourceRows) == digest(restoredRows), "Independent schema 4 restore rows differ.")
-      self.cli(34153, LEGACY_USER, "legacy-migrator-refuses-schema4", "--verify", old=True,
+      self.stage06_legacy_compatibility()
+
+   def stage06_legacy_compatibility(self):
+      self.cli(34153, LEGACY_USER, "legacy-migrator-refuses-schema4", "--verify", legacy=True,
                expected=1, contains=b"Unsupported/gapped/newer schema history")
       before = self.dump(34153, LEGACY_APP, "legacy-desktop-before", rowsOnly=True)
       print("Stage 06 manual GUI checklist:")
@@ -2791,11 +2926,15 @@ def parse_execution_request(arguments):
    if arguments and arguments[0] == "--resume-stage06-after-shutdown" \
          and arguments[1:] in ([], ["--verbose"]):
       return "--resume-stage06-after-shutdown", None, len(arguments) == 2
+   if arguments and arguments[0] == "--resume-stage06-after-restores" \
+         and arguments[1:] in ([], ["--verbose"]):
+      return "--resume-stage06-after-restores", None, len(arguments) == 2
    if arguments and arguments[0] in {f"{value:02d}" for value in STAGES} \
          and arguments[1:] in ([], ["--verbose"]):
       return "stage", int(arguments[0]), len(arguments) == 2
    raise ValueError("Provide a numbered stage 01–08, --recover-stage02-g03, "
-                    "--recover-stage05-ddl-gate, or --resume-stage06-after-shutdown, "
+                    "--recover-stage05-ddl-gate, --resume-stage06-after-shutdown, "
+                    "or --resume-stage06-after-restores, "
                     "optionally followed by --verbose.")
 
 
@@ -2820,6 +2959,9 @@ def main():
       return
    if action == "--resume-stage06-after-shutdown":
       WindowsRehearsal(verbose=verbose).retry_stage06_after_log_guard()
+      return
+   if action == "--resume-stage06-after-restores":
+      WindowsRehearsal(verbose=verbose).resume_stage06_after_restores()
       return
    runner = WindowsRehearsal(verbose=verbose)
    runner.run(number)

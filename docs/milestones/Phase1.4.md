@@ -7,7 +7,7 @@
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
 MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–05 are
-owner-reported **PASS**; Stage 06 is owner-reported **BLOCKED**; Stages 07–08 are
+owner-reported **PASS**; Stage 06 is owner-reported **FAIL**; Stages 07–08 are
 **NOT RUN**. Stage 05 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
@@ -3562,3 +3562,60 @@ After review and publication to a clean Windows checkout, run exactly:
 That owner-run continuation executes Stage 06's planned isolated restore and
 compatibility checks. Codex has not run it or performed any database
 operation. Stages 07–08 remain NOT RUN.
+
+### 2026-12-09 — Owner-reported Stage 06 post-restore code failure
+
+The owner reports the shutdown recovery continuation passed its checkpoint,
+created a separate `g06/34144` fixture, restored schema 4 to ports 34144,
+34152, and 34153, verified the independent restore, and confirmed the source
+and restored row dumps matched. The command then stopped at the historical
+migrator compatibility check with:
+`WindowsRehearsal.cli() got an unexpected keyword argument 'old'`.
+This is a Python caller defect, not a MariaDB duplicate-entry or schema error.
+The intended helper option is `legacy=True`; the caller passed the unsupported
+`old=True` keyword. The local source now uses `legacy=True`, but the fix has not
+been published or verified on Windows.
+
+This supersedes the preceding recovery plan's assumption that a fresh ordinary
+Stage 06 retry would complete. The retry already performed the three restores;
+do not rerun Stage 06 or the shutdown recovery command against its current
+checkpoint, because ordinary Stage 06 starts by creating/restoring fixtures
+again and the shutdown recovery command deliberately rejects an existing retry
+checkpoint. Stage 06 remains FAIL and Stages 07–08 remain NOT RUN.
+
+A narrowly scoped continuation is now implemented locally:
+
+```bash
+./scripts/phase14/recover-windows-stage06.sh --resume-after-restores
+```
+
+It accepts only the recorded `old` keyword TypeError checkpoint, verifies
+Stages 01–05, recovery and retry evidence paths, the backup checksum, all three
+empty-before/restore command artifacts, and the saved matching source/restored
+row dumps. It then uses the shared readiness adapter and read-only schema 4
+verification/row comparisons on ports 34144, 34152, and 34153 before running
+only the legacy migrator and desktop compatibility checks. It does not call the
+restore helper. It writes new evidence under a unique
+`06-post-restore-resume-*` directory and retains the failed retry evidence.
+The historical desktop checklist still requires an interactive owner response.
+
+The caller typo fix and continuation are local and have not been verified on
+Windows. After review/publication to the clean Windows checkout, run the command
+above without `--verbose`; share only its final summary and any first error.
+Do not run Stage 06 or `--resume-after-shutdown` again. No database action has
+been performed by Codex. Native continuation and Stage 06 PASS remain pending;
+Stages 07–08 remain NOT RUN.
+
+Local offline validation for this correction passed:
+
+- `python3 tests/Phase14WindowsPackageTests.py` — 36 tests passed, including
+  parser and source guards that ensure the post-restore path does not call the
+  restore helper.
+- `python3 -m py_compile scripts/phase14/WindowsExecution.py tests/Phase14WindowsPackageTests.py`
+  — passed.
+- `bash -n scripts/phase14/recover-windows-stage06.sh` — passed.
+- `git diff --check` — passed.
+
+These checks do not establish native Windows behavior. No build, database
+connection, restart, restore, migration, or live Stage 06 continuation was run
+by Codex.
