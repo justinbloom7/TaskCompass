@@ -907,6 +907,16 @@ class WindowsPackageTests(unittest.TestCase):
                        source.index("   def resume_stage06_desktop_check(self):")]
       self.assertIn("pumpErrors[0] if pumpErrors else", desktop)
 
+   def testStage08FirstRefusalResumeInitializesAdapterBeforeReadingRecords(self):
+      source = (ROOT / "scripts/phase14/WindowsExecution.py").read_text(encoding="utf-8")
+      start = source.index("   def resume_stage08_after_first_refusal(self):")
+      end = source.index("   def execute(self, number):", start)
+      recovery = source[start:end]
+      self.assertLess(recovery.index("self.setup_adapter()"),
+                      recovery.index("self.source_record(34142)"))
+      self.assertNotIn("self.restore(", recovery)
+      self.assertIn("self.stage08_fault_matrix(list(FAULTS.items())[1:], populated)", recovery)
+
    def testInitializedDataAclGuardAllowsOnlyApprovedPhase14Generations(self):
       guard = (ROOT / "scripts/phase13/windows-db-guard.ps1").read_text(encoding="utf-8")
       self.assertIn("build-phase14-native-windows", guard)

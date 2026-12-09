@@ -3769,3 +3769,27 @@ the offline checks are distinct evidence. Local offline validation passed:
 `python3 tests/Phase14WindowsPackageTests.py` (37 tests), Python compilation of
 the runner and package tests, `bash -n scripts/phase14/08-windows-recovery.sh`,
 and `git diff --check`. No database was accessed by Codex.
+
+### 2026-12-09 — Owner-reported Stage 08 resume adapter initialization error
+
+The owner ran the first-refusal continuation and it stopped at
+`resume_stage08_after_first_refusal()` while reading the Stage 04 source record:
+`AttributeError: 'NoneType' object has no attribute 'load'`. The continuation
+had not initialized its Windows database/evidence adapter. This happened during
+preflight, before fixture readiness, any database operation, creation of a new
+continuation evidence directory, or lock/state transition. The prior Stage 08
+FAIL record and evidence remain the checkpoint.
+
+The continuation now calls `setup_adapter()` before `source_record(34142)`. A
+focused offline regression verifies that order, that the continuation contains
+no restore call, and that only the remaining fault cases are passed to the
+matrix. After the source correction is available in a clean native Windows
+checkout, rerun:
+
+```bash
+./scripts/phase14/08-windows-recovery.sh --resume-after-first-refusal
+```
+
+This update is not yet validated on native Windows. The 38-test package suite,
+Python compilation, wrapper `bash -n`, and `git diff --check` are the required
+local checks for this correction; no database was accessed by Codex.

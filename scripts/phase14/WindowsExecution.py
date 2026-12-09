@@ -3114,6 +3114,7 @@ class WindowsRehearsal:
                       f"Stage 08 first-refusal evidence is missing or unsafe: {name}")
          return path
 
+      self.setup_adapter()
       populated = self.source_record(34142)
       backup = Path(populated["backup"])
       backupHash = populated["backupSha256"]
