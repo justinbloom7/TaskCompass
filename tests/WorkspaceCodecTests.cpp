@@ -11,10 +11,14 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <stdexcept>
+#include <source_location>
 
 using namespace taskcompass;
 namespace {
-void check(bool value) { if (!value) { throw std::runtime_error("Workspace codec/resource assertion failed"); } }
+void check(bool value, const std::source_location location = std::source_location::current()) {
+   if (!value) { throw std::runtime_error("Workspace codec/resource assertion failed at line "
+                                         + std::to_string(location.line())); }
+}
 template<typename Action> void rejects(Action action) {
    bool failed = false;
    try { action(); } catch (const std::exception &) { failed = true; }

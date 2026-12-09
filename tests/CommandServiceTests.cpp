@@ -125,6 +125,58 @@ int main() {
             && !allocationRepository.snapshot.allocations.front().deletedAt,
             "Redo-create did not restore task and initial allocation together");
 
+      MemoryWorkspaceRepository lifecycleRepository;
+      lifecycleRepository.snapshot.schemaVersion = 4;
+      CommandService lifecycle(lifecycleRepository, dataset, [&]() { return now++; }, uuid);
+      const auto lifecycleTask = lifecycle.execute(TaskCommand{TaskOperation::CREATE, {}, 0, "Lifecycle", {}});
+      const auto lifecycleId = entityKey(lifecycleRepository.snapshot.allocations.front()).id;
+      AllocationCommand schedule;
+      schedule.operation = AllocationOperation::SCHEDULE;
+      schedule.allocationId = lifecycleId;
+      schedule.expectedRevision = 1;
+      schedule.scheduledDate = "2026-12-10";
+      const auto scheduled = lifecycle.execute(schedule);
+      check(std::get<Allocation>(scheduled.after).status == AllocationStatus::ALLOCATED
+            && std::get<Allocation>(scheduled.after).scheduledDate == schedule.scheduledDate,
+            "Scheduling did not preserve and update the allocation identity");
+      lifecycle.undo();
+      check(lifecycleRepository.snapshot.allocations.front().status == AllocationStatus::UNALLOCATED,
+            "Undo did not restore the unallocated state");
+      lifecycle.redo();
+      check(lifecycleRepository.snapshot.allocations.front().scheduledDate == schedule.scheduledDate,
+            "Redo did not restore the scheduled date");
+
+      auto second = lifecycleRepository.snapshot.allocations.front();
+      second.id = uuid(); second.scheduledDate = "2026-12-11"; second.localRevision = 1;
+      second.createdAt = now; second.updatedAt = now++;
+      lifecycleRepository.snapshot.allocations.push_back(second);
+      const auto beforeCancel = lifecycleRepository.snapshot;
+      AllocationCommand cancel;
+      cancel.operation = AllocationOperation::CANCEL;
+      cancel.allocationId = lifecycleId;
+      cancel.expectedRevision = lifecycleRepository.snapshot.allocations.front().localRevision;
+      const auto cancelled = lifecycle.execute(cancel);
+      check(std::get<Allocation>(cancelled.after).status == AllocationStatus::CANCELLED
+            && std::get<Allocation>(cancelled.after).resolvedDateSource == ResolvedDateSource::EXPLICIT
+            && std::get<Allocation>(cancelled.after).resolvedEffectiveDate == schedule.scheduledDate,
+            "Cancellation did not preserve the explicit scheduled date in history");
+      lifecycle.undo();
+      check(lifecycleRepository.snapshot.allocations.front().status == AllocationStatus::ALLOCATED
+            && lifecycleRepository.snapshot.allocations.front().resolvedAt == std::nullopt,
+            "Undo did not restore allocation lifecycle fields");
+      lifecycle.redo();
+      check(lifecycleRepository.snapshot.allocations.front().status == AllocationStatus::CANCELLED,
+            "Redo did not reapply allocation cancellation");
+      lifecycle.undo();
+      lifecycleRepository.failAfter = 0;
+      cancel.expectedRevision = lifecycleRepository.snapshot.allocations.front().localRevision;
+      rejects([&]() { lifecycle.execute(cancel); });
+      check(lifecycleRepository.snapshot.allocations.front().status == AllocationStatus::ALLOCATED
+            && lifecycleRepository.snapshot.tasks == beforeCancel.tasks,
+            "Failed cancellation changed persisted workspace state");
+      lifecycleRepository.failAfter = -1;
+      (void)lifecycleTask;
+
       WorkspaceSnapshot invalidAllocations;
       invalidAllocations.schemaVersion = 4;
       invalidAllocations.tasks.push_back(std::get<Task>(undated.after));

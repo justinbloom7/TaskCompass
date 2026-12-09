@@ -34,6 +34,12 @@ QString commandTypeName(CommandOperation operation) {
       case CommandOperation::WORK: return "work";
       case CommandOperation::CORRECT_WORK: return "correct";
       case CommandOperation::DONE_TODAY: return "done-today";
+      case CommandOperation::SCHEDULE: return "schedule";
+      case CommandOperation::RESCHEDULE: return "reschedule";
+      case CommandOperation::UNALLOCATE: return "unallocate";
+      case CommandOperation::CANCEL: return "cancel";
+      case CommandOperation::DONE_FOR_NOW: return "done-for-now";
+      case CommandOperation::MISSED: return "missed";
    }
    throw std::invalid_argument("Unknown command type.");
 }

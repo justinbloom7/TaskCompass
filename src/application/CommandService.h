@@ -3,6 +3,7 @@
 #include "WorkspaceRepository.h"
 #include "TaskCommand.h"
 #include "ContextCommand.h"
+#include "AllocationCommand.h"
 #include <map>
 
 namespace taskcompass {
@@ -15,6 +16,7 @@ public:
                   Clock clock, IdGenerator generateId);
    WorkspaceSnapshot read();
    WorkspaceReceipt execute(const TaskCommand &command);
+   WorkspaceReceipt execute(const AllocationCommand &command);
    WorkspaceReceipt execute(const DailyCommand &command);
    WorkspaceReceipt execute(const TaskPriorityCommand &command);
    void execute(const TaskMovePreview &preview);

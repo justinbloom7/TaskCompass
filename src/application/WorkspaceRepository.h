@@ -11,7 +11,7 @@
 namespace taskcompass {
 
 using EntitySnapshot = std::variant<Task, Pillar, Project, Objective, Context, TaskContext, Allocation>;
-enum class CommandOperation { CREATE, EDIT, COMPLETE, REOPEN, MOVE, ARCHIVE, RESTORE, UNDO, REDO, DELETE_CONTEXT, ASSIGN, REORDER, WORK, CORRECT_WORK, DONE_TODAY };
+enum class CommandOperation { CREATE, EDIT, COMPLETE, REOPEN, MOVE, ARCHIVE, RESTORE, UNDO, REDO, DELETE_CONTEXT, ASSIGN, REORDER, WORK, CORRECT_WORK, DONE_TODAY, SCHEDULE, RESCHEDULE, UNALLOCATE, CANCEL, DONE_FOR_NOW, MISSED };
 enum ChangedField : unsigned { TITLE = 1, NOTES = 2, OWNER = 4, ARCHIVE = 8, REMOVAL = 16, LIFECYCLE = 32, RANK = 64, PRIORITY = 128, TASK_TYPE = 256, DUE_DATE = 512 };
 struct WorkspacePatch {
    std::optional<EntitySnapshot> before;

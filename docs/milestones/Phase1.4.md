@@ -18,7 +18,7 @@ two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
 their evidence remain preserved below. The owner authorized Stage D Steps 1–4
-on 2026-12-09. Stage E plan is submitted for owner review and remains unauthorized; Stages F–L remain pending and unauthorized.
+on 2026-12-09. Stage E implementation is authorized and underway; Stages F–L remain pending and unauthorized.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -69,7 +69,7 @@ absent. Protected operations require their own explicit approval.
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
 | C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Accepted 2026-12-09; Linux and Windows Steps 1–8 PASS; supplemental Linux Step 7 DDL probe PASS |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03 and approved native Linux adapter probe; formal owner acceptance | COMPLETE / ACCEPTED 2026-12-09 |
-| E | 17% | R02.3, R04–R06 on D. Allocation lifecycle, rescheduling, Done for Now, completion/reopening, Missed, undo/redo and transaction safety. Historical labels E1–E7 are mapped to Stage E Steps 1–7 in the plan below. | Focused Linux development checks and consolidated automated native Linux/Windows validation | PLAN SUBMITTED; NOT STARTED |
+| E | 17% | R02.3, R04–R06 on D. Allocation lifecycle, rescheduling, Done for Now, completion/reopening, Missed, undo/redo and transaction safety. Historical labels E1–E7 are mapped to Stage E Steps 1–7 in the plan below. | Focused Linux development checks and consolidated automated native Linux/Windows validation | IN PROGRESS; native validation pending separate approval |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
 | G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | NOT RUN |
 | H | 10% | R01–R05, R07, R09 on core and preferences. Unified model, editors and actions | Desktop automation, Linux H-01–H-10, core desktop acceptance | NOT RUN |
@@ -4426,14 +4426,15 @@ Linux tests, application build, native schema 4 adapter probe, transaction
 rollback, persisted record verification and requirements reconciliation.
 Stage D is COMPLETE / ACCEPTED and accepted Milestone 1.4 progress is **35%**.
 All fixtures, backups, successful/failed evidence and successful additive probe
-rows remain preserved. No further Stage D testing is required. Stage E has not
-started and requires separate plan approval.
+rows remain preserved. No further Stage D testing is required. At the time of
+Stage D acceptance, Stage E had not started and required separate plan approval;
+the approved Stage E plan is recorded below.
 
 
 ## 2026-12-09 — Stage E plan and permanent database credential policy
 
-**Current status:** Stage E implementation has not started. The following
-implementation and validation plan is submitted for owner approval. Accepted
+**Plan status:** The plan below was approved by the owner on 2026-12-09.
+Implementation is authorized and underway. Accepted
 Milestone 1.4 progress remains **35%** until Stage E is formally accepted.
 Stage H remains the next scheduled manual GUI acceptance checkpoint. No manual
 GUI testing is planned during Stage E; its functional behavior is covered by
@@ -4474,7 +4475,7 @@ Applicable documentation updated: `AGENTS.md`, this milestone,
 `docs/WindowsMariaDbRecovery.md`, `docs/phase1.4/NativeRehearsal.md`,
 `docs/phase1.4/Specification.md` and `docs/phase1.4/Verification.md`.
 
-### Proposed Stage E implementation steps
+### Approved Stage E implementation steps
 
 | Step | Scope | Planned focused evidence |
 | --- | --- | --- |
@@ -4493,7 +4494,7 @@ test IDs remain unchanged. Scope and the existing Stage E weight remain
 unchanged. Shared calendar/preferences and Stage H desktop work stay in their
 already-approved later scopes.
 
-### Proposed Stage E validation and infrastructure
+### Approved Stage E validation and infrastructure
 
 - Run narrowly focused Linux tests during implementation steps. Do not repeat
   the broad Stage C native suite or unrelated regression suites.
@@ -4544,12 +4545,48 @@ GUI acceptance checkpoint. If implementation uncovers a concrete requirement
 automated validation cannot establish, document the requirement and evidence gap
 before requesting additional approval.
 
-### Approval Requested — Stage E implementation plan
+### Owner approval — Stage E implementation plan
 
-Approve Milestone 1.4 Stage E Steps 1–7 and the validation approach above. This
-approval would authorize source changes and focused Linux tests only. It would
-not authorize native database operations, account/grant or password changes,
-fixture replacement/restoration, migrations, manual GUI testing or Stage F/H
-work. Before native database-backed validation, a separate isolated fixture
-execution plan will be presented for approval. Stage E remains unstarted until
-this plan is explicitly approved.
+The owner approved Milestone 1.4 Stage E Steps 1–7 on 2026-12-09, including
+source implementation and focused Linux tests. Additional validation controls
+require credential usability preflight, a reviewed seven-script Windows package,
+focused offline coverage of validation infrastructure, preserved checkpoints and
+concise numbered operator instructions. No manual GUI testing is authorized.
+Native database execution still requires separate approval of a consolidated
+isolated fixture plan. The approval does not cover account/grant changes,
+password resets, fixture replacement/restoration, migrations, development/user
+database access, or Stage F/H implementation.
+
+## 2026-12-09 — Stage E implementation begins
+
+Stage E is authorized, implementation progress is **Step 1 underway**; accepted
+Milestone 1.4 progress remains **35%**. Current-step investigation confirmed schema 4 allocation persistence and
+receipt/outbox support; at the start of implementation, `CommandService` blocked
+schema 4 lifecycle commands and daily work was limited to schema 3. Stage E is
+extending the existing transactional patch/receipt path while preserving
+version-specific schema 3 behavior. No database access,
+account/grant/password changes, migration, fixture operation, Windows test or
+GUI test has occurred under this authorization.
+
+| Stage E step | Implementation status | Validation status |
+| --- | --- | --- |
+| 1 — Allocation management and deadline coordination | In progress; initial allocation command path implemented. | Focused `CommandServiceTests` and `WorkspaceCodecTests` PASS. |
+| 2 — Rescheduling and removal | Not started. | Not yet run. |
+| 3 — Done for Now and work | Not started. | Not yet run. |
+| 4 — Completion and reopening | Not started. | Not yet run. |
+| 5 — Missed reconciliation | Not started. | Not yet run. |
+| 6 — Undo/redo | Not started. | Not yet run. |
+| 7 — Transaction safety and requirements reconciliation, credential store and validation package | Not started. | Offline tests and the consolidated native plan are pending. |
+
+
+### 2026-12-09 — Stage E Step 1 implementation progress
+
+**Implementation progress:** Step 1 has an initial schema 4 allocation command path; Step 1 remains in progress. **Accepted Milestone 1.4 progress remains 35%.** No native database operation or GUI test was performed.
+
+Added `AllocationCommand` application operations for scheduling an existing ongoing allocation, editing its context and rank, unallocating it, and cancelling it while freezing the explicit, implicit or absent effective date in resolved history. All operations require schema 4, a current allocation revision and an active task. The proposed snapshot is checked with `validateAllocationState` before the repository transaction returns. Allocation-root receipts now use the existing patch compensation path for undo/redo. Added focused command-service coverage for identity-preserving schedule, cancellation date history, undo/redo and transaction rollback. Command operation names are now available to the codec for the schema 4 allocation commands.
+
+**Files changed:** `src/application/AllocationCommand.h`, `src/application/CommandService.h`, `src/application/CommandService.cpp`, `src/application/WorkspaceRepository.h`, `src/infrastructure/storage/WorkspaceCodec.cpp`, `tests/CommandServiceTests.cpp`, `tests/WorkspaceCodecTests.cpp`.
+
+**Focused Linux evidence:** `cmake --build build --target CommandServiceTests WorkspaceCodecTests -j2` completed successfully. `./build/CommandServiceTests` passed. `./build/WorkspaceCodecTests migrations/mariadb/002_OrganizationalManagement.sql ./build/TaskCompassMigrate ./build/OrganizationIntegrationTests` passed and reports four typed codecs, immutable v1 interpretation, 64-bit values, migration resources and isolated configuration guards with no live SQL. An initial direct invocation omitted the three arguments required by the registered test and failed its argument-count assertion; rerunning with the registered arguments passed. The codec test assertion helper now reports the source line on failure. No database was contacted.
+
+**Known Step 1 gaps:** command coverage currently addresses only basic scheduling, context/rank editing, unallocation and cancellation. Deadline time fields are not yet carried by the Task domain command; explicit reschedule/replacement, Done for Now, work-to-allocation linking, completion/reopen, missed reconciliation, broader undo conflict handling, and Windows validation remain to be implemented in later Stage E steps. The focused codec/resource test passes with the exact arguments from its CTest registration.
