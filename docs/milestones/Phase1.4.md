@@ -7,7 +7,7 @@
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
 MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–05 are
-owner-reported **PASS**; Stage 06 is owner-reported **FAIL**; Stages 07–08 are
+owner-reported **PASS**; Stage 06 is owner-reported **BLOCKED**; Stages 07–08 are
 **NOT RUN**. Stage 05 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
@@ -3516,5 +3516,49 @@ including the affected path and OS error text where available. The run also
 reports launcher log byte count and explicitly says when optional `server.log`
 is absent. Regression coverage now checks missing required log, absent and
 present optional log, symlink rejection, and directory rejection. The same
-34-test package suite, Python compilation, and whitespace check passed again
-after this refinement. Native Windows behavior remains unverified.
+35-test package suite, Python compilation, Bash syntax check, and whitespace
+check passed after the Stage 06 continuation was added. The 7-test Phase 1.4
+rehearsal documentation/checkpoint suite also passed. These local offline
+checks do not establish native Windows behavior.
+
+### 2026-12-09 — Owner-supplied Stage 06 fixture log inspection
+
+The owner inspected `g03/34144` read-only. `launcher.log` is a regular 5,421
+byte file; `server.log` is absent. The launcher log records a MariaDB startup
+with crash recovery at 2026-12-08 15:33, reaching ready state, followed at
+18:50:37 by `Normal shutdown` and `Shutdown complete`. This confirms the
+original guard's actual trigger was the absent optional `server.log`; the
+required launcher log was present and proves the server stopped normally. The
+fixture directory also contains the preserved stale marker
+`server.pid.stale-20261208T223326Z-8492`; do not remove it. It is distinct from
+the active `server.pid` path, and the owner-reported Stage 06 checks found no
+listener or process after shutdown.
+
+The owner reports the current `results.json` has Stage 06 status `BLOCKED`,
+generation mapping `34144=g03`, and no evidence directory field. This supersedes
+the earlier report's uncertainty about which log was absent. The source guard
+fix addresses the confirmed file-presence defect. A narrowly scoped
+continuation command is now implemented locally as
+`./scripts/phase14/recover-windows-stage06.sh --resume-after-shutdown`. It
+accepts only the known Stage 06 FAIL/BLOCKED state, verifies Stages 01–05,
+reconciles published source changes, verifies the schema 4 backup checksum
+and shutdown command, confirms no restore evidence exists, confirms the g03
+34144 marker/configuration and stopped process/listener state, and requires
+`launcher.log` to show normal shutdown. It preserves hashes of the old Stage
+06 evidence and fixture tree, copies shutdown log evidence, and then reruns
+ordinary Stage 06 under a fresh retry evidence directory. The standard
+readiness path revalidates/restarts the existing isolated fixture, logs its
+normal shutdown again, and creates a separate g06 replacement; it does not
+reset or delete g03/34144 or remove the stale PID marker. A mismatched
+checkpoint stops before the retry.
+
+The continuation code is local, not published, and not natively verified.
+After review and publication to a clean Windows checkout, run exactly:
+
+```bash
+./scripts/phase14/recover-windows-stage06.sh --resume-after-shutdown --verbose
+```
+
+That owner-run continuation executes Stage 06's planned isolated restore and
+compatibility checks. Codex has not run it or performed any database
+operation. Stages 07–08 remain NOT RUN.

@@ -52,6 +52,7 @@ APPROVED_SOURCE_CHANGES = frozenset({
    "scripts/phase14/05-windows-migrate.sh", "scripts/phase14/06-windows-compatibility.sh",
    "scripts/phase14/07-windows-constraints.sh", "scripts/phase14/08-windows-recovery.sh",
    "scripts/phase14/diagnose-windows-grants.sh", "scripts/phase14/recover-windows-stage02.sh",
+   "scripts/phase14/recover-windows-stage06.sh",
    "tests/Phase13WindowsValidationMocks.py", "tests/Phase14RehearsalChecks.py",
    "tests/Phase14WindowsPackageTests.py", "tests/DatabaseReadinessTests.py",
 })
@@ -695,7 +696,10 @@ class WindowsRehearsal:
          validStage05Retry = (number == 5 and isinstance(retryEvidence, str)
                               and re.fullmatch(r"05-(?:stage04-seal|ddl-gate)-retry-\d{8}T\d{6}Z-\d+",
                                                retryEvidence) is not None)
-         self.require(validStage03Retry or validStage04Retry or validStage05Retry,
+         validStage06Retry = (number == 6 and isinstance(retryEvidence, str)
+                              and re.fullmatch(r"06-log-guard-retry-\d{8}T\d{6}Z-\d+",
+                                               retryEvidence) is not None)
+         self.require(validStage03Retry or validStage04Retry or validStage05Retry or validStage06Retry,
                       f"Stage {number:02d} retry evidence path is invalid; preserve state.")
          self.evidence = BASE / "evidence" / retryEvidence
       if retryInitialStage01:
@@ -1165,6 +1169,145 @@ class WindowsRehearsal:
                     "untouched sources and partial 34144 schema checkpoint verified; only the disposable "
                     "34144 tables were removed. Resuming Stage 05 with a fresh gate restore.")
       self.run(5)
+
+   def retry_stage06_after_log_guard(self):
+      """Resume Stage 06 only at the verified pre-restore clean-shutdown stop."""
+      self.check_platform()
+      self.stage = 6
+      self.load_state()
+      record = self.status(6)
+      blockedReason = "prior run did not reach a verified checkpoint; inspect evidence and request recovery review"
+      failureReason = "Fixture 34144 launcher/server log is missing or unsafe"
+      self.require((record.get("status") == "BLOCKED" and record.get("reason") == blockedReason)
+                   or (record.get("status") == "FAIL" and failureReason in record.get("reason", "")),
+                   "Stage 06 is not at the reviewed missing-optional-log failure checkpoint.")
+      self.require(not record.get("evidenceDirectory") and not record.get("retryEvidenceDirectory")
+                   and not record.get("stage06RecoveryEvidenceDirectory"),
+                   "Stage 06 already has a continuation or retry checkpoint; preserve and inspect it.")
+      self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
+                   "An active or interrupted stage lock exists; preserve and inspect it.")
+      self.require(all(self.status(number).get("status") == "PASS" for number in range(1, 6)),
+                   "Stages 01–05 are not all PASS; preserve and inspect state.")
+      for number in range(1, 6):
+         self.require(self.verify_completed_stage(number),
+                      f"Stage {number:02d} evidence is not a verified PASS checkpoint.")
+
+      oldRevision = self.state.get("sourceRevision")
+      buildRevision = self.state.get("buildRevision")
+      self.require(buildRevision and oldRevision,
+                   "Stage 06 source/build review pins are missing; preserve and inspect state.")
+      currentRevision = self.assert_run_pin()
+      self.require(checked_process(["git", "merge-base", "--is-ancestor", buildRevision, currentRevision],
+                                   cwd=REPO, tag="Stage 06 recovery build ancestry check").returncode == 0
+                   and checked_process(["git", "merge-base", "--is-ancestor", oldRevision, currentRevision],
+                                       cwd=REPO, tag="Stage 06 recovery source ancestry check").returncode == 0,
+                   "Current source does not descend from both Stage 01 build and Stage 05 source pins.")
+      changed = git_changed_paths(oldRevision, currentRevision)
+      buildChanges = git_changed_paths(buildRevision, currentRevision)
+      unreviewed = (changed | buildChanges) - APPROVED_SOURCE_CHANGES
+      self.require(not unreviewed,
+                   f"Stage 06 continuation includes unreviewed source paths: {sorted(unreviewed)}")
+
+      oldEvidence = self.stage_path(6)
+      self.require(oldEvidence.is_dir() and not oldEvidence.is_symlink(),
+                   "Original Stage 06 evidence directory is missing or unsafe.")
+      for path in oldEvidence.rglob("*"):
+         self.require(not path.is_symlink(), f"Original Stage 06 evidence contains a symbolic link: {path}")
+      backup = oldEvidence / "schema4-34142.sql"
+      checksumFile = oldEvidence / "schema4.sha256"
+      shutdownSql = oldEvidence / "shutdown-34144.sql"
+      for path in (backup, checksumFile, shutdownSql):
+         self.require(path.is_file() and not path.is_symlink(),
+                      f"Required pre-restore Stage 06 evidence is missing or unsafe: {path.name}")
+      checksumText = checksumFile.read_text(encoding="utf-8")
+      match = re.fullmatch(r"([0-9a-f]{64})  schema4-34142\.sql\n", checksumText)
+      self.require(match is not None and digest(backup) == match.group(1),
+                   "Stage 06 schema 4 source backup does not match its saved checksum.")
+      self.require(shutdownSql.read_text(encoding="utf-8") == "SHUTDOWN;\n",
+                   "Stage 06 shutdown evidence differs from the reviewed command.")
+      forbiddenEvidence = ("restore-schema4-34144", "empty-before-schema4-34144",
+                           "verify-schema4-independent-restore", "restore-schema4-34152",
+                           "restore-schema4-34153")
+      names = {path.name for path in oldEvidence.rglob("*") if path.is_file()}
+      self.require(not any(name.startswith(forbidden) for name in names for forbidden in forbiddenEvidence),
+                   "Stage 06 evidence shows restore work began; preserve it for recovery review.")
+      self.require(not (BASE / "g06").exists() and not (BASE / "g06").is_symlink(),
+                   "A g06 replacement already exists; preserve it and request recovery review.")
+
+      self.setup_adapter()
+      installation = self.db.load(BASE / "installation.json")
+      self.require(self.adapter.discover() == installation,
+                   "MariaDB installation differs from the recorded Stage 01 installation.")
+      self.load_secrets()
+      self.verify_stage01_artifacts()
+      self.adapter.private(BASE)
+      fixtureRoot = self.generation_root(34144)
+      self.require(fixtureRoot == BASE / "g03",
+                   "Fixture 34144 no longer maps to the recorded g03 generation.")
+      old = self.adapter.WindowsInstance(fixtureRoot, 34144)
+      old.admin_secret = self.adminPassword
+      old.check_config()
+      marker = self.db.load(old.root / "phase14-provisioned.json")
+      self.require(marker.get("port") == 34144 and marker.get("schema") == SCHEMA
+                   and marker.get("datadir") == str(old.data) and marker.get("generation") == "g03",
+                   "Stopped fixture 34144 marker differs from its recorded isolated identity.")
+      readiness = old._observe_readiness()
+      self.require(readiness.get("state") == "stopped",
+                   "Fixture 34144 is not confirmed stopped; preserve it and inspect the listener/process.")
+      rawLauncherLog = read_safe_log(old.root / "launcher.log")
+      logObservation = shutdown_log_observation(rawLauncherLog)
+      self.require(logObservation["shutdownCompleteMarkerPresent"],
+                   "Fixture 34144 launcher.log does not prove normal shutdown; preserve its datadir.")
+      rawServerLog = read_optional_safe_log(old.root / "server.log")
+
+      retryName = "06-log-guard-retry-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) \
+         + f"-{os.getpid()}"
+      recoveryName = "06-resume-after-shutdown-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) \
+         + f"-{os.getpid()}"
+      self.evidence = BASE / "evidence" / recoveryName
+      self.evidence.mkdir(exist_ok=False)
+      fixtureHashes = tree_hashes(old.root)
+      stageHashes = {path.relative_to(oldEvidence).as_posix(): digest(path)
+                     for path in sorted(oldEvidence.rglob("*")) if path.is_file()}
+      self.save("pre-continuation.json", json.dumps({
+         "previousStage06Status": record.get("status"),
+         "previousStage06Reason": record.get("reason", ""),
+         "sourceRevisionBeforeRecovery": oldRevision,
+         "sourceRevisionForContinuation": currentRevision,
+         "approvedSourceChanges": sorted(changed),
+         "fixtureGeneration": "g03",
+         "fixture34144State": "stopped",
+         "launcherLogSha256": digest(old.root / "launcher.log"),
+         "launcherLogBytes": len(rawLauncherLog),
+         "normalShutdownMarkerPresent": True,
+         "serverLogPresent": rawServerLog is not None,
+         "preservedStalePidMarkers": [path.name for path in old.root.glob("server.pid.stale-*")],
+         "stage06BackupSha256": match.group(1),
+         "stage06EvidenceSha256": stageHashes,
+         "preservedFixtureTreeSha256": fixtureHashes,
+         "continuation": "rerun ordinary Stage 06 guards, safely revalidate the isolated fixture, "
+                         "then replace only port 34144 in new generation g06 before restores",
+      }, indent=3, sort_keys=True) + "\n")
+      self.save("shutdown-34144-launcher.log", rawLauncherLog)
+      if rawServerLog is not None:
+         self.save("shutdown-34144-server.log", rawServerLog)
+      self.db.save(self.evidence / "pre-continuation-observation.json", {
+         "shutdown": logObservation, "readiness": "stopped",
+         "serverLogPresent": rawServerLog is not None,
+      })
+
+      priorFailures = list(record.get("priorFailures", []))
+      priorFailures.append({key: record[key] for key in
+                            ("status", "startedAt", "finishedAt", "reason") if key in record})
+      newRecord = {"status": "NOT RUN", "priorFailures": priorFailures,
+                   "retryEvidenceDirectory": retryName,
+                   "stage06RecoveryEvidenceDirectory": recoveryName}
+      self.state["stages"]["6"] = newRecord
+      self.state["sourceRevision"] = currentRevision
+      self.save_state()
+      self.progress("Stage 06 pre-restore shutdown checkpoint verified. Original g03/34144 and all prior "
+                    "evidence remain preserved; starting the ordinary Stage 06 guarded retry.")
+      self.run(6)
 
    def finish(self, number, status, reason=None):
       record = self.state["stages"].setdefault(str(number), {})
@@ -2645,11 +2788,14 @@ def parse_execution_request(arguments):
    if arguments and arguments[0] == "--recover-stage05-ddl-gate" \
          and arguments[1:] in ([], ["--verbose"]):
       return "--recover-stage05-ddl-gate", None, len(arguments) == 2
+   if arguments and arguments[0] == "--resume-stage06-after-shutdown" \
+         and arguments[1:] in ([], ["--verbose"]):
+      return "--resume-stage06-after-shutdown", None, len(arguments) == 2
    if arguments and arguments[0] in {f"{value:02d}" for value in STAGES} \
          and arguments[1:] in ([], ["--verbose"]):
       return "stage", int(arguments[0]), len(arguments) == 2
    raise ValueError("Provide a numbered stage 01–08, --recover-stage02-g03, "
-                    "or --recover-stage05-ddl-gate, "
+                    "--recover-stage05-ddl-gate, or --resume-stage06-after-shutdown, "
                     "optionally followed by --verbose.")
 
 
@@ -2671,6 +2817,9 @@ def main():
       return
    if action == "--recover-stage05-ddl-gate":
       WindowsRehearsal(verbose=verbose).recover_stage05_ddl_gate()
+      return
+   if action == "--resume-stage06-after-shutdown":
+      WindowsRehearsal(verbose=verbose).retry_stage06_after_log_guard()
       return
    runner = WindowsRehearsal(verbose=verbose)
    runner.run(number)
