@@ -570,6 +570,23 @@ class WindowsPackageTests(unittest.TestCase):
          with self.assertRaises(RuntimeError):
             runner.checkpoint_path(4)
 
+   def testSharedCheckpointAccessorAcceptsLegacyNumberedPathOnlyWithExactSavedHashes(self):
+      with tempfile.TemporaryDirectory() as directory, patch.object(execution, "BASE", Path(directory)):
+         evidence = Path(directory) / "evidence/01"
+         evidence.mkdir(parents=True)
+         content = evidence / "build-report.txt"
+         content.write_text("native build report\n", encoding="utf-8")
+         runner = execution.WindowsRehearsal()
+         runner.state = {"stages": {"1": {
+            "status": "PASS", "evidenceSha256": {"build-report.txt": execution.digest(content)}}}}
+         self.assertEqual(runner.checkpoint_path(1), evidence)
+         runner.state["stages"]["1"]["evidenceSha256"] = {"build-report.txt": "0" * 64}
+         with self.assertRaises(RuntimeError):
+            runner.checkpoint_path(1)
+         runner.state["stages"]["1"]["evidenceDirectory"] = "missing-retry"
+         with self.assertRaises(RuntimeError):
+            runner.checkpoint_path(1)
+
    def testCompleteStage05SequenceOfflineSimulation(self):
       runner = execution.WindowsRehearsal()
       runner.evidence = Path(tempfile.mkdtemp())

@@ -10,9 +10,12 @@ MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–04 are
 owner-reported **PASS**, Stage 05 is **FAIL** after a false-negative success
 probe, and Stages 06–08 are **NOT RUN**. The latest reported gate fixture on
 port 34144 contains the populated schema 3 seed plus the first nine committed
-Migration 004 DDL statements. Preserve all prior evidence. The reviewed source
-correction and guarded recovery procedure are pending owner publication and
-one authorized native recovery run. Stage C formal acceptance and
+Migration 004 DDL statements. The latest authorized recovery invocation
+stopped in preflight because an older PASS journal omitted
+`evidenceDirectory`; it stopped before database identity checks or database
+operations. Preserve all prior evidence. The reviewed source correction and
+guarded recovery procedure are pending owner publication and one authorized
+native recovery run. Stage C formal acceptance and
 Stages D–L remain pending.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
@@ -3387,3 +3390,38 @@ after the focused gate passes. Stop if any exact evidence, identity, table,
 row-count, backup, source-pin or interrupted-operation guard fails. Stage 05
 remains **FAIL** until the owner reports native PASS. No publication or native
 execution has been performed by Codex.
+
+### 2026-12-08 — Owner-reported legacy checkpoint field mismatch
+
+After reviewing the proposed corrections, the owner ran the authorized
+recovery command. It stopped immediately with
+`Stage 01 has no recorded evidence directory.` No database identity checks,
+dump, DDL or restore ran in this invocation. The stop came from the new shared
+checkpoint accessor requiring a field that the existing Stage 01 PASS journal
+does not contain. The previous accessor had permitted the legacy numbered
+directory `evidence/01` when that field was absent. The offline coverage used
+only newer PASS records containing `evidenceDirectory`, so it did not model
+the persisted journal format being recovered.
+
+The accessor now resolves the legacy numbered directory only when the PASS
+record lacks the path field and the entire directory tree exactly matches the
+saved `evidenceSha256` map. A present but unsafe, missing or mismatched recorded
+path remains a hard failure; the fallback is never used in those cases. The
+PASS record and directory are not rewritten. An offline regression covers
+successful legacy resolution, hash mismatch rejection and rejection of a bad
+recorded path.
+
+Focused Linux validation after this correction:
+
+```text
+python3 tests/Phase14WindowsPackageTests.py — 34 tests, PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py tests/Phase14WindowsPackageTests.py — PASS
+git diff --check — PASS
+```
+
+No Windows or database operation was performed by Codex. This compatibility
+fix has not been published or natively validated. The owner-authorized single
+recovery run remains unused: the reported invocation stopped before database
+operations. After review and publication, the same guarded recovery command
+can be run once. It must still preserve all Stage 01–04 evidence and stop if
+the saved hash map does not exactly verify the legacy numbered directory.

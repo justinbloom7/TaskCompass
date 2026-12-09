@@ -515,8 +515,13 @@ class WindowsRehearsal:
       self.require(record.get("status") == "PASS",
                    f"Stage {number:02d} is not a PASS checkpoint.")
       relativeValue = record.get("evidenceDirectory")
+      if relativeValue is None:
+         # Older Stage C journals recorded a complete hash map before storing
+         # evidenceDirectory. Resolve the numbered folder only when its
+         # entire tree matches that saved map exactly.
+         relativeValue = f"{number:02d}"
       self.require(isinstance(relativeValue, str) and relativeValue,
-                   f"Stage {number:02d} has no recorded evidence directory.")
+                   f"Stage {number:02d} has no usable evidence directory.")
       relative = Path(relativeValue)
       self.require(not relative.is_absolute() and not relative.drive and relative.parts
                    and relative != Path(".") and ".." not in relative.parts,
