@@ -22,6 +22,22 @@ the fresh-platform rehearsal. Windows is authorized and has not run. The
 [Linux completion record](../milestones/Phase1.4.md#2026-12-04--consolidated-native-linux-resume-complete)
 identifies the tested pin, checksums and limitations.
 
+## Database credentials
+
+Follow the permanent credential policy in [AGENTS.md](../../AGENTS.md): every
+password is chosen by the owner; never generate one automatically. Reuse an
+authorized existing account/credential when it meets the fixture's reviewed
+least-privilege contract. Otherwise, account creation and grants require the
+milestone's separate approval. Obtain passwords only through hidden local
+prompts and never put them in Codex chat, command arguments, logs or evidence.
+Windows Stage C stores owner-entered values in the user-bound DPAPI vault. The
+Linux Stage C path prompts locally and keeps values in invocation memory; it
+does not yet provide cross-session protected storage. Stage E planning includes
+Linux OS credential-store support. Do not reset a password automatically. An
+authentication failure identifies the exact account and fixture, preserves
+evidence and stops without attempting a reset. Password changes require
+separate explicit owner authorization.
+
 ## Restart-safe fixture readiness
 
 Each validation invocation treats server lifetime as independent from script
@@ -145,7 +161,9 @@ migrate="$buildDir/TaskCompassMigrate"
 Use a native MSYS2 terminal with native console password input. The helper checks
 the expected installed executables, datadir, process ownership, PID and loopback
 listener, and stores authenticated account identity, version, mode and grants.
-Accounts can share a user-selected short password on these isolated targets.
+The owner chooses every account password. Reusing one owner-chosen password
+across isolated accounts is permitted when the owner prefers it; the helper
+never generates a password.
 Use only the reviewed files and binaries. A build invocation can use CMake
 Debug/Ninja and `--target TaskCompassMigrate TaskCompass QtTimeZoneRulesTests`;
 on Windows set `CMAKE_PREFIX_PATH` to the native UCRT64 prefix. Execute native
@@ -516,16 +534,19 @@ before protected database work.
    repository root:
 
    ```bash
-   python3 scripts/phase14/linux-step7-reader-ddl-probe.py
+   python3 scripts/phase14/linux-step7-reader-ddl-probe.py --owner-approved-reader-password-reset
    ```
 
-   It prompts securely for the existing reader password, then uses the shared
-   Linux fixture readiness guard and checks the saved identity, SELECT-only
-   grant, table absence and sealed row baseline before issuing the one SQL
-   statement. It creates a fresh `07-evidence/reader-ddl-denial-*` directory,
-   preserves stdout/stderr and before/after row dumps, and never drops a table
-   or changes an account. Stop on any precondition mismatch or unexpected
-   result; retain its evidence directory for review.
+   The historical probe changes the isolated reader password as part of its
+   recovery path, so the explicit flag is required and may be used only after
+   separate owner authorization for this account and fixture. It prompts
+   securely for the owner-chosen replacement password, then uses shared Linux
+   fixture readiness and checks identity, SELECT-only grant, table absence and
+   sealed row baseline before the DDL-denial check. It creates a fresh evidence
+   directory and preserves stdout/stderr and before/after row dumps. It never
+   drops a table. Stop on any precondition mismatch or unexpected result; retain
+   its evidence directory for review. Missing/failed authentication never
+   triggers an automatic retry or password change.
 
 6. Successful checkpoints are verified and skipped if their numbered script
    is run again. A failed, interrupted, evidence-changed, or identity-mismatched

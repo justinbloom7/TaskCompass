@@ -111,14 +111,17 @@ hashes, print mysql.global_priv contents or modify system tables directly.
 
 ## 4. Reset only the approved existing root account
 
-Generate and save a new, distinct password in a password manager first. A random
-32+ character letters/digits password avoids SQL escaping complications. Do not
-record/screenshot this part of the session or save password-bearing SQL anywhere.
+Choose the new password yourself and save it in an owner-approved protected
+credential store before the reset. Do not automatically generate a password.
+Do not record/screenshot this part of the session or save password-bearing SQL
+anywhere. This password change is permitted only under the explicit approval
+described at the top of this recovery procedure; the procedure never resets an
+account automatically.
 In the same history-disabled SQL prompt, replace the placeholder privately:
 
 ```sql
 FLUSH PRIVILEGES;
-SET PASSWORD FOR 'root'@'localhost' = PASSWORD('<new-strong-root-password>');
+SET PASSWORD FOR 'root'@'localhost' = PASSWORD('<owner-chosen-root-password>');
 ```
 
 Require success for both statements. SET PASSWORD preserves the account's grants

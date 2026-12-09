@@ -20,11 +20,14 @@ state after rejection or rollback. Parameterize nullable combinations, date
 edges, zones, context/priority bands and reversal directions. Avoid changing
 host clock, zone or personal settings. Keep failed artifacts immutable.
 
-Use targeted checks at B/C/D, E internal groups, F/G/H and I, broader core
-regression at E, desktop regression at J, full applicable native regression at
-K, and migration/smoke verification at L. Stage A uses the existing full
-offline inventory. Expand scope when shared code or an unexpected failure
-warrants it and document why. Include native Windows checkpoints C/E/J/K/L.
+Use targeted checks at Steps B/C/D, focused Stage E implementation checks,
+then consolidated automated native Linux and Windows validation at Stage E;
+continue with F/G/H and I, desktop regression at J, full applicable native
+regression at K, and migration/smoke verification at L. Stage A uses the
+existing full offline inventory. Expand scope when shared code or an unexpected
+failure warrants it and document why. Include native Windows checkpoints
+Stages C, E, J, K and L. Stage H remains the next manual GUI acceptance
+checkpoint; no interactive functional testing is planned for Stage E.
 
 Use PASS, FAIL, NOT RUN, BLOCKED, NOT APPLICABLE or DEFERRED. Record failure
 evidence, cause (implementation, expectation or environment), scoped correction
@@ -69,7 +72,7 @@ Stage coverage: B; H/J refresh. Existing regression anchors: DailyWorkTests, Per
 
 ## T02 — Deadlines
 
-Stage coverage: B; E/H/I integration. Existing regression anchors: DailyWorkTests, ContextStageTests, WorkspaceCodecTests.
+Stage coverage: Stage B core; Stage E atomic deadline/allocation coordination (T02.16–T02.20); Stage H editor presentation and Stage I filtering. Existing regression anchors: DailyWorkTests, ContextStageTests, WorkspaceCodecTests.
 
 | Coverage ID | Requirement | Behavior or scenario |
 | --- | --- | --- |
@@ -131,7 +134,7 @@ Stage coverage: C/D; E integration. Existing regression anchors: TaskCoreTests, 
 
 ## T04 — Allocation lifecycle
 
-Stage coverage: E1/E2/E5. Existing regression anchors: ContextStageTests, DailyWorkTests, CommandServiceTests.
+Stage coverage: Stage E, Steps 1, 2 and 5. Existing regression anchors: ContextStageTests, DailyWorkTests, CommandServiceTests.
 
 | Coverage ID | Requirement | Behavior or scenario |
 | --- | --- | --- |
@@ -166,7 +169,7 @@ Stage coverage: E1/E2/E5. Existing regression anchors: ContextStageTests, DailyW
 
 ## T05 — Work and completion
 
-Stage coverage: E3/E4; H integration. Existing regression anchors: DailyWorkTests, ContextStageTests, PersistentDesktopTests.
+Stage coverage: Stage E, Steps 3–4; Stage H integration. Existing regression anchors: DailyWorkTests, ContextStageTests, PersistentDesktopTests.
 
 | Coverage ID | Requirement | Behavior or scenario |
 | --- | --- | --- |
@@ -196,7 +199,7 @@ Stage coverage: E3/E4; H integration. Existing regression anchors: DailyWorkTest
 
 ## T06 — Transactions and undo/redo
 
-Stage coverage: E6/E7; C/K compatibility. Existing regression anchors: CommandServiceTests, ContextStageTests, DailyWorkTests, StorageSafetyTests, WorkspaceCodecTests; Schema3NativeProbe (isolated).
+Stage coverage: Stage E, Steps 6–7; Stage C/K compatibility. Existing regression anchors: CommandServiceTests, ContextStageTests, DailyWorkTests, StorageSafetyTests, WorkspaceCodecTests; Schema3NativeProbe (isolated).
 
 | Coverage ID | Requirement | Behavior or scenario |
 | --- | --- | --- |

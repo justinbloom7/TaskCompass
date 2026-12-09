@@ -868,9 +868,8 @@ remains separate from the new restore-user password.
 ```bash
 (
    set +x
-   IFS= read -r -s -p 'New restore-account password (12+ characters): ' b7RestorePassword
+   IFS= read -r -s -p 'Owner-chosen restore-account password: ' b7RestorePassword
    printf '\n'
-   [[ ${#b7RestorePassword} -ge 12 ]] || exit 1
    IFS= read -r -s -p 'Repeat restore-account password: ' b7RestoreRepeat
    printf '\n'
    [[ "$b7RestorePassword" == "$b7RestoreRepeat" ]] || exit 1

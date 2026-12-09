@@ -414,7 +414,7 @@ For confirmed absent resources only, after approval:
 CREATE DATABASE taskcompass_integration
    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'taskcompass_test'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-strong-test-password>';
+   IDENTIFIED BY '<owner-chosen-test-password>';
 GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER
    ON `taskcompass\_integration`.*
    TO 'taskcompass_test'@'127.0.0.1';
@@ -474,7 +474,7 @@ Before migration, after confirming these accounts do not exist:
 
 ```sql
 CREATE USER 'taskcompass_migrate'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-strong-migration-password>';
+   IDENTIFIED BY '<owner-chosen-migration-password>';
 GRANT CREATE, SELECT ON `taskcompass\_dev`.*
    TO 'taskcompass_migrate'@'127.0.0.1';
 GRANT CREATE, INSERT ON taskcompass_dev.Dataset
@@ -492,7 +492,7 @@ After migration and schema verification, provision runtime table grants:
 
 ```sql
 CREATE USER 'taskcompass_app'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-strong-runtime-password>';
+   IDENTIFIED BY '<owner-chosen-runtime-password>';
 GRANT SELECT, INSERT, UPDATE ON taskcompass_dev.Task
    TO 'taskcompass_app'@'127.0.0.1';
 GRANT SELECT, INSERT ON taskcompass_dev.CommandRecord
@@ -1142,7 +1142,7 @@ resources only, the revised provisioning SQL is:
 CREATE DATABASE taskcompass_integration
    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'taskcompass_test'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-strong-test-password>';
+   IDENTIFIED BY '<owner-chosen-test-password>';
 GRANT SELECT, INSERT, UPDATE, CREATE, DROP, ALTER
    ON `taskcompass\_integration`.*
    TO 'taskcompass_test'@'127.0.0.1';
@@ -1670,7 +1670,7 @@ passwords):
 
 ```sql
 CREATE USER 'taskcompass_migrate'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-strong-migration-password>';
+   IDENTIFIED BY '<owner-chosen-migration-password>';
 GRANT CREATE, SELECT ON `taskcompass\_dev`.*
    TO 'taskcompass_migrate'@'127.0.0.1';
 GRANT CREATE, INSERT ON taskcompass_dev.Dataset
@@ -1715,7 +1715,7 @@ credentials. Capture each exit status; stop and clear the password on any failur
 
 ```sql
 CREATE USER 'taskcompass_app'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-strong-runtime-password>';
+   IDENTIFIED BY '<owner-chosen-runtime-password>';
 GRANT SELECT, INSERT, UPDATE ON taskcompass_dev.Task
    TO 'taskcompass_app'@'127.0.0.1';
 GRANT SELECT, INSERT ON taskcompass_dev.CommandRecord
@@ -2275,14 +2275,16 @@ Confirm the intended existing account (stop if absent or unexpected):
 SELECT User,Host FROM mysql.user WHERE User='taskcompass_test';
 ```
 
-Expected existing account: taskcompass_test@127.0.0.1. Generate a distinct strong
-password privately in a password manager, for example 32+ random letters/digits
-to avoid SQL quote/backslash escaping problems. Save it there. Replace the
-placeholder only in the private history-disabled SQL session, not in this file:
+Expected existing account: taskcompass_test@127.0.0.1. Historical instructions
+to generate a strong password are superseded by the permanent credential policy
+in [AGENTS.md](../../AGENTS.md): the owner chooses the password, with no
+automatic generation or imposed complexity requirement. Store it only in an
+owner-approved protected credential store. Replace the placeholder only in the
+private history-disabled SQL session, not in this file:
 
 ```sql
 ALTER USER 'taskcompass_test'@'127.0.0.1'
-   IDENTIFIED BY '<new-strong-test-password>';
+   IDENTIFIED BY '<owner-chosen-test-password>';
 ```
 
 Do not use the literal placeholder, capture the session, put this password in a
@@ -2896,7 +2898,7 @@ instance/root plugin and stop on unexpected identities/audit/configuration; then
 
 ```sql
 FLUSH PRIVILEGES;
-SET PASSWORD FOR 'root'@'localhost' = PASSWORD('<new-strong-root-password>');
+SET PASSWORD FOR 'root'@'localhost' = PASSWORD('<owner-chosen-root-password>');
 SHUTDOWN;
 ```
 
@@ -2968,7 +2970,7 @@ SET SESSION sql_mode='NO_BACKSLASH_ESCAPES';
 CREATE DATABASE taskcompass_integration
    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'taskcompass_test'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-strong-test-password>';
+   IDENTIFIED BY '<owner-chosen-test-password>';
 GRANT SELECT, INSERT, UPDATE, CREATE, DROP, ALTER
    ON `taskcompass\_integration`.* TO 'taskcompass_test'@'127.0.0.1';
 ```

@@ -10,8 +10,7 @@ checkpoints and command names retain their original spelling.
 
 ## Current status
 
-**Stages A, B and C formally accepted. Stage D Steps 1–4 are complete and
-submitted for formal acceptance; accepted weighted progress remains 25%.**
+**Stages A–D formally accepted; accepted weighted progress is 35%.**
 Linux and Windows Stage C Steps 1–8 passed; the supplemental Linux Step 7
 reader DDL denial probe also passed. The formal acceptance and all earlier
 failures/recovery history are recorded at the end of this document. Step 5 completed the
@@ -19,7 +18,7 @@ two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
 their evidence remain preserved below. The owner authorized Stage D Steps 1–4
-on 2026-12-09. Stages E–L remain pending and unauthorized.
+on 2026-12-09. Stage E plan is submitted for owner review and remains unauthorized; Stages F–L remain pending and unauthorized.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -58,7 +57,8 @@ existing prototype.
 
 Stages execute in order. The dependencies below identify required inputs from
 earlier stages in addition to that sequence. Apply focused automated tests in
-routine stages and broader E/J/K regression. A, C, E, H, J, K and L have
+routine stages, with consolidated automated native Linux/Windows validation at
+Stage E as approved below. A, C, E, H, J, K and L have
 owner checkpoints. B, D, F, G and I have no extra conversational checkpoint
 when automated tests pass and protected operations or material questions are
 absent. Protected operations require their own explicit approval.
@@ -68,8 +68,8 @@ absent. Protected operations require their own explicit approval.
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
 | C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Accepted 2026-12-09; Linux and Windows Steps 1–8 PASS; supplemental Linux Step 7 DDL probe PASS |
-| D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03 and approved native Linux adapter probe; formal owner acceptance | VALIDATION COMPLETE; AWAITING ACCEPTANCE; accepted weight not yet counted |
-| E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
+| D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03 and approved native Linux adapter probe; formal owner acceptance | COMPLETE / ACCEPTED 2026-12-09 |
+| E | 17% | R02.3, R04–R06 on D. Allocation lifecycle, rescheduling, Done for Now, completion/reopening, Missed, undo/redo and transaction safety. Historical labels E1–E7 are mapped to Stage E Steps 1–7 in the plan below. | Focused Linux development checks and consolidated automated native Linux/Windows validation | PLAN SUBMITTED; NOT STARTED |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
 | G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | NOT RUN |
 | H | 10% | R01–R05, R07, R09 on core and preferences. Unified model, editors and actions | Desktop automation, Linux H-01–H-10, core desktop acceptance | NOT RUN |
@@ -77,7 +77,7 @@ absent. Protected operations require their own explicit approval.
 | J | 7% | R07, R08, R11 on G/H/I. Layout, appearance and workload summary | Desktop regression T07–T11 and J-01–J-12 on Linux and Windows, desktop acceptance | NOT RUN |
 | K | 7% | All requirements, including native integrated checks, cross-device preferences, isolated migration and recovery | Full applicable native regression, K-01–K-10 both platforms, recovery, formal acceptance | NOT RUN |
 | L | 3% | R12.6 and applicable preservation/persistence after K | Per-target protected approvals, verified migration/restore/smoke, L-01–L-06 both platforms, final acceptance | NOT RUN |
-| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **25% accepted** |
+| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **35% accepted** |
 
 ## Decision register
 
@@ -88,7 +88,7 @@ absent. Protected operations require their own explicit approval.
 | D-03 | Calendar zone is device-local QSettings, with system-zone fallback. Schema 3 has no portable authoritative zone, stable user or shared preferences. | Establish approved authoritative zone/input and deterministic migration day for C/L before transformation. Resolve missing/conflicting settings explicitly. F defines scoped preferences and opt-in import. No automatic first-device overwrite. |
 | D-04 | Native Qt baseline differs by platform and existing TaskCore has no Qt link. Current CMake requires Qt 6.2, while the build uses newer packages. | B must choose a compatible UI-independent zone boundary and verify DST rules with supported versions. Obtain approval before a material dependency or minimum-version change. |
 | D-05 | Current journal/shape logic and workspace codecs are version-specific, and existing 003 execution has isolated-target guards. | C extends reviewed paths for 004 and keeps 001–003 intact. Verify both version refusals and SQL enforcement, design constraint-safe patch sequencing for validated whole-state changes and preserve legacy receipts. Existing guarded operators confer no authority for 004. |
-| D-06 | Missed history edge cases lack a schema 3 precedent, including whether previously resolved or later removed commitments qualify during offline catch-up and how command-induced transitions interact with newer automatic revisions. | E5/E6 must review exact historical transition/undo preconditions before coding. Ask for clarification if the approved lifecycle and evidence leave an ambiguous outcome. Never reverse resolved history automatically. |
+| D-06 | Missed history edge cases lack a schema 3 precedent, including whether previously resolved or later removed commitments qualify during offline catch-up and how command-induced transitions interact with newer automatic revisions. | Stage E Steps 5 and 6 must review exact historical transition/undo preconditions before coding. Ask for clarification if the approved lifecycle and evidence leave an ambiguous outcome. Never reverse resolved history automatically. |
 | D-07 | Existing storage has no completed allocation source or frozen planning dates for legacy rows. The current work model also reserves one live quick marker per task/day. | C must design a deterministic representative using available evidence, allow unknown dates without inventing events and preserve legacy records. E must support work per selected allocation without treating a legacy quick-marker rule as a limit on distinct allocation actions. |
 | D-08 | Some approved rules require precise implementation decisions, including how an eligible replacement is distinguished from a duplicate, and how historical explicit/implicit workload classification survives when a planned date is absent. | Resolve against R03–R05/R08 in C/E/G. Keep resolved history, reject conflicting duplicates and record any owner clarification where the source and approved design leave ambiguity. |
 
@@ -106,8 +106,8 @@ on isolated fixtures before actual migration:
 | Interrupted migration 003 | Outstanding rehearsal. Test representative DDL/journal gaps, refusal and reviewed recovery in K; close before reliance. |
 | Schema 2 rollback restoration | Outstanding rehearsal. Restore an accepted synthetic schema 2 backup to an isolated target, compare logical data and schema, verify native schema 2 startup in K before reliance. |
 | Empty migration 003 | Run the empty source path when establishing K's 003/recovery baseline; distinguish from the mandatory empty schema 3 → 4 case. |
-| Actual COMMIT acknowledgement loss | E7/K must cover new uncertain-commit handling. Retained Phase 1.3 evidence does not prove a real lost response. Use isolated fault evidence. |
-| Simultaneous lock contention | Review as part of E7/K native concurrency, preserving existing lease and bounded-failure behavior. Sequential revision checks are distinct evidence. |
+| Actual COMMIT acknowledgement loss | Stage E Step 6 / Stage K must cover new uncertain-commit handling. Retained Phase 1.3 evidence does not prove a real lost response. Use isolated fault evidence. |
+| Simultaneous lock contention | Review as part of Stage E Step 6 / Stage K native concurrency, preserving existing lease and bounded-failure behavior. Sequential revision checks are distinct evidence. |
 | Exhaustive raw constraint rejection | C/K verify new schema integrity through native probes and preserve earlier limitations. Record applicability of legacy raw cases. |
 | Original Windows Stage 23 interruption | Historical root cause remains unconfirmed; preserved dump and guarded byte comparison are evidence. Reproduce on fresh fixture only if recurrence or support need makes it applicable and authorized. |
 
@@ -4146,9 +4146,10 @@ Only the guarded additive native write and its fresh backup/evidence capture
 require separate approval. No development/user database, migration, account,
 grant, or fixture replacement is included.
 
-**Superseded approval checkpoint:** Stage D implementation was authorized by
-the owner on 2026-12-09. Its source and focused offline work are in progress;
-accepted progress remains 25% until formal Stage D acceptance.
+**Historical approval checkpoint (superseded):** Stage D implementation was
+authorized by the owner on 2026-12-09. Its source and focused offline work were
+then in progress; accepted progress remained 25% until formal acceptance. The
+Stage D acceptance later in this record supersedes that status.
 
 ## 2026-12-09 — Stage D implementation and focused validation
 
@@ -4161,11 +4162,12 @@ fixture write was made during implementation.
 | 1 — Domain contracts | Implemented. Added Allocation state and resolved-date contracts, per-record validation, effective-date calculation, and final workspace validation for task/context/replacement relationships, active/completed invariants, NULL-context uniqueness, historical/tombstone exclusion, and implicit eligibility. | `AllocationTests` covers active/completed state, duplicate unallocated/scheduled rows, distinct dates/contexts, tombstones, and implicit deadline rules. |
 | 2 — Persistence and workspace | Implemented. Added schema 4 Allocation table/column mapping, date formatting, allocation decoding, schema 4 receipt payload/target binding, and revision/CAS writes. Schema 2/3 mappings remain version-specific. | `WorkspaceCodecTests` checks schema 4 Allocation round trip, rejects it in schema 3, and confirms schema 4 Task payload omits removed priority/order columns. The native schema 4 probe passed its persisted adapter write and audit/outbox checks. |
 | 3 — Atomic creation and invariants | Implemented. New schema 4 Tasks get a separate initial implicit Allocated row when dated, otherwise Unallocated, in the same receipt/transaction. Clearing an implicit deadline atomically changes that row to Unallocated. Undo/redo tombstones/restores Task and Allocation together. Schema 4 completion/reopen remains deferred to Stage E. | `CommandServiceTests` covers atomic workspace receipt, deadline invalidation, transaction-state validation, and coordinated undo/redo. The native probe confirmed the adapter operation persisted atomically. |
-| 4 — Focused validation and requirements reconciliation | Focused Linux validation and final Stage D reconciliation complete; awaiting formal owner acceptance. | Focused build/CTest commands and native probe evidence are recorded below. The schema 4 write probe passed once; no broad suite was repeated. |
+| 4 — Focused validation and requirements reconciliation | Focused Linux validation and final Stage D reconciliation complete; later formally accepted. | Focused build/CTest commands and native probe evidence are recorded below. The schema 4 write probe passed once; no broad suite was repeated. |
 
 No broad Stage C native tests or unrelated regression tests were repeated. No
-Stage E implementation or native Windows validation was performed. Accepted
-Milestone 1.4 progress remains **25%**.
+Stage E implementation or native Windows validation was performed. At the time
+of this historical implementation entry, accepted progress was **25%**; the
+later owner acceptance below raised it to **35%**.
 
 ### Stage D requirement reconciliation
 
@@ -4316,8 +4318,8 @@ Step 4 remains pending the single adapter probe; accepted progress remains
 ## 2026-12-09 — Stage D final acceptance report
 
 **Status:** Stage D Steps 1–4 implementation and authorized validation are
-complete. Submitted for formal owner acceptance. Accepted Milestone 1.4
-progress remains **25%** until acceptance; acceptance will move it to **35%**.
+complete and formally accepted by the owner on 2026-12-09. Accepted Milestone
+1.4 progress is **35%**.
 
 **Implementation files:** `CMakeLists.txt`; `src/application/CommandService.cpp`,
 `ContextCommands.cpp`, `OrganizationCommand.h`, `WorkspaceRepository.h`;
@@ -4338,7 +4340,7 @@ and overview records: `docs/milestones/Phase1.4.md`, `docs/Roadmap.md`.
 | 1 — Domain contracts | PASS | Allocation identity, lifecycle/date state, effective-date rules, task/context/replacement links, uniqueness, tombstones and implicit eligibility are implemented and covered by `AllocationTests`. |
 | 2 — Persistence and workspace | PASS | Schema 4 Allocation mapping, Task allocation linkage, receipt/outbox payload mapping and revision/CAS behavior are implemented. `WorkspaceCodecTests` covers schema 4 round-trip and schema 3 exclusion. Native persisted schema 4 writes and receipts passed in the Step 4 probe. No schema migration was run. |
 | 3 — Atomic creation and invariants | PASS | New dated Task and initial implicit Allocated record are committed together; deadline clearing and undo/redo behavior are covered by `CommandServiceTests`. The native probe confirmed rollback and the successful atomic persistence path. Allocation lifecycle commands and task complete/reopen remain Stage E. |
-| 4 — Focused validation and requirements reconciliation | PASS; acceptance requested | Focused Linux tests and the single approved native Linux probe passed. Requirements and boundaries are reconciled below. No broad Stage C suite or unrelated regression tests were repeated. |
+| 4 — Focused validation and requirements reconciliation | PASS; accepted | Focused Linux tests and the single approved native Linux probe passed. Requirements and boundaries are reconciled below. No broad Stage C suite or unrelated regression tests were repeated. |
 
 ### Validation evidence
 
@@ -4417,9 +4419,137 @@ validation and the broad Stage C native suite were not rerun. No unresolved
 Stage D discrepancy remains; the historical credential and grant-check
 failures were resolved without replaying the native write.
 
-### Approval Requested — formal Stage D acceptance
+### Owner acceptance — Milestone 1.4 Stage D
 
-Approve Milestone 1.4 Stage D Steps 1–4 as complete based on this report and
-the preserved evidence. On approval, Stage D will be marked complete and
-accepted progress will change from **25%** to **35%**. Stage E will remain
-unstarted until separately authorized.
+The owner formally accepted Stage D Steps 1–4 on 2026-12-09, including focused
+Linux tests, application build, native schema 4 adapter probe, transaction
+rollback, persisted record verification and requirements reconciliation.
+Stage D is COMPLETE / ACCEPTED and accepted Milestone 1.4 progress is **35%**.
+All fixtures, backups, successful/failed evidence and successful additive probe
+rows remain preserved. No further Stage D testing is required. Stage E has not
+started and requires separate plan approval.
+
+
+## 2026-12-09 — Stage E plan and permanent database credential policy
+
+**Current status:** Stage E implementation has not started. The following
+implementation and validation plan is submitted for owner approval. Accepted
+Milestone 1.4 progress remains **35%** until Stage E is formally accepted.
+Stage H remains the next scheduled manual GUI acceptance checkpoint. No manual
+GUI testing is planned during Stage E; its functional behavior is covered by
+automated domain, application, persistence and native database validation.
+
+### Permanent database credential policy
+
+The owner established a project-wide policy now recorded in `AGENTS.md` and
+applicable database provisioning, validation and recovery guidance:
+
+- Never generate passwords. The owner explicitly chooses every database
+  password, including temporary and isolated test account passwords.
+- Reuse authorized accounts/credentials when appropriate. Obtain secrets only
+  through secure non-echoing local prompts; never ask for them in Codex chat.
+- Support owner-approved reusable storage using OS-protected facilities
+  (Windows user-bound DPAPI and Linux Secret Service/keyring where available).
+  Do not fall back to plaintext persistence. Until Linux protected storage is
+  implemented, Linux rehearsal prompts locally and retains the value only in
+  memory for that run.
+- Never expose passwords in output, arguments, logs, evidence, source, build
+  artifacts or Git. Never automatically change/reset a password; require
+  explicit owner authorization for the exact account and fixture. On missing
+  credentials or authentication failure, stop and identify the account and
+  fixture without modifying either.
+- Do not change existing accounts or passwords to implement this policy.
+
+The script audit found no automatic password generation in the reviewed
+Phase 1.3/1.4 provisioning paths. Linux prompts for values; Windows uses its
+user-bound DPAPI vault. The historical Linux Stage C reader probe and Stage D
+migrator reset helper submit `ALTER USER`; their command-line entry points now
+require explicit owner-authorization flags before they can proceed. No database
+was accessed and no account was changed during this policy update. Earlier
+owner-authorized resets and generated-password credential history remain
+preserved as historical evidence and do not authorize future changes.
+
+Applicable documentation updated: `AGENTS.md`, this milestone,
+`docs/Roadmap.md`, `docs/Building.md`,
+`docs/WindowsMariaDbRecovery.md`, `docs/phase1.4/NativeRehearsal.md`,
+`docs/phase1.4/Specification.md` and `docs/phase1.4/Verification.md`.
+
+### Proposed Stage E implementation steps
+
+| Step | Scope | Planned focused evidence |
+| --- | --- | --- |
+| 1 — Allocation management and deadline coordination | Initial explicit scheduling, unallocation/cancellation, identity-preserving edits, duplicate refusal, and atomic due-date/time edits with consequential allocation changes (R02.3, R04.1). | Focused allocation/domain/service tests for initial/edit/clear deadline cases, preservation, identity, undo/redo and no-partial-write invariants. Editor presentation remains Stage H scope. |
+| 2 — Rescheduling and removal | Reschedule/removal/replacement, replacement reuse, duplicate refusal and Missed-source semantics (R04.2–R04.3). | Focused tests for resolved history, eligible replacement selection, cancellation, tombstones, final-commitment behavior and rejection without an undo entry. |
+| 3 — Done for Now and work | Resolve the selected allocation, record linked work, and apply repeatable versus consumable successor rules atomically while preserving other commitments, deadlines and independent Record Work (R05.1–R05.3). | Focused DailyWork/CommandService tests for both task types, dates, context, future commitments, successor reuse and rollback. |
+| 4 — Completion and reopening | Consumable completion resolves/cancels appropriate allocations, records work and completion time; reopening creates a distinct Unallocated successor without resurrecting old dates. Repeatable completion stays restricted; completed display is deterministic (R05.4). | Focused completion/reopen, history, timestamp, representative selection and undoable receipt tests. |
+| 5 — Missed reconciliation | Deterministic catch-up at startup, rollover, resume, relevant zone changes and before dependent commands; idempotence, frozen planning dates, audit/revision conflicts, no work/successor/deadline mutation or automatic reversal (R04.4). | Injected clock/zone tests covering offline gaps, same-day and cross-context cases, repeated reconciliation and command conflicts. |
+| 6 — Undo/redo | Lifecycle commands record task/allocation/work/revision dependencies; undo restores logical state; redo reapplies recorded absolute decisions; reject conflicts as a whole; preserve uncertain-commit resolution (R06.1–R06.3). | Focused command/history/lease tests across lifecycle edges and revision conflicts. |
+| 7 — Transaction safety and requirements reconciliation | Inject failures before writes, between related writes, before commit and around commit acknowledgement; verify no partial task/allocation/work/audit/outbox state and resolve uncertainty by operation identity before continuation. Reconcile R02.3/R04–R06 and T02.16–T02.20/T04–T06 (R06.1–R06.2). Prepare credential/vault and validation infrastructure under the permanent policy. | Focused fault-injection comparisons of complete affected logical state and command history, credential-store/redaction offline checks, plus a traceable requirements matrix. No automatic replay after interruption. |
+
+This numbering applies the historical planning shorthand E1–E7 in the same
+sequence as Stage E Steps 1–7 (management, rescheduling, Done for Now,
+completion/reopening, Missed, undo/redo and transaction safety). Requirement and
+test IDs remain unchanged. Scope and the existing Stage E weight remain
+unchanged. Shared calendar/preferences and Stage H desktop work stay in their
+already-approved later scopes.
+
+### Proposed Stage E validation and infrastructure
+
+- Run narrowly focused Linux tests during implementation steps. Do not repeat
+  the broad Stage C native suite or unrelated regression suites.
+- After implementation, run one consolidated automated Stage E validation on
+  native Linux and native Windows. Windows validation is native UCRT64; Linux
+  offline tests may exercise Windows script behavior but do not substitute for
+  native results. Do not conduct manual GUI tests in Stage E; Stage H is the
+  scheduled manual GUI checkpoint.
+- Supply numbered, self-contained Windows validation scripts. Each script
+  reports Milestone 1.4 / Stage E / Step N, automatically calls shared database
+  readiness, checks fixture process/listener/datadir/server/schema/account/grant
+  identity, handles credentials through protected vault or hidden prompt, and
+  writes to a unique evidence directory. Use explicit checkpoints and narrowly
+  scoped `--resume-after-...` recovery commands. Recovery must inspect
+  journal/evidence and never replay an uncertain write.
+- The proposed Windows runner set is numbered by Stage E validation operation:
+  `scripts/phase14/stage-e/01-windows-allocation-management.sh`,
+  `02-windows-rescheduling.sh`, `03-windows-done-for-now-work.sh`,
+  `04-windows-completion-reopen.sh`, `05-windows-missed-reconciliation.sh`,
+  `06-windows-undo-redo.sh`, and
+  `07-windows-transaction-safety-and-reconciliation.sh`. Each will stand alone for its
+  numbered operation, including platform/environment preflight, automatic
+  readiness, secure credential retrieval, checkpoint validation, unique
+  evidence output and safe continuation instructions. Shared helpers may
+  implement common mechanics, but operators will not need to run an undocumented
+  setup command or manually start the fixture.
+- Reuse existing authorized isolated accounts and credentials. Do not create
+  accounts, alter grants, reset passwords, replace fixtures, restore backups
+  or migrate any database without separate approval. Missing credentials or
+  failed authentication stops with the account and fixture identified.
+- Linux cross-session secure credential storage is a prerequisite for reusable
+  credentials; use the OS credential service and fail closed when unavailable,
+  with local hidden prompting as the no-storage option. Keep Windows DPAPI
+  storage. Do not install packages or introduce an unapproved plaintext
+  fallback. Implement/test this as Stage E Step 7 validation infrastructure:
+  owner-selected values only, explicit opt-in to protected storage, secure
+  retrieval across invocations, and no secret in logs, arguments or evidence.
+- Native database-backed Stage E validation needs a separate concise execution
+  plan and approval naming fixture(s), identity/grants, backup/checkpoint
+  locations, expected writes, rollback/recovery and stop conditions. This plan
+  does not authorize a native database operation.
+
+**Interactive functional testing assessment:** No Stage E requirement needs
+interactive functional testing. Allocation lifecycle, work, completion,
+reconciliation, undo/redo and failure atomicity are observable through focused
+automated tests and isolated native validation. Stage H remains the next manual
+GUI acceptance checkpoint. If implementation uncovers a concrete requirement
+automated validation cannot establish, document the requirement and evidence gap
+before requesting additional approval.
+
+### Approval Requested — Stage E implementation plan
+
+Approve Milestone 1.4 Stage E Steps 1–7 and the validation approach above. This
+approval would authorize source changes and focused Linux tests only. It would
+not authorize native database operations, account/grant or password changes,
+fixture replacement/restoration, migrations, manual GUI testing or Stage F/H
+work. Before native database-backed validation, a separate isolated fixture
+execution plan will be presented for approval. Stage E remains unstarted until
+this plan is explicitly approved.

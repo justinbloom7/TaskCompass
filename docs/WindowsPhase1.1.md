@@ -11,6 +11,12 @@ stage; none automatically advances to the next. All share the same runner and
 safety checks. It does not install software or start services.
 Keep the Windows MariaDB service running on TCP 127.0.0.1:3306.
 
+All credentials follow the current permanent policy in
+[AGENTS.md](../AGENTS.md): passwords are owner-chosen, never automatically
+generated or reset, entered through hidden local prompts, and kept out of
+arguments/logs/evidence. Reuse authorized accounts where appropriate. Missing or
+rejected credentials stop the named account/fixture without changing it.
+
 Windows execution now has owner-reported successful build/CTest, live integration,
 migration/grants, populated restore and full comparison results (2026-11-14).
 The owner accepted Phase 1.1 on 2026-11-14, explicitly confirming successful Windows

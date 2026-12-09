@@ -2,6 +2,13 @@
 
 # Phase 1.2 source review and isolated validation
 
+Current credential handling is governed by the permanent policy in
+[AGENTS.md](../AGENTS.md): owners choose passwords; scripts do not generate or
+automatically reset them; use protected local storage with hidden local prompts
+as the fallback; never include passwords in conversation, arguments, logs or
+evidence. Historical length requirements and credential-handling decisions in
+this accepted record describe the earlier execution and are not current policy.
+
 **Current pointer (2026-11-22): Phase1.2 FORMALLY ACCEPTED by the owner on Linux
 and Windows, including completed B7.1–B7.9 and B7.10 reconciliation. E1's accepted
 variance preserves the original checkpoint as FAILED; E2's accepted functional

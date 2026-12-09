@@ -100,7 +100,9 @@ For a new local instance:
 2. Run the installer with Windows administrator permission. In Custom Setup include
    **Database instance** and **Client programs**. Installing only client headers or
    connector libraries does not install a running database instance.
-3. Set a strong **MariaDB root password** and save it in your password manager.
+3. Choose the **MariaDB root password** yourself and save it in an
+   owner-approved protected credential store. Do not use automatic password
+   generation; see the permanent credential policy in [AGENTS.md](../AGENTS.md).
    This is a database administrator password, not your Windows password or the
    future taskcompass_dev password. Leave anonymous accounts and remote root access
    disabled for this local setup.

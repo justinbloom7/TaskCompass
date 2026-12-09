@@ -342,6 +342,16 @@ with real secrets; the source helper refuses it. Clear the password when finishe
 
 ### Scope, privileges and credential handling
 
+The permanent project policy in [AGENTS.md](../AGENTS.md) applies to every
+database account: owners choose passwords; scripts never generate or
+automatically reset them; authorized credentials are reused when appropriate;
+and secure local hidden prompts are the fallback when protected storage is not
+available. Never send a database password through Codex conversation. Windows
+Phase 1.4 validation uses the user-bound DPAPI vault. Linux Phase 1.4 currently
+uses a hidden prompt and invocation-memory credentials; protected cross-session
+Linux credential storage is planned before Stage E native validation. Failed
+authentication stops with the account and fixture named and no password change.
+
 The target is fixed to **taskcompass_dev@127.0.0.1:3306**, with
 **utf8mb4 / utf8mb4_unicode_ci**. These scripts do not repurpose existing application
 configuration or credentials. No password appears in process arguments or logs;

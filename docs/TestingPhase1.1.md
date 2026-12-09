@@ -134,16 +134,17 @@ Only for confirmed absent resources and the reviewed Stage 1 setup:
 CREATE DATABASE taskcompass_integration
    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'taskcompass_test'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-strong-test-password>';
+   IDENTIFIED BY '<owner-chosen-test-password>';
 GRANT SELECT, INSERT, UPDATE, CREATE, DROP, ALTER
    ON `taskcompass\_integration`.*
    TO 'taskcompass_test'@'127.0.0.1';
 ```
 
-Replace the placeholder privately with a strong, distinct password saved in your
-password manager. A randomly generated 32+ character letters/digits password avoids
-SQL quote/backslash escaping complications. The password-bearing SQL is entered
-only in the client with history disabled, never in a source file or shell command.
+Replace the placeholder privately with an owner-chosen password saved in an
+owner-approved protected credential store. Do not generate passwords
+automatically or impose a length/complexity requirement. The password-bearing
+SQL is entered only in the client with history disabled, never in a source file
+or shell command. Follow the permanent credential policy in [AGENTS.md](../AGENTS.md).
 Do not record/share that session or credentials. Follow the milestone's private
 stdin/log-handling procedure if Codex performs provisioning after approval.
 

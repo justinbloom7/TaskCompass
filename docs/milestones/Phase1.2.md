@@ -544,7 +544,7 @@ restored taskcompass_integration databases/accounts completely. New provisioning
 CREATE DATABASE taskcompass_phase12_test
    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'taskcompass_phase12_test'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-strong-phase12-test-password>';
+   IDENTIFIED BY '<owner-chosen-phase12-test-password>';
 GRANT SELECT, INSERT, UPDATE, CREATE, DROP, ALTER
    ON `taskcompass\_phase12\_test`.* TO 'taskcompass_phase12_test'@'127.0.0.1';
 ```
@@ -2135,7 +2135,7 @@ SET SESSION sql_mode='NO_BACKSLASH_ESCAPES';
 CREATE DATABASE taskcompass_phase12_test
    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'taskcompass_phase12_test'@'127.0.0.1'
-   IDENTIFIED BY '<distinct-12+-character-test-password>';
+   IDENTIFIED BY '<owner-chosen-test-password>';
 GRANT SELECT, INSERT, UPDATE, CREATE, DROP, ALTER
    ON `taskcompass\_phase12\_test`.*
    TO 'taskcompass_phase12_test'@'127.0.0.1';
@@ -2157,8 +2157,11 @@ scripts/phase12/03-setup-test.sh --apply --approved
 ```
 
 Confirm `CREATE taskcompass_phase12_test`; provide the Windows MariaDB administrator
-password, then a distinct new test-account password twice (12+ characters). Keep
-passwords local/private. Source template/helper never stores them in the repository.
+password, then a new owner-chosen test-account password twice. The earlier
+12-character minimum is historical and is superseded by the permanent credential
+policy in [AGENTS.md](../../AGENTS.md); no length/complexity requirement is
+imposed. Keep passwords local/private. Source template/helper never stores them
+in the repository.
 CREATE DATABASE/USER/GRANT is not atomic: if any operation fails, stop and preserve
 output/resources; inspect before requesting exact recovery. No automatic retries,
 DROP/reset, password repair, grant changes to existing accounts or dependency
@@ -2193,9 +2196,11 @@ scripts/phase12/03-setup-test.sh --apply --approved
 ```
 
 Type `CREATE taskcompass_phase12_test`. Enter the Windows MariaDB administrator
-password, review reported host/version/port, then enter a distinct new test-account
-password twice (12+ characters). No sudo/socket option applies on Windows. Keep
-passwords private; share only nonsecret result/error output. Stop after an error,
+password, review reported host/version/port, then enter a new owner-chosen
+test-account password twice. The earlier 12-character minimum is historical and
+is superseded by the permanent credential policy in [AGENTS.md](../../AGENTS.md).
+No sudo/socket option applies on Windows. Keep passwords private; share only
+nonsecret result/error output. Stop after an error,
 with no blind retry, and preserve partial state if provisioning began.
 
 Status: authorization recorded; owner execution/result pending. The agent has not

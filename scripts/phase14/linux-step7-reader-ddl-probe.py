@@ -100,6 +100,9 @@ def reset_reader_password(instance, provision, expectedGrant, clientEnv):
 def main():
    global EVIDENCE, EVIDENCE_CREATED
 
+   require(sys.argv[1:] == ["--owner-approved-reader-password-reset"],
+           "This historical probe changes the isolated reader password before testing. "
+           "Re-run only with --owner-approved-reader-password-reset after explicit owner authorization.")
    require(sys.platform == "linux", "Run this command in native Linux Python.")
    require(ROOT.is_dir() and not ROOT.is_symlink(), f"Missing or unsafe approved fixture root: {ROOT}")
    require(FIXTURES.is_dir() and not FIXTURES.is_symlink(), f"Missing or unsafe fixture directory: {FIXTURES}")

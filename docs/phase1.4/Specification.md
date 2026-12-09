@@ -83,7 +83,7 @@ coverage IDs to individual behaviors.
 - **R03.4** Calculate Effective Time only when a timed deadline's displayed date
   equals Effective Date. No independent time field or Scheduled Time.
 
-## R04 — Scheduling and reconciliation (E1, E2, E5)
+## R04 — Scheduling and reconciliation (Stage E, Steps 1, 2 and 5)
 
 - **R04.1** New tasks default to implicit Allocated when dated unless overridden.
   Explicit initial dates are Allocated and undated tasks default Unallocated.
@@ -113,7 +113,7 @@ coverage IDs to individual behaviors.
   conflicts with earlier commands. Seek clarification on ambiguous historical
   transition edges before coding them.
 
-## R05 — Done for Now, completion and work (E3, E4, H)
+## R05 — Done for Now, completion and work (Stage E, Steps 3–4; Stage H UI)
 
 - **R05.1** Replace Done for Today with Done for Now; remove Worked on Today
   from the primary list. On selected ongoing allocation validate eligibility,
@@ -139,7 +139,7 @@ coverage IDs to individual behaviors.
   Normal completed view shows one deterministic representative per task;
   history can expose all allocations.
 
-## R06 — Transactions and command history (E6, E7)
+## R06 — Transactions and command history (Stage E, Steps 6–7)
 
 - **R06.1** One logical action produces one atomic transaction and, where
   applicable, one ordinary undo entry. Receipts capture identities,

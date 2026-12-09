@@ -39,6 +39,9 @@ def loadAdapter():
 
 def main() -> int:
    global EVIDENCE
+   require(sys.argv[1:] == ["--owner-approved-reset"],
+           "This helper changes an isolated account password. Re-run only with "
+           "--owner-approved-reset after explicit owner authorization for this account and fixture.")
    require(sys.platform == "linux" and not os.environ.get("MSYSTEM"),
            "Run this helper from native Linux, not Windows or MSYS2.")
    require(FIXTURE_ROOT.is_dir() and not FIXTURE_ROOT.is_symlink(),

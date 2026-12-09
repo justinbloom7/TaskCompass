@@ -146,14 +146,30 @@ interruption; inspect its actual stage/evidence before proposing recovery.
 
 ## Database safety
 
-- On Linux and Windows, development and isolated test database credentials may
-  use short, simple, user-selected passwords and may be reused across isolated
-  accounts. Do not impose password length, complexity, entropy, random generation
-  or rotation requirements. Prompt securely only when credentials are needed
-  and reuse them in memory within the same validation session where possible.
-  Keep passwords out of logs, evidence, repository files and command arguments.
-  This policy applies only to development and isolated test accounts. Database
-  isolation and approval requirements still apply.
+- Database credential policy applies to every database account, including
+  temporary, development and isolated-test accounts. Never generate passwords
+  automatically. Every password must be explicitly chosen by the owner; do not
+  impose length, complexity, entropy or rotation requirements. Reuse an existing
+  authorized account and credential when appropriate instead of creating an
+  unnecessary account. Obtain credentials only through secure, non-echoing local
+  prompts; never ask the owner to send a password through Codex conversation.
+- Support optional, owner-approved protected local credential storage so an
+  explicitly chosen credential can be reused across application restarts, host
+  reboots, validation steps and Codex sessions. Use an OS-protected credential
+  store (Windows user-bound DPAPI; Linux Secret Service/keyring when available).
+  Do not fall back to plaintext files, source, shell history, environment files,
+  logs or evidence. If the protected store is unavailable, prompt locally for
+  the owner-chosen password and retain it only in memory for that invocation.
+- Never print passwords or place them in command-line arguments, logs, execution
+  evidence, source files, build artifacts or Git. Use the documented secret
+  handling mechanism and redact connector/client errors. Never automatically
+  reset or rotate an account password. Any password change requires explicit
+  owner authorization for that exact account and isolated fixture; a hidden
+  prompt or an ordinary validation command is not authorization. If a credential
+  is unavailable or authentication fails, stop safely and name the account and
+  fixture without changing it. Do not modify existing accounts or passwords to
+  implement this policy. Review any script that creates accounts or submits
+  password-changing SQL before reusing it.
 - Access only explicitly authorized TaskCompass databases. Never access or modify
   unrelated databases, including eEnvelopes; do not reuse their credentials.
 - Preserve separate diagnostic, runtime, migration and test privileges. Use
