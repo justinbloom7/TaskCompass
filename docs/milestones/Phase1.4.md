@@ -10,21 +10,15 @@ checkpoints and command names retain their original spelling.
 
 ## Current status
 
-**Stages A and B formally accepted. Accepted weighted progress is 12%.**
-Milestone 1.4 Stage C Linux native rehearsal **passed through Step 8** on
-MariaDB 10.5.29. Windows Milestone 1.4 Stage C Steps 1–8 are owner-reported
-**PASS**. Stage C acceptance reconciliation found one evidence gap: Linux
-Step 7 did not issue the raw reader `CREATE TABLE` denial probe that the
-reviewed cross-platform runbook calls for; Windows Step 7 did. Accepted
-weighted progress remains 12%. The approved probe attempt stopped before DDL
-because the generated reader password was not available; a separate account
-password reset approval is now required. Formal owner acceptance remains
-pending. Step 5 completed the
+**Stages A, B and C formally accepted. Accepted weighted progress is 25%.**
+Linux and Windows Stage C Steps 1–8 passed; the supplemental Linux Step 7
+reader DDL denial probe also passed. The formal acceptance and all earlier
+failures/recovery history are recorded at the end of this document. Step 5 completed the
 two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
-their evidence remain recorded below. Stage C formal acceptance and
-Stages D–L remain pending.
+their evidence remain preserved below. Stage D is awaiting explicit owner
+authorization; Stages E–L remain pending.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -72,7 +66,7 @@ absent. Protected operations require their own explicit approval.
 | --- | ---: | --- | --- | --- |
 | A | 3% | Freeze repository-based scope, traceability, evidence and decisions | Fresh build/offline baseline, documentation, approval | Accepted |
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
-| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Steps 1–8 PASS on both; Linux Step 7 reader DDL evidence gap; acceptance pending |
+| C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Accepted 2026-12-09; Linux and Windows Steps 1–8 PASS; supplemental Linux Step 7 DDL probe PASS |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused T03 | NOT RUN |
 | E | 17% | R02.3, R04–R06 on D. E1 management, E2 rescheduling, E3 Done for Now, E4 completion/reopening, E5 Missed, E6 undo/redo, E7 transaction safety | Focused then broad core T02–T06, Linux and Windows, lifecycle acceptance | NOT RUN |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
@@ -82,7 +76,7 @@ absent. Protected operations require their own explicit approval.
 | J | 7% | R07, R08, R11 on G/H/I. Layout, appearance and workload summary | Desktop regression T07–T11 and J-01–J-12 on Linux and Windows, desktop acceptance | NOT RUN |
 | K | 7% | All requirements, including native integrated checks, cross-device preferences, isolated migration and recovery | Full applicable native regression, K-01–K-10 both platforms, recovery, formal acceptance | NOT RUN |
 | L | 3% | R12.6 and applicable preservation/persistence after K | Per-target protected approvals, verified migration/restore/smoke, L-01–L-06 both platforms, final acceptance | NOT RUN |
-| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **12% accepted** |
+| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **25% accepted** |
 
 ## Decision register
 
@@ -4059,9 +4053,66 @@ explicit acceptance gaps are closed. The earlier authentication/readiness/
 prompt failures and their separate evidence directories remain in the report
 as history; they do not change the successful final result.
 
+**Superseded approval checkpoint:** the following formal Stage C acceptance
+request was resolved by the owner's acceptance recorded immediately below.
+
 **Approval Requested — formal Stage C acceptance.** Confirm acceptance of
 Milestone 1.4, Stage C based on the reconciled implementation, automated
 checks, Linux and Windows native Steps 1–8, Windows Step 6 manual compatibility
 check and the targeted Linux Step 7 probe. On acceptance, record accepted
 Milestone 1.4 progress as 25% (from 12%). No database migration or Stage D
 implementation is included or authorized by this request.
+
+## 2026-12-09 — Stage C formal acceptance and Stage D plan
+
+The owner formally accepted Milestone 1.4, Stage C, including all required
+Linux and Windows validation Steps 1–8 and the supplemental Linux Step 7
+reader DDL denial probe. Record Stage C **COMPLETE / ACCEPTED**. Its 13% weight
+raises accepted Milestone 1.4 progress from 12% to **25%**. All fixtures,
+backups, successful and failed evidence, and recovery history remain preserved.
+No Stage C testing was repeated for acceptance. Stage D implementation has
+not begun.
+
+### Proposed Stage D implementation and validation plan
+
+**Scope:** implement the already approved R03 allocation domain, persistence,
+workspace representation, initial Task-plus-Allocation creation and integrity
+invariants on the accepted B/C foundation. Schema 4 already contains the
+Allocation schema; Stage D does not plan a new migration or change Milestone
+scope.
+
+1. **Domain contracts:** review existing B/C interfaces; implement allocation
+   types, state rules, final-proposed-state validation and duplicate-ongoing
+   detection, independent of GUI/database adapters.
+2. **Persistence and workspace:** add repository mapping and workspace
+   encoding/decoding for allocation IDs, lifecycle, schedule, order, revision
+   and historical fields, preserving task/allocation identity boundaries.
+3. **Atomic creation and invariants:** make initial Task and Allocation
+   creation one transaction; enforce active/completed allocation rules,
+   duplicate detection, NULL-context uniqueness, and history/tombstone
+   exclusions without partial writes.
+4. **Focused validation:** add/run the T03 matrix (T03.01–T03.23), focused
+   builds and tests on Linux and Windows, then reconcile each requirement and
+   record exact commands/results. Do not rerun the broad Stage C native suite.
+
+**Stage C lessons carried forward:** keep each continuation's entry point,
+state fields and evidence paths covered by offline tests; distinguish fixture
+or harness failures from expected database refusals; check actual captured
+stderr and exit status; make optional logs genuinely optional; throttle
+readiness output while preserving full logs; use the shared readiness adapter
+and verify process/listener/datadir/account/grants before database access;
+use fresh evidence directories and immutable prior evidence; stop rather than
+replay uncertain writes; make simulated-platform fixtures explicit and fail
+closed instead of falling through to a real database client.
+
+Native database-backed Stage D validation, if required by T03 implementation,
+will use only an explicitly approved isolated TaskCompass fixture and the
+shared readiness path. Its target, accounts, grants, permitted writes and
+recovery procedure will be presented for separate approval before execution.
+No development/user database migration is in scope.
+
+**Approval Requested — begin Stage D implementation.** Approve source changes
+and focused offline tests limited to the Stage D scope and plan above. This
+does not authorize database-account or grant changes, native database writes,
+migrations, fixture replacement, Stage E work, or Git publication. Stage D
+remains NOT STARTED until this approval is given.
