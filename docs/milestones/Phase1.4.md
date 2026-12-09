@@ -6,16 +6,12 @@
 
 **Stages A and B formally accepted. Accepted weighted progress is 12%.**
 Stage C Linux native rehearsal **passed through Stage 08** on
-MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–04 are
-owner-reported **PASS**, Stage 05 is **FAIL** after a false-negative success
-probe, and Stages 06–08 are **NOT RUN**. The latest reported gate fixture on
-port 34144 contains the populated schema 3 seed plus the first nine committed
-Migration 004 DDL statements. The latest authorized recovery invocation
-stopped in preflight because an older PASS journal omitted
-`evidenceDirectory`; it stopped before database identity checks or database
-operations. Preserve all prior evidence. The reviewed source correction and
-guarded recovery procedure are pending owner publication and one authorized
-native recovery run. Stage C formal acceptance and
+MariaDB 10.5.29. Native Windows Stage C has run: Stages 01–05 are
+owner-reported **PASS**; Stages 06–08 are **NOT RUN**. Stage 05 completed the
+two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
+duplicate-entry probes returned the expected MariaDB 1062 errors for the
+named unique indexes, and the gate accepted them. Prior failed attempts and
+their evidence remain recorded below. Stage C formal acceptance and
 Stages D–L remain pending.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
@@ -3313,10 +3309,10 @@ compares the before/after ordered row dumps. A denial failure never triggers
 cleanup.
 
 DDL probes also depend on source task/context rows. The exact populated gate
-baseline is now required (`Task=9`, `Context=1`, and zero Allocation,
+baseline is required (`Task=9`, `Context=1`, and zero Allocation,
 ApplicationUser and UserPreference rows) before testing. Source migration 004
-remains ordered after both gate clones pass. Its native execution on 34140 and
-34142 has not occurred in the current failed attempt.
+remains ordered after both gate clones pass. The owner-reported successful
+native run applied it on 34140 and 34142 after the focused gate passed.
 
 Review of the broader `Schema4ProbePlan.py` found that Stage 07's
 `reader-cannot-write` query inherited the common prefix, which first inserted
@@ -3364,7 +3360,7 @@ Agent-executed Linux checks:
 
 ```text
 python3 tests/Phase14RehearsalChecks.py — 7 tests, PASS
-python3 tests/Phase14WindowsPackageTests.py — 33 tests, PASS
+python3 tests/Phase14WindowsPackageTests.py — 34 tests, PASS
 python3 -m py_compile scripts/phase14/WindowsExecution.py scripts/phase14/Schema4ProbePlan.py tests/Phase14WindowsPackageTests.py tests/Phase14RehearsalChecks.py — PASS
 bash -n scripts/phase14/05-windows-migrate.sh — PASS
 git diff --check — PASS
@@ -3372,10 +3368,10 @@ git diff --check — PASS
 
 The sequence simulation is mocked offline coverage; it does not establish
 MariaDB behavior, subprocess behavior on native Windows, MSYS2 conversion,
-Windows filesystem casing, or native Windows Stage 05 success. No Linux
-database regression was rerun. Native Windows still requires owner execution.
-The focused corrective changes and this report are ready for review; they
-have not been committed or published.
+Windows filesystem casing, or native Windows Stage 05 success. Native Windows
+Stage 05 is now owner-reported PASS below. No Linux database regression was
+rerun. The focused corrective changes were published by the owner before the
+native run.
 
 #### Recovery authorization and handoff
 
@@ -3387,9 +3383,9 @@ on port 34144. The recovery may capture/hash a new dump, drop only the fixed
 Stage 04 backup, and continue Stage 05. It must not clean or restore source
 fixtures 34140 or 34142. Their Migration 004 execution remains authorized only
 after the focused gate passes. Stop if any exact evidence, identity, table,
-row-count, backup, source-pin or interrupted-operation guard fails. Stage 05
-remains **FAIL** until the owner reports native PASS. No publication or native
-execution has been performed by Codex.
+row-count, backup, source-pin or interrupted-operation guard fails. This
+authorization was exercised by the owner-reported run below. Codex did not
+publish changes or execute native Windows validation.
 
 ### 2026-12-08 — Owner-reported legacy checkpoint field mismatch
 
@@ -3425,3 +3421,44 @@ recovery run remains unused: the reported invocation stopped before database
 operations. After review and publication, the same guarded recovery command
 can be run once. It must still preserve all Stage 01–04 evidence and stop if
 the saved hash map does not exactly verify the legacy numbered directory.
+
+### 2026-12-09 — Owner-reported native Windows Stage 05 PASS
+
+The owner reports that `./scripts/phase14/05-windows-migrate.sh
+--recover-ddl-gate --verbose` completed Stage 05 successfully after the
+legacy checkpoint compatibility correction was published. The run preserved
+the prior evidence, performed the authorized guarded recovery on isolated
+port 34144, passed both DDL-gate modes, and then applied and verified
+Migration 004 on source fixtures 34140 and 34142. The run ended with:
+
+```text
+Windows Stage C results
+01 PASS
+02 PASS
+03 PASS
+04 PASS
+05 PASS
+06 NOT RUN
+07 NOT RUN
+08 NOT RUN
+```
+
+The owner supplied excerpts rather than the full console log. The displayed
+duplicate-entry errors are expected negative probes: duplicate scheduled and
+unallocated allocation rows returned MariaDB error 1062 for
+`allocationContextlessOngoing`; duplicate context-scheduled allocations
+returned 1062 for `allocationOngoing`; and duplicate user, dataset, and
+application preferences returned 1062 for `preferenceActiveUser`,
+`preferenceActiveDataset`, and `preferenceActiveApplication`, respectively.
+For these cases the expected stdout is empty. The runner requires exactly the
+expected error code and index name, permits only the known MariaDB SSL client
+warning, and verifies transaction rollback and unchanged fixture row counts.
+The run continued through success probes (including the expected counts 2
+and 3), rollback counts (`9, 1, 0, 0, 0`), both source migrations and their
+schema 4 verification, repeat-migration refusal, and persisted outcome checks.
+
+This is owner-reported native Windows evidence; Codex did not execute the
+Windows command. Stage 05 is now **PASS**. Stage 06–08 Windows validation and
+Stage C formal acceptance remain pending. Earlier Stage 05 failures and the
+preflight-only legacy checkpoint stop are retained above as historical
+evidence.
