@@ -3655,3 +3655,26 @@ Local offline checks after this correction passed: the 36-test
 `python3 tests/Phase14WindowsPackageTests.py` suite, Python compilation of the
 runner and package tests, `bash -n scripts/phase14/recover-windows-stage06.sh`,
 and `git diff --check`. Native Windows validation is pending.
+
+### 2026-12-09 — Owner-reported Stage 06 compatibility verifier configuration error
+
+The owner reran the continuation after the account correction. Ports 34142,
+34144, and 34152 passed readiness and their preceding read-only checks. Port
+34153 then failed with `Explicit isolated Phase 1.4 fixture configuration is
+required.` The Stage 1.4 migrator intentionally rejects `taskcompass_phase13_test`
+as a Phase 1.4 target; this was another invalid verifier choice in the recovery
+code. No restore was replayed. The failed continuation had only performed
+readiness, verification/dump reads, and failed before the legacy compatibility
+check.
+
+The continuation now verifies port 34153's migration history with a read-only
+SQL query for versions 1 through 4, then compares its row dump to the source.
+The current Phase 1.4 migrator remains used for ports 34144 and 34152; the
+historical Phase 1.3 migrator's expected refusal remains the actual
+compatibility test on 34153. The exact configuration-error checkpoint is
+allowed for another read-only continuation, preserving earlier evidence and
+never invoking restore. This correction is local and has not been verified on
+Windows. After this correction, `python3 tests/Phase14WindowsPackageTests.py`
+passed all 36 tests. Python compilation, the recovery wrapper's `bash -n`
+check, and `git diff --check` also passed. These offline checks do not establish
+native Windows behavior. No database access was performed by Codex.

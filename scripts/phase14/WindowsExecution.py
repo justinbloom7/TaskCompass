@@ -1318,9 +1318,13 @@ class WindowsRehearsal:
       legacyKeywordFailure = "unexpected keyword argument 'old'" in record.get("reason", "")
       knownLegacyAccountFailure = record.get("reason") == \
          "Fixture marker lacks taskcompass_phase14_read identity on 34153."
-      self.require(record.get("status") == "FAIL" and (legacyKeywordFailure or knownLegacyAccountFailure),
+      knownCompatibilityVerifierFailure = (
+         "resume-verify-schema4-34153: exit 1, expected 0:" in record.get("reason", "")
+         and "Explicit isolated Phase 1.4 fixture configuration is required." in record.get("reason", ""))
+      self.require(record.get("status") == "FAIL" and (legacyKeywordFailure or knownLegacyAccountFailure
+                   or knownCompatibilityVerifierFailure),
                    "Stage 06 is not at the reviewed post-restore legacy-option failure checkpoint.")
-      if knownLegacyAccountFailure:
+      if knownLegacyAccountFailure or knownCompatibilityVerifierFailure:
          priorResume = record.get("postRestoreResumeEvidenceDirectory")
          self.require(isinstance(priorResume, str)
                       and re.fullmatch(r"06-post-restore-resume-\d{8}T\d{6}Z-\d+", priorResume),
@@ -1442,8 +1446,14 @@ class WindowsRehearsal:
          source = self.dump(34142, READER, "resume-schema4-source-rows", rowsOnly=True)
          for port in (34144, 34152, 34153):
             account = LEGACY_USER if port == 34153 else READER
-            self.cli(port, account, f"resume-verify-schema4-{port}", "--verify", "--to-version", "4",
-                     contains=b"Schema 4 verified")
+            if port == 34153:
+               versions = self.sql(port, account, "SELECT version FROM SchemaMigration ORDER BY version;",
+                                   "resume-schema4-version-history-34153")
+               self.require(versions == b"1\n2\n3\n4\n",
+                            f"Compatibility fixture 34153 has unexpected schema history: {versions!r}.")
+            else:
+               self.cli(port, account, f"resume-verify-schema4-{port}", "--verify", "--to-version", "4",
+                        contains=b"Schema 4 verified")
             restored = self.dump(port, account, f"resume-schema4-restored-rows-{port}", rowsOnly=True)
             self.require(digest(source) == digest(restored),
                          f"Live schema 4 fixture {port} differs from the verified source rows.")

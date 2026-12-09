@@ -878,6 +878,8 @@ class WindowsPackageTests(unittest.TestCase):
       self.assertIn("digest(source) == digest(restored)", recovery)
       self.assertIn("Fixture marker lacks taskcompass_phase14_read identity on 34153.", recovery)
       self.assertIn("account = LEGACY_USER if port == 34153 else READER", recovery)
+      self.assertIn("SELECT version FROM SchemaMigration ORDER BY version;", recovery)
+      self.assertIn("Explicit isolated Phase 1.4 fixture configuration is required.", recovery)
 
    def testInitializedDataAclGuardAllowsOnlyApprovedPhase14Generations(self):
       guard = (ROOT / "scripts/phase13/windows-db-guard.ps1").read_text(encoding="utf-8")
