@@ -87,6 +87,10 @@ class RehearsalChecks(unittest.TestCase):
       self.assertEqual(set(probe.SUCCESS_ROWS), {name for name, (error, _) in probe.CASES.items() if error == 0})
       expected = probe.SUCCESS_ROWS["fixed-midnight"]
       probe.verifyResult("fixed-midnight", 0, expected.replace(b"\n", b"\r\n"), b"")
+      warning = probe.CLIENT_WARNING + b"\r\n"
+      probe.verifyResult("different-contexts", 0, b"2\r\n", warning)
+      with self.assertRaises(ValueError):
+         probe.verifyResult("different-contexts", 0, b"2\n", warning + b"unexpected warning\n")
       for wrong in (b"", b"2099-01-01\tNULL\tfixed\tAmerica/Denver\n"):
          with self.assertRaises(ValueError):
             probe.verifyResult("fixed-midnight", 0, wrong, b"")

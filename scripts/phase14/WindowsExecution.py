@@ -246,11 +246,56 @@ def retryable_initial_stage01_failure(record, installation_path):
 
 
 def stage05_gate_failure_evidence_is_exact(record, failedEvidence):
-   """Recognize only the first duplicate probe failing on its missing Task FK row."""
-   if record.get("status") != "FAIL" or STAGE05_DDL_GATE_FAILURE not in str(record.get("reason", "")):
+   """Recognize only the known first-probe FK failure or second-probe warning false negative."""
+   if record.get("status") != "FAIL":
       return False
    if failedEvidence.is_symlink() or not failedEvidence.is_dir():
       return False
+   reason = str(record.get("reason", ""))
+   if STAGE05_DDL_GATE_FAILURE in reason:
+      failureKind = "first-probe-fk"
+   elif "different-contexts: unexpected exit or SQL result (exit 0, expected MariaDB error 0)." in reason:
+      failureKind = "success-probe-warning"
+   else:
+      return False
+
+   if failureKind == "success-probe-warning":
+      outputPath = failedEvidence / "ddl-gate-probe-34144-different-contexts.out"
+      errorPath = failedEvidence / "ddl-gate-probe-34144-different-contexts.err"
+      if any(path.is_symlink() or not path.is_file() for path in (outputPath, errorPath)):
+         return False
+      if outputPath.read_bytes().replace(b"\r\n", b"\n") != b"2\n":
+         return False
+      warning = (b"WARNING: option --ssl-verify-server-cert is disabled, because of an "
+                 b"insecure passwordless login.")
+      errorLines = [line for line in errorPath.read_bytes().replace(b"\r\n", b"\n").splitlines() if line]
+      if errorLines != [warning]:
+         return False
+      for case in FOCUSED_CASES[:3]:
+         output = failedEvidence / f"ddl-gate-probe-34144-{case}.out"
+         error = failedEvidence / f"ddl-gate-probe-34144-{case}.err"
+         if any(path.is_symlink() or not path.is_file() for path in (output, error)):
+            return False
+         errorBytes = error.read_bytes()
+         expectedIndex = (b"allocationContextlessOngoing" if case in
+                          {"duplicate-scheduled", "duplicate-unallocated"}
+                          else b"allocationOngoing")
+         if (output.read_bytes() or
+             not re.search(rb"(?m)^ERROR 1062 ", errorBytes) or expectedIndex not in errorBytes):
+            return False
+      if any((failedEvidence / f"ddl-gate-probe-34144-{case}.out").exists()
+             or (failedEvidence / f"ddl-gate-probe-34144-{case}.err").exists()
+             for case in FOCUSED_CASES[4:]):
+         return False
+      if ((failedEvidence / "ddl-gate-rollback-counts-34144.out").exists()
+          or (failedEvidence / "ddl-gate-rollback-counts-34144.err").exists()
+          or any((failedEvidence / f"apply-004-{port}.{suffix}").exists()
+                 for port in (34140, 34142) for suffix in ("out", "err"))):
+         return False
+      return all((failedEvidence / f"ddl-gate-34144-{index:02d}.out").is_file()
+                 and (failedEvidence / f"ddl-gate-34144-{index:02d}.err").is_file()
+                 for index in range(1, 10))
+
    errorPath = failedEvidence / "ddl-gate-probe-34144-duplicate-scheduled.err"
    outputPath = failedEvidence / "ddl-gate-probe-34144-duplicate-scheduled.out"
    if errorPath.is_symlink() or outputPath.is_symlink() or not errorPath.is_file() or not outputPath.is_file():
@@ -906,8 +951,10 @@ class WindowsRehearsal:
       self.stage = 5
       record = self.status(5)
       self.require(record.get("status") == "FAIL"
-                   and STAGE05_DDL_GATE_FAILURE in str(record.get("reason", "")),
-                   "DDL-gate recovery is limited to the recorded 34144 duplicate-probe FK failure.")
+                   and (STAGE05_DDL_GATE_FAILURE in str(record.get("reason", ""))
+                        or "different-contexts: unexpected exit or SQL result (exit 0, expected MariaDB error 0)."
+                           in str(record.get("reason", ""))),
+                   "DDL-gate recovery is limited to a recognized 34144 focused-probe failure.")
       self.require(not self.lockPath.exists() and not self.lockPath.is_symlink(),
                    "An active or interrupted stage lock exists; preserve state and stop.")
       self.require(all(self.status(number).get("status") == "PASS"
@@ -930,7 +977,8 @@ class WindowsRehearsal:
 
       priorDirectory = record.get("retryEvidenceDirectory", "05")
       self.require(priorDirectory == "05" or (isinstance(priorDirectory, str)
-                   and re.fullmatch(r"05-stage04-seal-retry-\d{8}T\d{6}Z-\d+", priorDirectory) is not None),
+                   and re.fullmatch(r"05-(?:stage04-seal|ddl-gate)-retry-\d{8}T\d{6}Z-\d+",
+                                    priorDirectory) is not None),
                    "Failed Stage 05 evidence path is missing or unsafe; preserve state.")
       failedEvidence = BASE / "evidence" / priorDirectory
       self.require(stage05_gate_failure_evidence_is_exact(record, failedEvidence),
@@ -996,7 +1044,10 @@ class WindowsRehearsal:
             "SELECT COUNT(*) FROM Task; SELECT COUNT(*) FROM Context; SELECT COUNT(*) FROM Allocation; "
             "SELECT COUNT(*) FROM ApplicationUser; SELECT COUNT(*) FROM UserPreference;",
             "ddl-recovery-partial-checkpoint-34144")
-         expected = b"7\n1\n2\n3\n0\n0\n0\n0\n0\n"
+         expected = (b"7\n1\n2\n3\n9\n1\n0\n0\n0\n"
+                     if "different-contexts: unexpected exit or SQL result (exit 0, expected MariaDB error 0)."
+                        in str(record.get("reason", ""))
+                     else b"7\n1\n2\n3\n0\n0\n0\n0\n0\n")
          self.require(shape == expected,
                       f"Port 34144 does not match the exact partial-DLL checkpoint: {shape!r}")
          if recovery is None:
@@ -1048,7 +1099,7 @@ class WindowsRehearsal:
       }
       self.state["sourceRevision"] = currentRevision
       self.save_state()
-      self.progress("Exact Stage 05 first-probe failure verified. Preserved evidence, sealed 34142 backup, "
+      self.progress("Exact Stage 05 focused-probe failure verified. Preserved evidence, sealed 34142 backup, "
                     "untouched sources and partial 34144 schema checkpoint verified; only the disposable "
                     "34144 tables were removed. Resuming Stage 05 with a fresh gate restore.")
       self.run(5)

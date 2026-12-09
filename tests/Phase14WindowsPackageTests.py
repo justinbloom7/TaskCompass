@@ -638,6 +638,28 @@ class WindowsPackageTests(unittest.TestCase):
          self.assertTrue(execution.stage05_gate_failure_evidence_is_exact(record, evidence))
          error.write_bytes(b"ERROR 1062: duplicate key")
          self.assertFalse(execution.stage05_gate_failure_evidence_is_exact(record, evidence))
+      with tempfile.TemporaryDirectory() as directory:
+         evidence = Path(directory) / "05-ddl-gate-retry-20261208T231729Z-12516"
+         evidence.mkdir()
+         for index in range(1, 10):
+            (evidence / f"ddl-gate-34144-{index:02d}.out").write_bytes(b"")
+            (evidence / f"ddl-gate-34144-{index:02d}.err").write_bytes(b"")
+         warning = (b"WARNING: option --ssl-verify-server-cert is disabled, because of an "
+                    b"insecure passwordless login.\r\n")
+         for case in execution.FOCUSED_CASES[:3]:
+            (evidence / f"ddl-gate-probe-34144-{case}.out").write_bytes(b"")
+            index = (b"allocationOngoing" if case == "duplicate-context-scheduled"
+                     else b"allocationContextlessOngoing")
+            (evidence / f"ddl-gate-probe-34144-{case}.err").write_bytes(
+               warning + b"ERROR 1062 (23000): duplicate key '" + index + b"'\r\n")
+         (evidence / "ddl-gate-probe-34144-different-contexts.out").write_bytes(b"2\r\n")
+         (evidence / "ddl-gate-probe-34144-different-contexts.err").write_bytes(warning)
+         record = {"status": "FAIL", "reason":
+                   "different-contexts: unexpected exit or SQL result (exit 0, expected MariaDB error 0)."}
+         self.assertTrue(execution.stage05_gate_failure_evidence_is_exact(record, evidence))
+         (evidence / "ddl-gate-probe-34144-different-contexts.err").write_bytes(
+            warning + b"unexpected warning\r\n")
+         self.assertFalse(execution.stage05_gate_failure_evidence_is_exact(record, evidence))
       self.assertTrue(execution.stage05_gate_tables_match(
          {name.lower() for name in execution.STAGE05_PARTIAL_DDL_TABLES}))
       self.assertTrue(execution.stage05_gate_tables_match(execution.STAGE05_PARTIAL_DDL_TABLES))

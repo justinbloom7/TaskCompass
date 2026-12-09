@@ -109,6 +109,15 @@ DUPLICATE_INDEXES = {
    "preference-duplicate-dataset": b"preferenceActiveDataset",
    "preference-duplicate-application": b"preferenceActiveApplication",
 }
+CLIENT_WARNING = (b"WARNING: option --ssl-verify-server-cert is disabled, because of an "
+                  b"insecure passwordless login.")
+
+
+def unexpected_client_output(stderr):
+   """Return stderr content other than the MariaDB client's known SSL notice."""
+   normalized = stderr.replace(b"\r\n", b"\n")
+   lines = [line for line in normalized.splitlines() if line]
+   return [line for line in lines if line != CLIENT_WARNING]
 
 
 def verifyResult(case, status, stdout, stderr):
@@ -116,7 +125,7 @@ def verifyResult(case, status, stdout, stderr):
    output = stdout.replace(b"\r\n", b"\n")
    error = CASES[case][0]
    if error == 0:
-      valid = status == 0 and not stderr and output == SUCCESS_ROWS[case]
+      valid = status == 0 and not unexpected_client_output(stderr) and output == SUCCESS_ROWS[case]
    else:
       messages = re.findall(rb"(?m)^ERROR (\d+) [^\r\n]+", stderr)
       valid = status == 1 and not output and messages == [str(error).encode("ascii")]

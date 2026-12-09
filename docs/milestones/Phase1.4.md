@@ -3176,3 +3176,59 @@ same explicit command:
 
 The command must repeat all preflight checks and stop if the observed schema
 or evidence differs. No manual SQL cleanup and no ordinary Stage 05 rerun.
+
+### 2026-12-08 — Owner-reported successful-probe stderr false negative
+
+The owner ran the approved recovery command at source revision
+`47487e9c4f06952a18c0e7673e20c04d30087b1d`. The recovery preflight passed,
+preserved the prior failed evidence, captured a 40,104-byte pre-recovery dump,
+and removed only the verified 16 tables on isolated port 34144. The retry
+restored the populated Stage 04 backup and applied the first nine Migration
+004 DDL statements to the gate fixture. The duplicate scheduled,
+duplicate-unallocated, and duplicate-context probes each returned the expected
+1062 error. The `different-contexts` probe returned exit 0 and the expected
+stdout `2`, but its result verifier rejected the MariaDB client warning on
+stderr: `WARNING: option --ssl-verify-server-cert is disabled, because of an
+insecure passwordless login.` This is a probe-result validation defect. The
+successful SQL result was correct; the migration did not reach source fixtures
+34140/34142, and Stage 05 remains **FAIL**. Stages 06–08 remain **NOT RUN**.
+
+The offline correction accepts only that exact warning line for successful
+probe results and still rejects other stderr output. The recovery guard now
+recognizes this specific false-negative evidence as well as the original 1452
+FK failure. For this case it requires the first three expected 1062 probes,
+`different-contexts` stdout `2`, exactly the known client warning, no later
+probe or source-migration output, the exact 16-table partial DDL shape, and
+the populated baseline counts `Task=9`, `Context=1`, `Allocation=0`,
+`ApplicationUser=0`, `UserPreference=0`. It then follows the existing
+preserve-dump, fixed-table-drop, empty-check and sealed-backup restore flow.
+The code has not accessed the native Windows evidence or database.
+
+Offline Linux validation after the correction:
+
+```text
+python3 tests/Phase14RehearsalChecks.py — 6 tests, PASS
+python3 tests/Phase14WindowsPackageTests.py — 29 tests, PASS
+python3 -m py_compile scripts/phase14/WindowsExecution.py scripts/phase14/Schema4ProbePlan.py tests/Phase14WindowsPackageTests.py tests/Phase14RehearsalChecks.py — PASS
+git diff --check — PASS
+```
+
+This does not establish native Windows behavior. The reported native failure
+is in evidence directory
+`05-ddl-gate-retry-20261208T231729Z-12516`; port 34144 is expected to contain
+the populated seeded data and the nine committed gate DDL changes. Preserve
+the original evidence and do not run the normal Stage 05 command. After this
+source correction is committed and available on Windows, inspect the exact
+journal and evidence again, then use the recovery command below only with the
+approval recorded for this new recovery instance.
+
+**Approval Requested — repeat Stage 05 DDL-gate recovery.** Approve one run of
+`./scripts/phase14/05-windows-migrate.sh --recover-ddl-gate --verbose` on the
+same isolated native g03 fixture. It will require the exact false-negative
+probe evidence and populated partial-schema checkpoint, preserve a new
+pre-recovery dump, drop only the fixed 16 tables on loopback port 34144, verify
+the schema is empty, restore the hash-verified populated Stage 04 backup, and
+resume Stage 05. It will stop on any evidence, identity, row-count, schema,
+source or interrupted-operation mismatch. Ports 34140 and 34142 will not be
+cleaned or restored as part of recovery; source migration 004 is reached only
+after the focused DDL gate passes.
