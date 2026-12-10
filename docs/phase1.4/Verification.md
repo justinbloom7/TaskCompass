@@ -37,6 +37,45 @@ passes. Integrity, deadline, allocation, transaction, recovery, isolation and
 required-platform failures block acceptance. A deferral requires explicit
 approval, impact and follow-up, including minor cosmetic deferrals.
 
+## Stage E validation execution package
+
+Stage E validation has seven numbered Windows scripts under
+`scripts/phase14/stage-e/`; Steps 1–6 are offline build/focused-test and
+validation-infrastructure checks. Step 7 is the single native schema 4
+lifecycle probe. Run Steps 1–6 in order and require their hash-verified PASS
+checkpoints before Step 7. On native Linux, use
+`scripts/phase14/linux-stage-e-native-fixture.py` for the corresponding probe.
+Both native probes require separate owner approval and the explicit
+`--execute-native` option.
+
+The Linux probe reuses the existing isolated port 34152 fixture and the
+`taskcompass_phase14_migrate` and `taskcompass_phase14_read` accounts. Windows
+reuses the accepted Stage C isolated port 34142 fixture and the same scoped
+accounts, after verifying every Stage C checkpoint. Each probe validates the
+saved fixture identity and exact grants, uses shared automatic readiness, takes
+full schema and row-only backups with checksums, injects and verifies complete
+transaction rollback, and makes one additive lifecycle run. Expected additions
+are Task=2, Allocation=6, WorkEntry=2, CommandRecord=16 and LocalChange=16;
+every pre-existing row must remain byte-identical. The new synthetic rows are
+preserved. No cleanup, restore, migration, account/grant change or development
+database access is part of this procedure.
+
+Linux uses the OS Secret Service when an authorized value exists and otherwise
+prompts without echo. `--remember-credentials` is an optional explicit choice
+to store a newly entered owner-selected value. Windows reuses the existing
+DPAPI-protected Stage C credentials. Credentials are never generated, reset,
+printed, passed as command arguments or saved to evidence.
+
+For either platform, a failure before the durable possible-write checkpoint is
+preflight-only and may be retried after preserving its evidence. Once a
+RUNNING/FAIL checkpoint says a write may have started, do not rerun the probe.
+Use only the `--inspect-native` read-only continuation against the recorded
+pre-write backup; it cannot mark the attempt PASS or clean up data. Missing or
+changed backups, fixture identity/grant/credential mismatches, unexpected
+process/listener state, probe failure, changed prior rows or row-count mismatch
+stop validation and preserve the fixture/evidence for review. See the milestone
+record for current approval status and exact operator commands.
+
 ## Stage A register reconciliation before Stage B
 
 Reviewed every specification and migration section against T01–T13 and the
@@ -145,7 +184,7 @@ Stage coverage: Stage E, Steps 1, 2 and 5. Existing regression anchors: ContextS
 | T04.05 | R04.2 | Explicit reschedule |
 | T04.06 | R04.2 | Schedule removal |
 | T04.07 | R04.2 | Missed reschedule |
-| T04.08 | R04.2 | Replacement reuse |
+| T04.08 | R04.2 | Reuse any same-task Unallocated row regardless of prior Context; prefer matching Context, contextless, then other rows by allocation ID. Preserve other commitments; reject duplicates atomically. |
 | T04.09 | R04.2 | Duplicate replacement rejection |
 | T04.10 | R04.3 | Final commitment removal |
 | T04.11 | R04.3 | Scheduled cancellation |

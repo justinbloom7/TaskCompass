@@ -106,7 +106,7 @@ def main() -> int:
          flush=True)
    instance.guard()
    secret = getpass.getpass(f"Password for isolated {MIGRATOR}@127.0.0.1 on port {PORT}: ")
-   require(secret and "\0" not in secret, "Enter a nonempty fixture password without NUL.")
+   require("\0" not in secret, "Fixture password cannot contain NUL.")
    observed_identity = instance.identify(MIGRATOR, secret)
    require(observed_identity == expected_identity,
            "Live server/account identity differs from saved identity; preserve evidence and stop.")

@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Offline checks for the numbered Stage E Windows validation package."""
+
+import importlib.util
+from pathlib import Path
+import subprocess
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("stage_e_validation", ROOT / "scripts/phase14/StageEValidation.py")
+RUNNER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(RUNNER)
+
+
+class StageEValidationPackageTests(unittest.TestCase):
+   def test_seven_numbered_wrappers_are_self_contained_and_match_step_numbers(self):
+      wrappers = sorted((ROOT / "scripts/phase14/stage-e").glob("[0-9][0-9]-windows-*.sh"))
+      self.assertEqual(len(wrappers), 7)
+      for number, path in enumerate(wrappers, 1):
+         text = path.read_text(encoding="utf-8")
+         self.assertIn("windows-execution.sh", text)
+         self.assertIn(f"stageEWindowsStep {number}", text)
+         result = subprocess.run(["bash", "-n", str(path)], capture_output=True, check=False)
+         self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", errors="replace"))
+
+   def test_shared_launcher_controls_msys_conversion_and_native_python(self):
+      text = (ROOT / "scripts/phase14/stage-e/windows-execution.sh").read_text(encoding="utf-8")
+      self.assertIn("MSYS2_ARG_CONV_EXCL='*'", text)
+      self.assertIn("/ucrt64/bin/python.exe", text)
+      self.assertIn("cygpath -am", text)
+
+   def test_native_step_fails_before_any_database_or_process_call_without_approval(self):
+      with tempfile.TemporaryDirectory() as directory, \
+           patch.object(RUNNER, "BASE", Path(directory) / "stage-e"), \
+           patch.object(RUNNER, "STATE", Path(directory) / "stage-e/results.json"), \
+           patch.object(RUNNER.sys, "platform", "win32"), \
+           patch.dict(RUNNER.os.environ, {"MSYSTEM": "UCRT64", "MSYS2_ARG_CONV_EXCL": "*"}), \
+           patch.object(RUNNER.subprocess, "run") as run:
+         with self.assertRaisesRegex(RuntimeError, "fixture execution plan"):
+            RUNNER.run_step(7, verbose=False)
+         run.assert_not_called()
+
+   def test_native_step_refuses_an_interrupted_attempt_without_database_replay(self):
+      old = {"status": "RUNNING", "evidenceDirectory": "evidence/07-prior"}
+      with patch.object(RUNNER, "windows_fixture_preflight") as preflight:
+         with self.assertRaisesRegex(RuntimeError, "prior RUNNING or possibly written attempt"):
+            RUNNER.run_native_step(7, verbose=False, state={}, old=old)
+         preflight.assert_not_called()
+
+   def test_prewrite_preflight_failure_is_preserved_and_safe_to_retry(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "stage-e"
+         state_path = base / "results.json"
+         old = {"status": "FAIL", "possibleWriteStarted": False,
+                "evidenceDirectory": "evidence/07-preflight-failure"}
+         with patch.object(RUNNER, "BASE", base), patch.object(RUNNER, "STATE", state_path), \
+              patch.object(RUNNER, "windows_fixture_preflight", side_effect=RuntimeError("offline mock")):
+            with self.assertRaisesRegex(RuntimeError, "offline mock"):
+               RUNNER.run_native_step(7, verbose=False, state={}, old=old)
+            state = RUNNER.load_state()
+         attempt = state["steps"]["7"]
+         self.assertEqual(attempt["status"], "FAIL")
+         self.assertFalse(attempt["possibleWriteStarted"])
+         self.assertEqual(attempt["priorAttempts"], [old])
+         self.assertTrue((base / attempt["evidenceDirectory"]).is_dir())
+
+   def test_inspection_continuation_is_read_only_and_preserves_failed_checkpoint(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "stage-e"
+         state = {"milestone": "1.4", "stage": "E", "steps": {}}
+         for number in range(1, 7):
+            evidence = base / "evidence" / f"{number:02d}-prior"
+            evidence.mkdir(parents=True)
+            artifact = evidence / "result.txt"
+            artifact.write_text("preserve", encoding="utf-8")
+            state["steps"][str(number)] = {
+               "status": "PASS", "evidenceDirectory": f"evidence/{number:02d}-prior",
+               "evidenceSha256": {"result.txt": RUNNER.sha256(artifact)}}
+         state["steps"]["7"] = {"status": "FAIL", "evidenceDirectory": "evidence/07-failed"}
+         (base / "results.json").write_text(__import__("json").dumps(state), encoding="utf-8")
+         with patch.object(RUNNER, "BASE", base), patch.object(RUNNER, "STATE", base / "results.json"), \
+              patch.object(RUNNER.sys, "platform", "win32"), \
+              patch.dict(RUNNER.os.environ, {"MSYSTEM": "UCRT64", "MSYS2_ARG_CONV_EXCL": "*"}), \
+              patch.object(RUNNER, "inspect_native_step") as inspect, \
+              patch.object(RUNNER.subprocess, "run") as run:
+            RUNNER.run_step(7, verbose=False, inspect_native=True)
+            inspect.assert_called_once()
+            run.assert_not_called()
+            self.assertEqual(RUNNER.load_state()["steps"]["7"]["status"], "FAIL")
+
+   def test_row_dump_comparison_counts_rows_and_detects_changed_existing_rows(self):
+      with tempfile.TemporaryDirectory() as directory:
+         before = Path(directory) / "before.sql"
+         after = Path(directory) / "after.sql"
+         before.write_bytes(b"INSERT INTO `Task` VALUES ('a');\nINSERT INTO `Task` VALUES ('b');\n")
+         after.write_bytes(b"INSERT INTO `Task` VALUES ('a');\nINSERT INTO `Task` VALUES ('changed');\n")
+         self.assertEqual(len(RUNNER.inserted_rows(before)), 2)
+         self.assertFalse(all(RUNNER.inserted_rows(after)[row] >= amount
+                              for row, amount in RUNNER.inserted_rows(before).items()))
+
+   def test_step_failure_records_diagnostics_and_does_not_mark_pass(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "stage-e"
+         evidence = base / "evidence/01-prior"
+         evidence.mkdir(parents=True)
+         (evidence / "kept.log").write_text("preserve", encoding="utf-8")
+         (base / "results.json").write_text(
+            '{"milestone":"1.4","stage":"E","steps":{"1":{"status":"PASS",'
+            '"evidenceDirectory":"evidence/01-prior","evidenceSha256":{"kept.log":"' +
+            RUNNER.sha256(evidence / "kept.log") + '"}}}}\n', encoding="utf-8")
+         with patch.object(RUNNER, "BASE", base), patch.object(RUNNER, "STATE", base / "results.json"), \
+              patch.object(RUNNER, "REPO", Path(directory)), patch.object(RUNNER.sys, "platform", "win32"), \
+              patch.dict(RUNNER.os.environ, {"MSYSTEM": "UCRT64", "MSYS2_ARG_CONV_EXCL": "*"}), \
+              patch.object(RUNNER.subprocess, "run", return_value=subprocess.CompletedProcess([], 9, b"out", b"err")):
+            with self.assertRaisesRegex(RuntimeError, "check 1 failed with exit 9"):
+               RUNNER.run_step(2, verbose=False)
+            state = RUNNER.load_state()
+         self.assertEqual(state["steps"]["2"]["status"], "FAIL")
+         fail_dir = base / state["steps"]["2"]["evidenceDirectory"]
+         self.assertEqual((fail_dir / "check-1.stdout").read_bytes(), b"out")
+         self.assertEqual((fail_dir / "check-1.stderr").read_bytes(), b"err")
+         self.assertTrue((evidence / "kept.log").is_file())
+
+   def test_fixture_preflight_reuses_all_stage_c_checkpoints_and_scoped_accounts(self):
+      events = []
+      class Rehearsal:
+         adapter = SimpleNamespace(COMMAND_RECORDER="stage-c-ledger", DIAGNOSTIC_ROOT=None)
+         def status(self, step):
+            return state["stages"][str(step)]
+         def checkpoint_path(self, step):
+            events.append(("checkpoint", step))
+            return Path(f"stage-c-{step}")
+         def setup_adapter(self):
+            events.append(("adapter",))
+         def load_secrets(self):
+            events.append(("protected-credentials",))
+         def fixture(self, port, account):
+            events.append(("fixture", port, account))
+            return account
+      state = {"stages": {str(step): {"status": "PASS"} for step in range(1, 9)}}
+      result = RUNNER.windows_fixture_preflight(Rehearsal(), state)
+      self.assertEqual([step for step in events if step[0] == "checkpoint"],
+                       [("checkpoint", number) for number in range(1, 9)])
+      self.assertIsNone(Rehearsal.adapter.COMMAND_RECORDER)
+      self.assertEqual(result[1:], ("taskcompass_phase14_migrate", "taskcompass_phase14_read"))
+      state["stages"]["7"]["status"] = "FAIL"
+      with self.assertRaisesRegex(RuntimeError, "not all PASS"):
+         RUNNER.windows_fixture_preflight(Rehearsal(), state)
+
+
+if __name__ == "__main__":
+   unittest.main()

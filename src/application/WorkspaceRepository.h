@@ -67,6 +67,7 @@ struct WorkspaceSnapshot {
    std::vector<WorkEntry> workEntries = {};
    std::vector<LegacyCompletion> legacyCompletions = {};
    std::vector<Allocation> allocations = {};
+   std::string calendarZone = {};
    bool operator==(const WorkspaceSnapshot &) const = default;
 };
 

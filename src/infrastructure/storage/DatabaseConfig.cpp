@@ -75,7 +75,7 @@ void DatabaseConfig::validate() const {
       : phase12 ? (user == "taskcompass_phase12_test" && port == 3306)
       : integration ? user == "taskcompass_test"
       : databaseName == "taskcompass_dev" && (user == "taskcompass_app" || user == "taskcompass_migrate");
-   if (host != "127.0.0.1" || port < 1 || port > 65535 || password.isEmpty() || !allowedAccount) {
+   if (host != "127.0.0.1" || port < 1 || port > 65535 || !allowedAccount) {
       throw std::runtime_error("Invalid isolated database/account configuration. Only approved loopback TaskCompass pairs are accepted.");
    }
 }

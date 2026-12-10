@@ -30,7 +30,13 @@ public:
          apply(receipt.patches[index]);
          if (failAfter == static_cast<int>(index + 1)) { throw std::runtime_error("Injected participant failure"); }
       }
-      if (receipt.daily) { applyDailyChanges(next, *receipt.daily, std::get<Task>(receipt.after), receipt.id); }
+      if (receipt.daily) {
+         const auto *taskAfter = std::get_if<Task>(&receipt.after);
+         const auto taskId = taskAfter ? taskAfter->id : std::get<Allocation>(receipt.after).taskId;
+         const auto task = std::ranges::find(next.tasks, taskId, &Task::id);
+         if (task == next.tasks.end()) { throw std::runtime_error("Fake daily Task is unavailable"); }
+         applyDailyChanges(next, *receipt.daily, *task, receipt.id);
+      }
       validateContextState(next, entityDataset(receipt.after));
       if (next.schemaVersion == 4) { validateAllocationState(next, entityDataset(receipt.after)); }
       if (failAfter >= 0) { throw std::runtime_error("Injected rolled-back workspace transaction"); }

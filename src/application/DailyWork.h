@@ -2,11 +2,13 @@
 #pragma once
 
 #include "domain/Task.h"
+#include <functional>
 #include <vector>
 
 namespace taskcompass {
 
 struct WorkspaceSnapshot;
+struct WorkspaceReceipt;
 
 struct WorkDay {
    std::string date;
@@ -25,6 +27,7 @@ struct WorkEntry {
    std::optional<Timestamp> voidedAt;
    std::optional<std::string> voidedByCommandId;
    std::int64_t localRevision = 1;
+   std::optional<std::string> allocationId;
    bool operator==(const WorkEntry &) const = default;
 };
 
@@ -59,7 +62,15 @@ struct DailyChanges {
 bool validWorkZone(std::string_view zone);
 WorkDay utcWorkDay(Timestamp timestamp);
 const WorkEntry *findWorkEntry(const WorkspaceSnapshot &snapshot, const std::string &id);
+WorkEntry newWorkEntry(const Task &task, const std::string &commandId, const WorkDay &day,
+                       std::string id, WorkKind kind, std::optional<std::string> note = {},
+                       std::optional<std::string> correctsEntryId = {},
+                       std::optional<std::string> allocationId = {});
 bool workedOn(const WorkspaceSnapshot &snapshot, const std::string &task, const std::string &date);
 void applyDailyChanges(WorkspaceSnapshot &snapshot, const DailyChanges &changes, const Task &task, const std::string &commandId);
+void attachAllocationDailyCompensation(WorkspaceReceipt &result, const WorkspaceReceipt &original,
+                                       const WorkspaceSnapshot &snapshot, const Task &task,
+                                       bool forward, const std::string &lastCommandId,
+                                       const std::function<std::string()> &generateId);
 
 }

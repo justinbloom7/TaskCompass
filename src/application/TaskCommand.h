@@ -27,6 +27,7 @@ struct TaskCommand {
    std::optional<TaskType> typeChange = {};
    std::optional<std::optional<std::string>> dueDateChange = {};
    std::optional<Deadline> deadlineChange = {};
+   std::optional<std::string> allocationId = {};
 };
 
 }

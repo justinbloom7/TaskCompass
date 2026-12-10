@@ -492,12 +492,14 @@ class WindowsRehearsal:
                                       and self.evidence.is_dir() else BASE / "evidence")
       self._rawDbRun = self.db.run
       def logged_run(args, **kwargs):
-         self.record_command(args)
+         if self.adapter.COMMAND_RECORDER is not None:
+            self.record_command(args)
          return self._rawDbRun(args, **kwargs)
       self.db.run = logged_run
       self._rawInstanceStart = self.adapter.WindowsInstance.start
       def logged_start(instance):
-         self.record_command([self.adapter.BINS["server"], *instance.server_arguments()])
+         if self.adapter.COMMAND_RECORDER is not None:
+            self.record_command([self.adapter.BINS["server"], *instance.server_arguments()])
          return self._rawInstanceStart(instance)
       self.adapter.WindowsInstance.start = logged_start
 

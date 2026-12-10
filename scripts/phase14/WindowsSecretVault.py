@@ -57,9 +57,9 @@ class SecretVault:
    def create(self, values):
       if self.path.exists() or self.path.is_symlink():
          raise RuntimeError("Credential vault already exists; preserve and inspect it.")
-      if not values or any(not isinstance(key, str) or not isinstance(value, str) or not value
+      if not values or any(not isinstance(key, str) or not isinstance(value, str)
                            for key, value in values.items()):
-         raise ValueError("Credential vault values must be named nonempty strings.")
+         raise ValueError("Credential vault values must be named strings.")
       raw = (json.dumps(values, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
       encrypted = self._protect(raw)
       with self.path.open("xb") as stream:

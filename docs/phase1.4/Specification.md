@@ -95,6 +95,14 @@ coverage IDs to individual behaviors.
   Rescheduled, freezes its planned date and creates/reuses an eligible
   replacement atomically. A Missed source stays Missed when rescheduled.
   Reject duplicates with explanatory feedback, no partial writes or undo entry.
+  Owner clarification (2026-12-09): reuse any live Unallocated allocation for
+  the same Task, regardless of its current Context, and update that row to the
+  requested Context and scheduled date (or keep it Unallocated when the
+  explicit date is removed). Prefer an exact Context match, then a contextless
+  row, then another eligible row ordered by allocation ID. Preserve other
+  allocations; a conflicting target rejects the whole command. A Missed source
+  remains Missed and the reused or new successor points back to it. Repeated
+  planning reuses available Unallocated rows and never creates a Task.
 - **R04.3** Removing a scheduled commitment resolves it as Cancelled. Redundant
   Unallocated rows may be tombstoned. Removal of the final ongoing commitment
   retains or creates an eligible contextless Unallocated row. Preserve

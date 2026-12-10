@@ -100,7 +100,7 @@ def main() -> int:
 
    password = getpass.getpass(f"New password for isolated {ACCOUNT}@127.0.0.1 (not saved): ")
    confirmation = getpass.getpass("Confirm new password (not saved): ")
-   require(password and "\0" not in password, "Password must be nonempty and contain no NUL; no account change made.")
+   require("\0" not in password, "Password cannot contain NUL; no account change made.")
    require(password == confirmation, "Passwords did not match; no account change made.")
    escaped = password.replace("\\", "\\\\").replace("'", "\\'")
    (EVIDENCE / "reset-status.txt").write_text("password change submitted; verify outcome before retry\n", encoding="utf-8")

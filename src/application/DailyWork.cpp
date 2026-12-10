@@ -28,13 +28,6 @@ std::int64_t nextRevision(std::int64_t revision) {
    return revision + 1;
 }
 
-WorkEntry newEntry(const WorkspaceReceipt &receipt, const WorkDay &day, std::string id, WorkKind kind,
-                   std::optional<std::string> note = {}, std::optional<std::string> target = {}) {
-   const auto &task = std::get<Task>(receipt.after);
-   return {std::move(id), task.datasetId, task.id, receipt.id, day.date, day.zone,
-           std::max(day.issuedAt, task.updatedAt), kind, std::move(note), std::move(target), {}, {}, 1};
-}
-
 void changeVoid(WorkspaceReceipt &receipt, const WorkEntry &entry, bool makeVoid, std::string correctionId) {
    auto replacement = entry;
    replacement.localRevision = nextRevision(entry.localRevision);
@@ -47,7 +40,8 @@ void changeVoid(WorkspaceReceipt &receipt, const WorkEntry &entry, bool makeVoid
    }
    receipt.daily->work.push_back({entry, replacement});
    if (progress(entry.kind)) {
-      receipt.daily->work.push_back({{}, newEntry(receipt, {entry.date, entry.zone, receipt.issuedAt},
+      const auto &task = std::get<Task>(receipt.after);
+      receipt.daily->work.push_back({{}, newWorkEntry(task, receipt.id, {entry.date, entry.zone, receipt.issuedAt},
          std::move(correctionId), WorkKind::CORRECTION, makeVoid ? "Voided" : "Restored", entry.id)});
    }
 }
@@ -77,6 +71,14 @@ const WorkEntry *findWorkEntry(const WorkspaceSnapshot &snapshot, const std::str
    return found == snapshot.workEntries.end() ? nullptr : &*found;
 }
 
+WorkEntry newWorkEntry(const Task &task, const std::string &commandId, const WorkDay &day,
+                       std::string id, WorkKind kind, std::optional<std::string> note,
+                       std::optional<std::string> correctsEntryId, std::optional<std::string> allocationId) {
+   return {std::move(id), task.datasetId, task.id, commandId, day.date, day.zone,
+           std::max(day.issuedAt, task.updatedAt), kind, std::move(note), std::move(correctsEntryId), {}, {}, 1,
+           std::move(allocationId)};
+}
+
 bool workedOn(const WorkspaceSnapshot &snapshot, const std::string &task, const std::string &date) {
    return std::ranges::any_of(snapshot.workEntries, [&](const auto &entry) {
       return entry.taskId == task && entry.date == date && progress(entry.kind) && !entry.voidedAt;
@@ -96,6 +98,12 @@ void applyDailyChanges(WorkspaceSnapshot &snapshot, const DailyChanges &changes,
               && validWorkDate(after.date) && validWorkZone(after.zone)
               && after.recordedAt > 0 && isUuid(after.commandId), "Invalid or stale work patch.");
       validateTaskNote(after.note);
+      if (after.allocationId) {
+         require(std::ranges::any_of(snapshot.allocations, [&](const Allocation &allocation) {
+            return allocation.id == *after.allocationId && allocation.datasetId == after.datasetId
+                && allocation.taskId == after.taskId;
+         }), "Work allocation link is unavailable or belongs to another Task.");
+      }
       require(after.voidedAt.has_value() == after.voidedByCommandId.has_value()
               && (!after.voidedAt || (*after.voidedAt >= after.recordedAt && *after.voidedByCommandId == commandId)),
               "Invalid work void state.");
@@ -126,9 +134,50 @@ void applyDailyChanges(WorkspaceSnapshot &snapshot, const DailyChanges &changes,
 
 }
 
+void attachAllocationDailyCompensation(WorkspaceReceipt &result, const WorkspaceReceipt &original,
+                                       const WorkspaceSnapshot &snapshot, const Task &task,
+                                       bool forward, const std::string &lastCommandId,
+                                       const std::function<std::string()> &generateId) {
+   if (!original.daily) { throw std::invalid_argument("Allocation receipt has no work history to compensate."); }
+   result.daily.emplace();
+   result.daily->day = original.daily->day;
+   if (forward) { result.reappliesCommandId = original.id; }
+   else { result.compensatesCommandId = lastCommandId; }
+   for (const auto &patch : original.daily->work) {
+      if (patch.after.kind == WorkKind::CORRECTION) { continue; }
+      const auto *entry = findWorkEntry(snapshot, patch.after.id);
+      const bool initiallyVoided = !patch.before || patch.before->voidedAt.has_value();
+      const bool finallyVoided = patch.after.voidedAt.has_value();
+      if (!entry || entry->taskId != task.id || entry->voidedAt.has_value() != (forward ? initiallyVoided : finallyVoided)) {
+         throw std::runtime_error("Work history changed. Reload before retrying compensation.");
+      }
+      auto changed = *entry;
+      if (changed.localRevision == std::numeric_limits<std::int64_t>::max()) {
+         throw std::runtime_error("Daily record revision exhausted.");
+      }
+      ++changed.localRevision;
+      const bool makeVoid = forward ? finallyVoided : initiallyVoided;
+      if (makeVoid) {
+         changed.voidedAt = std::max(changed.recordedAt, task.updatedAt);
+         changed.voidedByCommandId = result.id;
+      } else {
+         changed.voidedAt.reset();
+         changed.voidedByCommandId.reset();
+      }
+      result.daily->work.push_back({*entry, changed});
+      if (progress(entry->kind)) {
+         result.daily->work.push_back({{}, newWorkEntry(task, result.id,
+            {entry->date, entry->zone, result.issuedAt}, generateId(), WorkKind::CORRECTION,
+            makeVoid ? "Voided" : "Restored", entry->id, entry->allocationId)});
+      }
+   }
+   auto checked = snapshot;
+   applyDailyChanges(checked, *result.daily, task, result.id);
+}
+
 WorkspaceReceipt CommandService::execute(const DailyCommand &command) {
    return executePrepared([&](const WorkspaceSnapshot &snapshot) {
-      require(snapshot.schemaVersion == 3, "Daily tracking requires schema 3.");
+      require(snapshot.schemaVersion == 3 || snapshot.schemaVersion == 4, "Daily tracking requires schema 3 or 4.");
       validateDay(command.day);
       const auto before = requireEntity(snapshot, {EntityKind::TASK, command.taskId}, command.expectedRevision);
       const auto &task = std::get<Task>(before);
@@ -143,7 +192,7 @@ WorkspaceReceipt CommandService::execute(const DailyCommand &command) {
       result.daily.emplace();
       result.daily->day = command.day;
       const auto add = [&](WorkKind kind, const WorkDay &day, std::optional<std::string> note = {}) {
-         result.daily->work.push_back({{}, newEntry(result, day, generateId(), kind, std::move(note))});
+         result.daily->work.push_back({{}, newWorkEntry(updatedTask, result.id, day, generateId(), kind, std::move(note))});
       };
       switch (command.operation) {
          case DailyOperation::ADD_SESSION: add(WorkKind::SESSION, command.day, command.note); break;
@@ -176,7 +225,7 @@ void CommandService::prepareLifecycleWork(WorkspaceReceipt &result, const TaskCo
    result.daily->day = day;
    if (command.operation == TaskOperation::COMPLETE) {
       task.completedAt = std::max(*task.completedAt, day.issuedAt);
-      result.daily->work.push_back({{}, newEntry(result, day, generateId(), WorkKind::COMPLETION)});
+      result.daily->work.push_back({{}, newWorkEntry(task, result.id, day, generateId(), WorkKind::COMPLETION)});
    }
    auto checked = snapshot;
    applyDailyChanges(checked, *result.daily, std::get<Task>(result.after), result.id);

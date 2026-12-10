@@ -84,7 +84,7 @@ def reset_reader_password(instance, provision, expectedGrant, clientEnv):
    require(sys.stdin.isatty(),
            "Run from an interactive terminal so the new reader password can be entered without echo.")
    secret = getpass.getpass(f"New password for isolated {READER}@127.0.0.1 (not saved): ")
-   require(secret and "\0" not in secret, "Enter a nonempty password without NUL.")
+   require("\0" not in secret, "Password cannot contain NUL.")
    sqlSecret = secret.replace("\\", "\\\\").replace("'", "\\'")
    instance.sql(f"ALTER USER '{READER}'@'127.0.0.1' IDENTIFIED BY '{sqlSecret}';",
                 admin=True, schema=False, log_error=False)

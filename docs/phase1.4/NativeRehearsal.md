@@ -38,6 +38,15 @@ authentication failure identifies the exact account and fixture, preserves
 evidence and stops without attempting a reset. Password changes require
 separate explicit owner authorization.
 
+Stage E now provides the shared `CredentialStore.py` helper: Linux can reuse an
+owner-approved Secret Service entry or prompt locally, and Windows can use a
+user-bound DPAPI entry. Linux Stage E offers an explicit
+`--remember-credentials` option; without it, newly entered credentials remain in
+memory for that invocation. Stage E does not require a nonempty or minimum
+length password; authentication determines whether the owner-chosen value is
+usable. The older Stage C statement above describes its historical storage
+behavior and remains accurate for those completed runs.
+
 ## Restart-safe fixture readiness
 
 Each validation invocation treats server lifetime as independent from script

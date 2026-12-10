@@ -13,8 +13,12 @@
 
 namespace taskcompass {
 namespace {
-const QStringList WORK_COLUMNS{"id", "datasetId", "taskId", "commandId", "workDate", "timeZone", "recordedAt", "kind",
-                              "note", "correctsEntryId", "voidedAt", "voidedByCommandId", "localRevision"};
+QStringList workColumns(int version) {
+   QStringList columns{"id", "datasetId", "taskId", "commandId", "workDate", "timeZone", "recordedAt", "kind",
+                       "note", "correctsEntryId", "voidedAt", "voidedByCommandId", "localRevision"};
+   if (version == 4) { columns.append("allocationId"); }
+   return columns;
+}
 
 
 void require(bool condition, const char *message) { if (!condition) { throw std::runtime_error(message); } }
@@ -104,6 +108,15 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
       }
       require(!query.lastError().isValid(), "Workspace read was interrupted.");
    }
+   if (version == 4) {
+      QSqlQuery planning(database);
+      planning.prepare("SELECT calendarZone FROM DatasetPlanning WHERE datasetId=?");
+      planning.addBindValue(QString::fromStdString(datasetId));
+      require(planning.exec() && planning.next(), "Dataset planning calendar zone is unavailable.");
+      snapshot.calendarZone = planning.value(0).toString().toStdString();
+      require(validIanaZoneName(snapshot.calendarZone) && !planning.next() && !planning.lastError().isValid(),
+              "Dataset planning calendar zone is invalid or ambiguous.");
+   }
    OrganizationRules graph(datasetId, snapshot.organizations);
    for (const auto &entity : snapshot.organizations) {
       if (!organizationFields(entity).deletedAt) { graph.requireAvailableParent(entity, true); }
@@ -126,7 +139,7 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
          }
          require(!query.lastError().isValid(), "Daily history read was interrupted.");
       };
-      loadDaily("WorkEntry", WORK_COLUMNS, "id", [&](const auto &record) { snapshot.workEntries.push_back(decodeWorkEntry(record)); });
+      loadDaily("WorkEntry", workColumns(version), "id", [&](const auto &record) { snapshot.workEntries.push_back(decodeWorkEntry(record)); });
       QSqlQuery legacy(database);
       legacy.prepare("SELECT taskId,recordedAt,commandType FROM CommandRecord WHERE datasetId=?"
                      " AND payloadVersion IN (1,2) AND commandType IN ('complete','reopen') ORDER BY recordedAt,id");
@@ -333,7 +346,7 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
       for (const auto &patch : receipt.daily->work) { if (patch.before && patch.after.voidedAt) { updateWork(patch); } }
       for (const auto &patch : receipt.daily->work) { if (patch.before && !patch.after.voidedAt) { updateWork(patch); } }
       for (const auto &patch : receipt.daily->work) {
-         if (!patch.before) { insert("WorkEntry", WORK_COLUMNS, encodeWorkEntry(patch.after)); }
+         if (!patch.before) { insert("WorkEntry", workColumns(version), encodeWorkEntry(patch.after)); }
       }
    }
    query.prepare("INSERT INTO LocalChange (id,operationId,datasetId,taskId,pillarId,projectId,objectiveId" + contextColumn + allocationColumn

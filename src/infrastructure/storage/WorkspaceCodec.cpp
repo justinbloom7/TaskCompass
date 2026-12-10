@@ -236,7 +236,8 @@ QJsonObject encodeWorkEntry(const WorkEntry &entry) {
            {"recordedAt", QString::number(entry.recordedAt)}, {"kind", WORK_KINDS.at(static_cast<int>(entry.kind))},
            {"note", optionalString(entry.note)}, {"correctsEntryId", optionalString(entry.correctsEntryId)},
            {"voidedAt", optionalTime(entry.voidedAt)}, {"voidedByCommandId", optionalString(entry.voidedByCommandId)},
-           {"localRevision", QString::number(entry.localRevision)}};
+           {"localRevision", QString::number(entry.localRevision)},
+           {"allocationId", optionalString(entry.allocationId)}};
 }
 
 WorkEntry decodeWorkEntry(const QJsonObject &object) {
@@ -245,10 +246,12 @@ WorkEntry decodeWorkEntry(const QJsonObject &object) {
    WorkEntry entry{text(object, "id"), text(object, "datasetId"), text(object, "taskId"), text(object, "commandId"),
       text(object, "workDate"), text(object, "timeZone"), number(object, "recordedAt"),
       static_cast<WorkKind>(kind), optionalText(object, "note"), optionalText(object, "correctsEntryId"),
-      optionalNumber(object, "voidedAt"), optionalText(object, "voidedByCommandId"), number(object, "localRevision")};
+      optionalNumber(object, "voidedAt"), optionalText(object, "voidedByCommandId"), number(object, "localRevision"),
+      optionalText(object, "allocationId")};
    validateTaskNote(entry.note);
    if (!validWorkDate(entry.date) || !validWorkZone(entry.zone) || entry.recordedAt <= 0 || entry.localRevision <= 0
        || !isUuid(entry.id) || !isUuid(entry.taskId) || !isUuid(entry.datasetId) || !isUuid(entry.commandId)
+       || (entry.allocationId && !isUuid(*entry.allocationId))
        || entry.voidedAt.has_value() != entry.voidedByCommandId.has_value()
        || (entry.voidedAt && (*entry.voidedAt < entry.recordedAt || !isUuid(*entry.voidedByCommandId)
                               || entry.kind == WorkKind::CORRECTION))

@@ -165,6 +165,8 @@ add_executable(TaskCompassSchema3Probe EXCLUDE_FROM_ALL tests/Schema3NativeProbe
 target_link_libraries(TaskCompassSchema3Probe PRIVATE TaskStorage)
 add_executable(TaskCompassPhase14AllocationProbe EXCLUDE_FROM_ALL tests/Phase14AllocationNativeProbe.cpp)
 target_link_libraries(TaskCompassPhase14AllocationProbe PRIVATE TaskStorage)
+add_executable(TaskCompassPhase14LifecycleProbe EXCLUDE_FROM_ALL tests/Phase14LifecycleNativeProbe.cpp)
+target_link_libraries(TaskCompassPhase14LifecycleProbe PRIVATE TaskStorage)
 
 if(BUILD_TESTING)
    add_executable(Migration4Tests tests/Migration4Tests.cpp)

@@ -64,6 +64,9 @@ int main(int argc, char *argv[]) {
       const taskcompass::DatabaseConfig isolated{"127.0.0.1", 3306, "taskcompass_integration", "taskcompass_test", "fake-test-value"};
       isolated.validate();
       isolated.validateIdentity("taskcompass_integration", "taskcompass_test@127.0.0.1");
+      const taskcompass::DatabaseConfig ownerChosenEmpty{"127.0.0.1", 34142, "taskcompass_phase14_test",
+                                                         "taskcompass_phase14_migrate", ""};
+      ownerChosenEmpty.validate();
       for (const auto &schema : {"taskcompass_dev", "unrelated", ""}) {
          rejects([&]() { isolated.validateIdentity(schema, "taskcompass_test@127.0.0.1"); });
          auto forbidden = isolated;

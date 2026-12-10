@@ -90,7 +90,8 @@ absent. Protected operations require their own explicit approval.
 | D-05 | Current journal/shape logic and workspace codecs are version-specific, and existing 003 execution has isolated-target guards. | C extends reviewed paths for 004 and keeps 001–003 intact. Verify both version refusals and SQL enforcement, design constraint-safe patch sequencing for validated whole-state changes and preserve legacy receipts. Existing guarded operators confer no authority for 004. |
 | D-06 | Missed history edge cases lack a schema 3 precedent, including whether previously resolved or later removed commitments qualify during offline catch-up and how command-induced transitions interact with newer automatic revisions. | Stage E Steps 5 and 6 must review exact historical transition/undo preconditions before coding. Ask for clarification if the approved lifecycle and evidence leave an ambiguous outcome. Never reverse resolved history automatically. |
 | D-07 | Existing storage has no completed allocation source or frozen planning dates for legacy rows. The current work model also reserves one live quick marker per task/day. | C must design a deterministic representative using available evidence, allow unknown dates without inventing events and preserve legacy records. E must support work per selected allocation without treating a legacy quick-marker rule as a limit on distinct allocation actions. |
-| D-08 | Some approved rules require precise implementation decisions, including how an eligible replacement is distinguished from a duplicate, and how historical explicit/implicit workload classification survives when a planned date is absent. | Resolve against R03–R05/R08 in C/E/G. Keep resolved history, reject conflicting duplicates and record any owner clarification where the source and approved design leave ambiguity. |
+| D-08 | Replacement eligibility versus duplicate commitments and phantom Unallocated work. | **Resolved by owner clarification on 2026-12-09.** Reuse eligible same-Task Unallocated rows across prior Contexts with the deterministic preference order below; preserve other commitments and reject conflicts. |
+| D-09 | How historical explicit/implicit workload classification survives when a planned date is absent. | Open for the relevant Stage E/G behavior. Do not infer a date; preserve resolved history and request clarification if an implementation requires a choice. |
 
 These items identify superseded behavior and later-stage decisions. Stage A
 makes no schema, lifecycle or architecture deviation. The dated acceptance entry below authorizes Stage B. Remaining lifecycle edges are review gates for their dependent stages.
@@ -4570,13 +4571,128 @@ GUI test has occurred under this authorization.
 
 | Stage E step | Implementation status | Validation status |
 | --- | --- | --- |
-| 1 — Allocation management and deadline coordination | In progress; allocation commands and schema 4 timed Task deadline persistence implemented. | Focused `TaskCoreTests`, `CommandServiceTests` and `WorkspaceCodecTests` PASS. |
-| 2 — Rescheduling and removal | Not started. | Not yet run. |
-| 3 — Done for Now and work | Not started. | Not yet run. |
-| 4 — Completion and reopening | Not started. | Not yet run. |
-| 5 — Missed reconciliation | Not started. | Not yet run. |
-| 6 — Undo/redo | Not started. | Not yet run. |
-| 7 — Transaction safety and requirements reconciliation, credential store and validation package | Not started. | Offline tests and the consolidated native plan are pending. |
+| 1 — Allocation management and deadline coordination | In progress; schema 4 timed Task persistence, DatasetPlanning calendar-zone loading, and injected zone-aware implicit-date resolution implemented. | Focused `TaskCoreTests`, `CommandServiceTests` and `WorkspaceCodecTests` PASS. Stage H UI integration remains. |
+| 2 — Rescheduling and removal | In progress; explicit reschedule, date removal, successor reuse and scheduled cancellation implemented. | Focused `CommandServiceTests` PASS. |
+| 3 — Done for Now and work | In progress; selected-allocation resolution, linked work and successor reuse implemented. | Focused `CommandServiceTests`, `DailyWorkTests` and `WorkspaceCodecTests` PASS. |
+| 4 — Completion and reopening | In progress; consumable completion resolves ongoing allocations atomically, reopening creates a fresh Unallocated allocation and preserves the deadline. | Focused `CommandServiceTests` PASS for completion, undo/redo, linked work and reopen behavior. |
+| 5 — Missed reconciliation | In progress; deterministic, idempotent transition planner and atomic receipt implemented. Startup/resume calendar orchestration remains open. | Focused `CommandServiceTests` PASS for cross-Context catch-up, later-date qualification, same-day/future preservation and idempotence. |
+| 6 — Undo/redo | In progress; allocation and task lifecycle compensation covers linked work and successor patches. | Focused `CommandServiceTests` PASS for Done for Now, completion and reopen undo/redo, rollback, and stale external successor edits. |
+| 7 — Transaction safety and requirements reconciliation, credential store and validation package | In progress; credential-store helper, shared offline Windows runner and seven numbered wrappers are drafted. | Linux mock/offline checks PASS. Native Windows execution, fixture readiness/credential preflight, native lifecycle probe, and consolidated fixture plan remain pending. |
+
+### 2026-12-09 — Stage E follow-up: D-08 planning invariant and credential store
+
+**Implementation progress:** Steps 1–6 remain in progress; Step 7 is underway.
+Accepted Milestone 1.4 progress remains **35%**. No native database, Windows,
+GUI or live credential operation was performed.
+
+**D-08 implementation check:** The owner's clarification is the controlling
+rule for every planning and wizard path: reuse any eligible same-Task
+Unallocated row regardless of its prior Context, preferring requested-Context
+match, then contextless, then the lowest allocation ID among remaining
+candidates. Update the selected row to the requested Context/date, preserve all
+other commitments and resolved history, reject a uniqueness conflict atomically,
+and never create a Task as part of allocation/rescheduling/planning. Repeated
+planning is a no-op when state already matches and does not create another
+outstanding row. Existing `CommandServiceTests` cover repeated scheduling,
+cross-Context selection, deterministic fallback, Missed-source preservation,
+conflict rejection with no partial write, and bounded outstanding-row counts.
+The replacement selection rule is now one shared application helper used by
+rescheduling and Done for Now successor handling, so future planning operations
+can reuse the same deterministic policy rather than introduce a competing
+selector. A focused rebuild and `CommandServiceTests` rerun passed after this
+consolidation.
+
+**Credential implementation:** Added `scripts/phase14/CredentialStore.py` for
+owner-entered, non-echoing credentials and optional explicit persistence. Linux
+uses Secret Service through `secret-tool`; Windows uses the existing
+user-bound DPAPI vault. A remembered credential is looked up by fixture and
+account. Writing to the protected store requires `remember=True`; unavailable
+protected storage fails without a plaintext fallback when saving was requested.
+When no saved value exists, the owner is prompted locally and the secret stays
+in memory unless protected storage was explicitly selected. Errors name the
+fixture/account and do not include credential values. This helper does not
+create database accounts or change passwords.
+
+Focused offline command `python3 tests/Phase14CredentialStoreTests.py` passed
+**5/5**. Coverage verifies opt-in persistence, Linux Secret Service lookup and
+stdin-only store submission, Windows vault adapter use, and credential-free
+failure diagnostics. `python3 -m py_compile scripts/phase14/CredentialStore.py
+tests/Phase14CredentialStoreTests.py` passed. These are mock-only tests; neither
+Secret Service nor Windows DPAPI was invoked. Existing Stage C provisioning
+entry points were inspected: they obtain password values through local hidden
+prompts and the Windows rehearsal retains them in its existing DPAPI vault; no
+automatic password generator was found. Historical owner-authorized reset
+helpers remain explicit, isolated and outside this Stage E execution.
+
+**Outstanding Step 7 work:** The seven Windows Stage E scripts, shared
+checkpoint/recovery runner, credential usability preflight for every required
+account, script-package offline tests, and consolidated native Linux/Windows
+fixture execution plan are not complete. Do not run database-backed validation
+until that package is reviewed and the separate execution plan is approved.
+The plan must preserve existing fixtures and evidence, take verified backups,
+use only the existing authorized scoped account/grants, and add only the
+declared Stage E probe rows. It must stop on identity, grant, baseline, backup,
+authentication or uncertain-commit discrepancies without replay or cleanup.
+The `CommandService::reconcileMissed` transition API is implemented and tested,
+but startup/resume/calendar-change orchestration and the production caller
+remain outside Stage E's implemented integration and are recorded as a Stage H
+integration dependency for review; this does not claim automatic runtime
+reconciliation in the current desktop application.
+
+**Current implementation status:** Step 1 — in progress; Step 2 — in progress;
+Step 3 — in progress; Step 4 — in progress; Step 5 — in progress; Step 6 — in
+progress; Step 7 — in progress. Linux focused tests for lifecycle behavior and
+transaction rollback have passed as recorded above. No native tests have been
+repeated. Accepted progress remains **35%**.
+
+### 2026-12-09 — Stage E validation package progress
+
+**Implementation progress:** Step 7 now has a shared checkpointed Windows
+offline runner and seven numbered entry scripts. Stage E Steps 1–6 remain in
+progress; Step 7 remains incomplete. Accepted Milestone 1.4 progress remains
+**35%**. These scripts have only been inspected and syntax-tested on Linux; no
+Windows or database-backed command was run.
+
+The entry points are
+`scripts/phase14/stage-e/01-windows-build.sh` through
+`07-windows-native-fixture.sh`, with
+`scripts/phase14/stage-e/windows-execution.sh` supplying the native UCRT64
+launcher. `scripts/phase14/StageEValidation.py` records numbered checkpoints,
+hashes all evidence files, verifies prerequisite checkpoint contents, preserves
+prior attempts, and writes stdout, stderr and exit status separately. Steps 1–6
+are focused offline build/test operations. Step 7 currently fails closed with a
+message that the separately approved fixture plan is required; it does not
+contact a database. This is an intentional guard while the native fixture
+probe and recovery workflow are still being completed, and means the Windows
+package is not yet ready for owner execution.
+
+Added `tests/Phase14StageEValidationPackageTests.py`. Focused Linux offline
+commands and results:
+
+```bash
+python3 tests/Phase14CredentialStoreTests.py                 # PASS, 8/8
+python3 tests/Phase14StageEValidationPackageTests.py         # PASS, 5/5
+python3 -m py_compile scripts/phase14/CredentialStore.py scripts/phase14/StageEValidation.py tests/Phase14CredentialStoreTests.py tests/Phase14StageEValidationPackageTests.py  # PASS
+git diff --check                                            # PASS
+```
+
+The package tests validate the seven wrapper-to-step mappings, shell syntax,
+MSYS2 conversion controls, no database subprocess on the Step 7 approval gate,
+and preserved per-step diagnostics when an offline check fails. Mocked Windows
+platform checks do not establish native UCRT64 behavior. The credential tests
+exercise protected-store access and per-account authentication preflight through
+mocks only. `windows_fixture_preflight` now requires all eight Stage C PASS
+checkpoints, verifies their evidence, loads the existing user-bound DPAPI vault,
+and calls shared readiness plus exact-grant checks for the existing 34142
+migrator and reader accounts. The package test exercises this ordering with a
+fake adapter; neither Windows DPAPI nor fixture readiness was invoked. Final
+results for this turn: the credential suite is **8/8 PASS**, and the Stage E
+package suite is **5/5 PASS**. Still outstanding are Windows preflight execution,
+credential usability checks against the actual fixture, integrating the
+preflight into a complete Step 7 execution, the additive Stage E schema 4
+lifecycle probe, per-operation database checkpoints/recovery and the concise
+consolidated Linux/Windows fixture plan.
+No fixture, account, grant, password, backup or database state was changed.
 
 
 ### 2026-12-09 — Stage E Step 1 implementation progress
@@ -4598,4 +4714,333 @@ Extended the Task domain and schema 4 adapter to preserve `dueTime`, `dueTimeMod
 
 Focused tests cover schema 4 deadline serialization/invalid fields, implicit allocation identity across timed edits, clearing time, injected rollback on date clearing, and undo/redo. Exact Linux command: `cmake --build build --target TaskCoreTests CommandServiceTests WorkspaceCodecTests -j2 && ./build/TaskCoreTests && ./build/CommandServiceTests && ./build/WorkspaceCodecTests migrations/mariadb/002_OrganizationalManagement.sql ./build/TaskCompassMigrate ./build/OrganizationIntegrationTests`. All three test executables passed. `git diff --check` passed. No database was contacted.
 
-Step 1 remains in progress: fixed-time displayed-date coordination needs the workspace path to load/use `DatasetPlanning.calendarZone`, which is not presently part of `WorkspaceSnapshot`. Step 2 is held at the approved D-08 ambiguity: the specifications require reusing an “eligible” replacement but do not define which Unallocated row qualifies or exactly which fields may be changed when reusing it. No reschedule behavior has been implemented pending owner clarification.
+Step 1 remains in progress: fixed-time displayed-date coordination needs the workspace path to load/use `DatasetPlanning.calendarZone`, which is not presently part of `WorkspaceSnapshot`. At the time of this entry, Step 2 awaited the D-08 replacement clarification; the owner resolved that point in the later entry below.
+
+
+### 2026-12-09 — Owner clarification and Stage E Step 2 progress
+
+**D-08 resolution:** The owner clarified that rescheduling/replanning may reuse any live Unallocated allocation for the same Task regardless of its previous Context, provided the resulting state satisfies allocation integrity and uniqueness. Selection order is exact requested Context, then contextless, then any other Unallocated allocation by allocation ID. Update the reused row to the requested Context and scheduled date, or keep it Unallocated when an explicit date is removed. Preserve other commitments, reject conflicts atomically, never create a Task for planning, and avoid unintended accumulations of Unallocated rows. Ordinary ongoing sources resolve as Rescheduled; Missed sources remain Missed and the successor points to the source. This rule applies to future planning operations and wizards. The separate historical explicit/implicit workload classification question in D-08 remains unresolved.
+
+**Step 2 implementation:** `AllocationCommand` now supports explicit rescheduling and removal of an explicit schedule. It reuses candidates according to the clarified deterministic selection order, creates a successor only when no Unallocated candidate exists, and keeps source history. Replanning a Missed source leaves its state unchanged and links the successor. Explicit cancellation resolves the source as Cancelled; cancelling the final scheduled commitment reuses/retains a contextless Unallocated row or creates one when none exists. Explicit schedule date changes cannot bypass the Reschedule operation, and a repeated identical Schedule is a no-op. No operation creates a Task.
+
+**Focused Linux validation:** `cmake --build build --target CommandServiceTests -j2 && ./build/CommandServiceTests` passed after adding cases for repeated schedule no-op, requested-Context preference, contextless preference, deterministic fallback by allocation ID, cross-Context reuse, duplicate conflict with no partial write or new undo entry, explicit-date removal, Missed-source preservation, final-commitment cancellation/undo/redo, unchanged Task count and no new phantom Unallocated rows. The broader focused Step 1 suite passed earlier in this turn; no database was contacted.
+
+**Current limits:** Step 1 fixed-time displayed-date coordination remains open because the workspace snapshot/repository command path does not yet load `DatasetPlanning.calendarZone`. Step 2’s automated deletion/reconciliation coverage is not yet complete. No Windows validation, native database validation, credential preflight, or GUI test has run. Accepted Milestone 1.4 progress remains **35%**.
+
+
+### 2026-12-09 — D-08 owner resolution and Stage E Steps 2–4 progress
+
+**D-08 resolution:** The owner clarified that rescheduling and planning may reuse any live Unallocated allocation belonging to the same Task regardless of its prior Context, if the final state satisfies allocation uniqueness and integrity. Prefer requested-Context match, then contextless, then another eligible row by allocation ID. Update the reused row to requested Context and date; preserve history and other commitments; reject conflicts atomically. Ordinary Allocated sources resolve Rescheduled, Missed sources remain Missed and successors link to the source. Planning never creates a Task and may not accumulate unintended Unallocated rows. Apply this rule to all future planning operations and wizards. The separate historical workload-classification question is now tracked as D-09.
+
+**Step 2 implementation:** `AllocationCommand` implements explicit scheduling, explicit rescheduling/date removal, deterministic reuse and scheduled cancellation. Replanning a Missed source preserves Missed history. Tests verify repeated allocation/rescheduling, cross-Context row reuse, conflicts without partial writes or undo entries, preserved Task count and no phantom Unallocated accumulation.
+
+**Step 1 follow-up:** Schema 4 workspace loads now carry the persisted `DatasetPlanning.calendarZone`. `CommandService` accepts injected `TimeZoneRules`; implicit timed allocation resolution uses the task’s complete deadline and the dataset calendar zone, and fails safely when the rules or zone are unavailable. Focused command coverage verifies that a fixed UTC deadline resolves to the previous displayed date west of UTC. The persistent desktop remains schema 3 and visual integration is scheduled for Stage H.
+
+**Step 3 implementation:** Added `DoneForNowCommand` for schema 4. It resolves one selected ongoing allocation, records a CLOSURE work row linked to that allocation, and applies the Repeatable/Consumable successor rule in the same receipt. Existing Unallocated rows follow D-08 selection and are updated in place. Independent Record Work remains allocation-null. Allocation-linked work is loaded/written through the schema 4 MariaDB adapter and decoded compatibly when the field is absent. Allocation-root undo/redo compensates both allocation patches and work history without deleting history.
+
+**Step 4 implementation:** Schema 4 consumable completion resolves one deterministic or explicitly selected outstanding allocation as Satisfied, cancels the task’s other ongoing commitments, writes linked completion work and updates completion time in one transaction. Reopening restores Active state and creates one distinct Unallocated allocation, inheriting context/rank from the latest resolved allocation when available and retaining the Task deadline without restoring prior scheduled dates. Repeatable completion remains rejected.
+
+**Focused Linux validation:** `cmake --build build --target TaskCompass TaskCoreTests CommandServiceTests DailyWorkTests WorkspaceCodecTests -j2 && ./build/TaskCoreTests && ./build/CommandServiceTests && ./build/DailyWorkTests && ./build/WorkspaceCodecTests migrations/mariadb/002_OrganizationalManagement.sql ./build/TaskCompassMigrate ./build/OrganizationIntegrationTests && git diff --check` passed. Coverage includes rollback, completion/reopen, successor reuse, linked-work codec, missed catch-up/idempotence and undo conflict detection. The schema 4 adapter was built but no database was contacted; Windows, native database, credentials and GUI remain untested/unrun.
+
+**Scope note:** The legacy schema 2 Done-for-Today test exposed that this command was not rejected on schema 2 despite its existing test expectation. Added an explicit schema gate; the focused daily-work test now passes. No schema SQL or migration changed.
+
+**Step 5 implementation:** Added `CommandService::reconcileMissed(WorkDay)`. It applies only to schema 4, uses the caller-captured calendar day/zone, transitions earlier Allocated commitments to Missed only after a later same-Task commitment has been reached, freezes the source date and date source, preserves same-day/future/current commitments, and is idempotent. One receipt can contain multiple allocation transitions atomically. Automatic Missed transitions clear ordinary session undo history rather than adding an undo action or reversing later. Focused tests cover catch-up across contexts and the requirement that a later qualifying date exists.
+
+**Step 6 implementation:** Done for Now and completion receipts include task/allocation dependencies, successor patches and linked work. Reopen receipts carry the new Unallocated allocation. Compensation tests verify all three lifecycle operations undo/redo their task/allocation/work state. Automatic reconciliation is not an ordinary undo command.
+
+**Current limits:** Stage E Steps 1–6 remain in progress. Persistent desktop wiring for schema 4 timed display and Missed reconciliation is deferred to Stage H, as approved. Missed reconciliation also needs startup/resume/calendar-change orchestration and an application caller that derives the captured date from the dataset calendar zone. Step 7 cross-platform validation infrastructure and the consolidated native validation package remain. Accepted Milestone 1.4 progress remains **35%**.
+
+### 2026-12-09 — Stage E Step 7 runner and lifecycle probe progress
+
+**Implementation progress:** Steps 1–6 remain in progress and Step 7 remains in
+progress. The seven numbered Windows scripts now share a UCRT64 launcher and
+checkpoint runner. Native Step 7 is wired behind the explicit
+`--execute-native` option, verifies the six offline PASS checkpoints and all
+Stage C checkpoints before fixture access, and stops if a prior Step 7 attempt
+is RUNNING or FAIL. A PASS checkpoint is hash-verified and reused. An interrupted
+or failed native attempt is preserved and cannot be replayed automatically.
+Accepted Milestone 1.4 progress remains **35%**.
+
+Added `tests/Phase14LifecycleNativeProbe.cpp` and the opt-in
+`TaskCompassPhase14LifecycleProbe` target (`EXCLUDE_FROM_ALL`). The probe requires
+the existing isolated Windows port 34142, schema 4, the existing scoped
+migrator identity, the recorded datadir and MariaDB version, and enforced
+foreign-key/check constraints. It injects a failure after the Task root write
+and checks that Task, Allocation, WorkEntry, CommandRecord and LocalChange counts
+return to their original values. Its single successful run exercises
+consumable/repeatable creation, schedule/reschedule, cancellation, Done for Now,
+completion, reopening and undo/redo. It rejects a repeated run marker. The runner
+backs up the schema and row data through the reader account before the probe,
+then performs a read-only row comparison requiring every original row to remain
+byte-identical and exact additions of Task=2, Allocation=6, WorkEntry=2,
+CommandRecord=16 and LocalChange=16. It does not restore or clean up. Any
+identity, grant, backup, authentication, probe, or comparison discrepancy
+preserves state/evidence and blocks replay. No native database access was
+performed while implementing or testing this code.
+
+Focused Linux offline results for this update:
+
+```text
+cmake --build build --target TaskCompassPhase14LifecycleProbe -j2      PASS
+python3 tests/Phase14CredentialStoreTests.py                           PASS, 8/8
+python3 tests/Phase14StageEValidationPackageTests.py                   PASS, 7/7
+python3 -m py_compile scripts/phase14/CredentialStore.py scripts/phase14/StageEValidation.py tests/Phase14CredentialStoreTests.py tests/Phase14StageEValidationPackageTests.py  PASS
+git diff --check                                                       PASS
+```
+
+The package tests cover seven wrapper mappings and shell syntax, MSYS2 argument
+conversion controls, refusal before any database call without the execution
+flag, interrupted-attempt refusal without invoking readiness, preservation of
+failure diagnostics and prior evidence, exact Stage C checkpoint preflight, and
+row-comparison detection of a changed prior row. Credential tests are mock-only.
+The C++ probe was built but deliberately not run. No native Windows behavior,
+protected credential retrieval, automatic fixture readiness, MariaDB privilege,
+row backup/delta, or recovery behavior has yet been established.
+
+**Remaining before requesting native validation approval:** Review and finish the
+consolidated Linux/Windows fixture procedures, confirm both use the owner-approved
+protected credential source and readiness adapter, verify the full Windows
+seven-step package on Windows only after approval, and document the exact backup,
+expected writes, evidence paths and stop/recovery rules. There is no authorization
+yet for any Stage E database-backed operation. Steps 1–7 are not complete and
+Stage E has not been submitted for acceptance. No Stage F or Stage H work has
+started.
+
+### 2026-12-09 — Stage E Linux fixture-runner progress
+
+Added `scripts/phase14/linux-stage-e-native-fixture.py` as the native Linux
+companion to Windows Step 7. It requires an explicit `--execute-native` option
+and refuses immediately without it. It targets only the existing Linux fixture
+on port 34152, validates the saved marker, server version, datadir, schema,
+SQL mode, identities and exact grants, and uses the shared Linux readiness
+adapter to restart only that verified fixture. The credential helper retrieves
+owner-entered values from the Linux Secret Service when available and otherwise
+prompts without echo; an optional `--remember-credentials` flag permits
+owner-approved protected storage. It preflights both existing migrator and
+reader credentials before backup or writes. It creates a private evidence
+directory, saves schema and row-only backups, records a RUNNING checkpoint before
+the C++ probe, and will refuse any subsequent invocation once that checkpoint
+exists. The post-probe phase is read-only and compares every original row plus
+exact expected additions. No restore, cleanup, replay, account change, grant
+change or migration is implemented.
+
+If failure occurs during readiness, credential preflight, grant verification or
+backup, the runner preserves diagnostic evidence but has not written the
+RUNNING checkpoint, so an operator can correct that pre-write issue and invoke
+the script again. The RUNNING checkpoint is persisted immediately before
+starting the probe; any later exception or interruption preserves the fixture
+and prevents replay. Recovery after that point is inspection-only and requires
+a new scoped procedure; the runner contains no automatic recovery or cleanup.
+
+Focused offline validation for the Linux runner and Windows package:
+
+```text
+python3 tests/Phase14CredentialStoreTests.py                 PASS, 8/8
+python3 tests/Phase14StageEValidationPackageTests.py         PASS, 7/7
+python3 tests/Phase14StageELinuxValidationTests.py           PASS, 2/2
+python3 -m py_compile scripts/phase14/CredentialStore.py scripts/phase14/StageEValidation.py scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14CredentialStoreTests.py tests/Phase14StageEValidationPackageTests.py tests/Phase14StageELinuxValidationTests.py  PASS
+git diff --check                                            PASS
+```
+
+The Linux tests verify the explicit no-approval guard runs before fixture
+readiness and that the row comparator detects both exact additions and changes
+to pre-existing rows. All checks are offline/mocked. The native Linux probe
+binary was built but not executed. Windows wrappers have syntax and package
+tests only; no Windows command or DPAPI access was run. These checks do not
+establish native platform, MariaDB, credential-store, readiness, backup or
+recovery behavior.
+
+**Updated Step 7 status:** Linux and Windows orchestration sources now exist,
+including credential/identity/grant preflight, backups, atomic rollback
+verification, strict added-row comparison, evidence and no-replay checkpoint
+guards. Before requesting native execution approval, review both scripts and
+the final fixture plan as one package. Windows Steps 1–6 are ready for focused
+offline execution after native Windows is separately scheduled; Windows Step 7
+and the Linux native companion are not authorized to run yet. Implementation
+progress remains Stage E Steps 1–7 **in progress**; accepted Milestone 1.4
+progress remains **35%**.
+
+### 2026-12-09 — Stage E native runner recovery review
+
+The consolidated runner review found two needed safeguards and both are now
+implemented. First, Windows Step 7 now records its non-replayable RUNNING
+checkpoint only after account authentication, fixture identity/grant checks and
+both backups pass. A pre-write failure is recorded with
+`possibleWriteStarted: false`, its evidence is retained, and a later explicit
+invocation may retry that safe preflight while preserving the failed attempt.
+Once the checkpoint says a write may have started, ordinary retry is refused.
+Second, Linux and Windows each expose an inspection-only continuation for a
+RUNNING/FAIL attempt with a verified pre-write row backup. It writes a new
+inspection report and current row dump, compares original rows and observed
+additions, leaves the original checkpoint unchanged, and never marks the Step
+PASS. Missing/changed baseline evidence or failed identity/grant checks stop the
+inspection. Neither inspection nor retry performs rollback, restore or cleanup.
+
+Windows Step 7 readiness, backups, probe diagnostics and inspection output are
+directed to Stage E evidence; the shared Stage C command ledger is disabled for
+Stage E operations. The shared Windows logging wrapper now honors that disabled
+recorder without changing normal Stage C recording. Step 7 operator options are
+`--execute-native` for the separately approved single probe and
+`--inspect-native` for read-only inspection; the options are mutually exclusive.
+Linux uses the corresponding `--execute-native` and `--inspect-native` options.
+Credential prompting is non-echoing, and `--remember-credentials` explicitly
+opts into Linux Secret Service storage. The Windows path reuses the existing
+DPAPI-protected Stage C fixture vault. No password is generated, reset, printed
+or written to evidence.
+
+Focused offline validation now passes:
+
+```text
+python3 tests/Phase14CredentialStoreTests.py                 PASS, 8/8
+python3 tests/Phase14StageEValidationPackageTests.py         PASS, 9/9
+python3 tests/Phase14StageELinuxValidationTests.py           PASS, 2/2
+python3 -m py_compile scripts/phase14/WindowsExecution.py scripts/phase14/StageEValidation.py scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14CredentialStoreTests.py tests/Phase14StageEValidationPackageTests.py tests/Phase14StageELinuxValidationTests.py  PASS
+bash -n scripts/phase14/stage-e/windows-execution.sh scripts/phase14/stage-e/07-windows-native-fixture.sh  PASS
+git diff --check                                            PASS
+```
+
+New package tests verify safe pre-write retry retention, refusal of any attempt
+that may have written, and inspection routing without launching a database or
+mutating its checkpoint. Linux tests verify the explicit native approval guard
+and exact row comparison behavior. These remain offline checks only. The
+`TaskCompassPhase14LifecycleProbe` target compiled successfully earlier in this
+turn; it has not been run. Native Linux/Windows database validation and actual
+credential-store access remain pending approval. Accepted Milestone 1.4 progress
+remains **35%**; Stage E is not complete or submitted for acceptance.
+
+### 2026-12-09 — Stage E credential-policy and backup-integrity refinement
+
+Applied the permanent no-password-length rule to the credential path. Credential
+prompting/storage accepts an owner-chosen empty string, and protected vaults can
+round-trip it. The owner must still enter it locally through a TTY prompt when
+no saved credential exists; noninteractive prompts fail closed. The Linux
+validation adapter and existing Phase 1.4 Linux probe/reset prompts no longer
+reject a value based on length. `DatabaseConfig` continues to enforce loopback,
+port, schema and approved-account identity, while it no longer imposes a
+password length rule. No account or password was changed.
+
+Added immediate nonempty backup checks and row-backup checksums to both native
+runners. Checkpoint records bind the pre-write row dump to its SHA-256, and
+inspection-only continuation verifies that checksum before any read-only
+database access. Expected writes, preservation, and recovery boundaries are
+unchanged.
+
+Focused results:
+
+```text
+cmake --build build --target StorageSafetyTests TaskCompassPhase14LifecycleProbe -j2  PASS
+cmake --build build --target TaskCompass -j2                                      PASS
+ctest --test-dir build -R '^StorageSafetyTests$' --output-on-failure             PASS, 1/1
+python3 tests/Phase14CredentialStoreTests.py                                  PASS, 11/11
+python3 tests/Phase14StageEValidationPackageTests.py                          PASS, 9/9
+python3 tests/Phase14StageELinuxValidationTests.py                            PASS, 2/2
+python3 -m py_compile scripts/phase13/linux-db-validation.py scripts/phase14/CredentialStore.py scripts/phase14/WindowsSecretVault.py scripts/phase14/WindowsExecution.py scripts/phase14/StageEValidation.py scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14CredentialStoreTests.py tests/Phase14StageEValidationPackageTests.py tests/Phase14StageELinuxValidationTests.py  PASS
+bash -n scripts/phase14/stage-e/windows-execution.sh scripts/phase14/stage-e/07-windows-native-fixture.sh  PASS
+git diff --check                                                               PASS
+```
+
+`StorageSafetyTests` confirms an explicitly selected empty password does not
+bypass the allowed loopback/schema/account checks; it performs no connection.
+The native lifecycle binary was rebuilt but not run. All database-backed and
+native Windows operations remain unapproved and unexecuted. Accepted Milestone
+1.4 progress remains **35%**.
+
+### Stage E consolidated native fixture plan — approval pending
+
+The full seven-script Windows package and Linux fixture runner are implemented
+and have passed focused offline package/syntax tests on Linux. No Windows
+execution, MariaDB connection, credential-store access, database write or
+fixture readiness operation has been performed for Stage E.
+
+**Operator sequence:** Run the following Windows scripts in order under native
+MSYS2 UCRT64. Stop if any step is not PASS; each later step checks prior
+checkpoints.
+
+```bash
+./scripts/phase14/stage-e/01-windows-build.sh
+./scripts/phase14/stage-e/02-windows-task-calendar.sh
+./scripts/phase14/stage-e/03-windows-allocation-lifecycle.sh
+./scripts/phase14/stage-e/04-windows-work-completion.sh
+./scripts/phase14/stage-e/05-windows-workspace-codecs.sh
+./scripts/phase14/stage-e/06-windows-validation-infrastructure.sh
+```
+
+After Steps 1–6 are PASS and the native fixture plan below is approved, perform
+the single Windows probe:
+
+```bash
+./scripts/phase14/stage-e/07-windows-native-fixture.sh --execute-native
+```
+
+The Linux companion, also only after approval, is:
+
+```bash
+python3 scripts/phase14/linux-stage-e-native-fixture.py --execute-native
+```
+
+Optional owner-approved Linux Secret Service storage may be requested with
+`--remember-credentials`; omit it to keep prompted credentials in invocation
+memory only. Windows uses the existing Stage C user-bound DPAPI vault. Both
+scripts stop before a possible write on credential/authentication or fixture
+preflight failure.
+
+**Authorized targets/identities proposed for this one probe per platform:**
+the existing Linux schema 4 fixture on loopback port 34152 at
+`build-phase14-native-resume.H0VIHFwa/r/34152`, using its existing scoped
+`taskcompass_phase14_migrate` and `taskcompass_phase14_read` accounts; and the
+accepted Windows Stage C schema 4 fixture on loopback port 34142, generation
+from its verified Stage C `results.json`, using the same two existing scoped
+accounts. Both platforms must verify their saved marker, datadir, server
+version, account identity, schema, strict SQL/check settings and exact current
+grants before access. The shared readiness adapters may restart only these
+already-provisioned, verified fixtures. No fixture replacement, account/grant
+change, password change, migration, restore, development/user database access,
+or unrelated test is included.
+
+Each runner uses the reader account for a full schema backup and an ordered
+row-only backup, recording checksums in private evidence before the durable
+possible-write checkpoint. Windows captures `environment-report.sh` in Step 1;
+the Linux runner captures a fresh report before fixture readiness and stores it
+in each native evidence directory. The compiled `TaskCompassPhase14LifecycleProbe`
+connects through the existing scoped migrator account, verifies schema 4,
+injects failure immediately after the Task root write, and requires all five
+affected table counts to return to their baseline. It then runs one synthetic
+successful lifecycle covering consumable and repeatable Tasks, reschedule,
+cancellation, Done for Now, completion, reopening and undo/redo. The expected
+committed additions are exactly Task=2, Allocation=6, WorkEntry=2,
+CommandRecord=16 and LocalChange=16. A read-only post-run dump must show all
+pre-existing rows unchanged and exactly those additions. The records remain in
+the fixtures; no cleanup or restore follows.
+
+Windows evidence is stored under
+`build-phase14-native-windows/stage-e/evidence/07-<run-id>/`, with checkpoint
+state in `build-phase14-native-windows/stage-e/results.json`. Linux evidence is
+stored under
+`build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-<run-id>/`,
+with checkpoint state in `step-e-evidence/results.json`. Both retain backups,
+checksums, probe output/exit, row comparison and hashed evidence. Preserve all
+prior failed/successful evidence and fixture data.
+
+**Stop and recovery:** Stop on any missing/unusable credential, identity or
+grant mismatch, unexpected process/listener, absent/changed baseline, empty or
+failed backup, rollback mismatch, probe error/exit, prior-row change or
+unexpected row delta. A failure before the possible-write checkpoint is a
+read-only preflight attempt; its diagnostic evidence is retained and it may be
+retried after correcting that preflight issue. After the checkpoint, never
+replay or clean up. The only continuation is
+`07-windows-native-fixture.sh --inspect-native` or
+`python3 scripts/phase14/linux-stage-e-native-fixture.py --inspect-native`;
+these use the pre-write checksum and current read-only dump, preserve the
+original checkpoint and do not mark it PASS. If evidence is incomplete or
+inspection finds a discrepancy, stop for owner review.
+
+**Approval Requested — native database-backed validation:** Approve one
+additive lifecycle probe on each of the two existing isolated fixtures listed
+above, after Windows Steps 1–6 have PASS checkpoints. Risks are limited to
+retaining the declared synthetic rows in those fixtures and possibly leaving a
+partial transaction state if the verified atomic rollback itself fails; in
+that case the script stops, preserves all evidence and fixture data, and blocks
+replay/cleanup. No destructive recovery is proposed. Approval does not cover
+fixture replacement, account/grant/password changes, migration, restoration,
+development/user database access, Stage F or Stage H. No database operation
+will occur without this separate approval.

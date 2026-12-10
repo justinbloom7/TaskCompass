@@ -16,10 +16,10 @@ void check(bool value, std::source_location here = std::source_location::current
 }
 
 template<typename Run>
-void rejects(Run run) {
+void rejects(Run run, std::source_location here = std::source_location::current()) {
    try { run(); }
    catch (const std::exception &) { return; }
-   throw std::runtime_error("Expected a daily work rejection.");
+   throw std::runtime_error("Expected a daily work rejection at line " + std::to_string(here.line()));
 }
 
 std::string id(int n) {
@@ -69,8 +69,14 @@ void workAndCorrections() {
    const auto replacement = change.daily->work.back().after;
    check(replacement.date == f.day.date && replacement.zone == f.day.zone && replacement.note == "updated");
    check(decodeWorkEntry(encodeWorkEntry(replacement)) == replacement);
+   auto allocationLinked = replacement;
+   allocationLinked.allocationId = id(19);
+   check(decodeWorkEntry(encodeWorkEntry(allocationLinked)) == allocationLinked);
    auto invalid = encodeWorkEntry(replacement);
    invalid["voidedAt"] = "1735689600000";
+   rejects([&] { decodeWorkEntry(invalid); });
+   invalid = encodeWorkEntry(allocationLinked);
+   invalid["allocationId"] = "not-a-uuid";
    rejects([&] { decodeWorkEntry(invalid); });
 
    const auto oldDate = f.day.date;

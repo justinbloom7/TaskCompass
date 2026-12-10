@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Run the approved native Linux Milestone 1.4 Stage E fixture probe."""
+
+from __future__ import annotations
+
+import collections
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+REPO = Path(__file__).resolve().parents[2]
+FIXTURE_PARENT = REPO / "build-phase14-native-resume.H0VIHFwa" / "r"
+EVIDENCE_ROOT = REPO / "build-phase14-native-resume.H0VIHFwa" / "step-e-evidence"
+PORT = 34152
+SCHEMA = "taskcompass_phase14_test"
+MIGRATOR = "taskcompass_phase14_migrate"
+READER = "taskcompass_phase14_read"
+PROBE = REPO / "build" / "TaskCompassPhase14LifecycleProbe"
+STORE = REPO / "scripts/phase14/CredentialStore.py"
+EVIDENCE = None
+
+
+def require(condition, message):
+   if not condition:
+      raise RuntimeError(message)
+
+
+def load_helper(name, path):
+   spec = importlib.util.spec_from_file_location(name, path)
+   require(spec is not None and spec.loader is not None, f"Cannot load helper: {path}.")
+   module = importlib.util.module_from_spec(spec)
+   spec.loader.exec_module(module)
+   return module
+
+
+def sha256(path):
+   return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def inserted_rows(path):
+   rows = collections.Counter()
+   for line in path.read_bytes().splitlines():
+      match = re.match(rb"INSERT INTO `([^`]+)` VALUES ", line)
+      if match:
+         rows[(match.group(1).decode("ascii"), line)] += 1
+   return rows
+
+
+def row_counts(rows):
+   totals = collections.Counter()
+   for (table, _line), count in rows.items():
+      totals[table] += count
+   return totals
+
+
+def write_text(path, value):
+   with path.open("w", encoding="utf-8", newline="\n") as stream:
+      stream.write(value)
+
+
+def inspect_native_attempt(remember_credentials=False):
+   """Perform read-only recovery inspection; never change the checkpoint."""
+   global EVIDENCE
+   state_path = EVIDENCE_ROOT / "results.json"
+   require(state_path.is_file() and not state_path.is_symlink(),
+           f"No preserved Stage E Step 7 checkpoint is available: {state_path}.")
+   state = json.loads(state_path.read_text(encoding="utf-8"))
+   prior = state.get("steps", {}).get("7", {})
+   require(prior.get("status") in ("RUNNING", "FAIL"),
+           "Inspection is available only for a preserved RUNNING/FAIL checkpoint.")
+   evidence_name = prior.get("evidenceDirectory", "")
+   require(isinstance(evidence_name, str) and Path(evidence_name).name == evidence_name
+           and evidence_name.startswith("native-lifecycle-"), "Prior Step 7 evidence path is unsafe.")
+   prior_evidence = EVIDENCE_ROOT / evidence_name
+   require(prior_evidence.is_dir() and not prior_evidence.is_symlink(),
+           "Prior Step 7 evidence is missing or unsafe; preserve it.")
+   before = prior_evidence / "schema4-rows-before.sql"
+   checksum = before.with_suffix(before.suffix + ".sha256")
+   require(before.is_file() and not before.is_symlink() and checksum.is_file() and not checksum.is_symlink()
+           and checksum.read_text(encoding="utf-8").strip() == sha256(before)
+           and prior.get("rowBackupSha256") == sha256(before),
+           "Pre-write row backup is missing or changed; cannot inspect safely.")
+
+   require(FIXTURE_PARENT.is_dir() and not FIXTURE_PARENT.is_symlink(),
+           f"Existing isolated fixture parent is missing or unsafe: {FIXTURE_PARENT}.")
+   db = load_helper("phase14_stage_e_linux_db_inspect", REPO / "scripts/phase13/linux-db-validation.py")
+   grants = load_helper("phase14_stage_e_provision_inspect", REPO / "scripts/phase14/ProvisionFixture.py")
+   credential_module = load_helper("phase14_stage_e_credentials_inspect", STORE)
+   fixture = db.Instance(FIXTURE_PARENT.resolve(strict=True), PORT)
+   marker = db.load(fixture.root / "phase14-provisioned.json")
+   expected_marker = {"port": PORT, "schema": SCHEMA, "datadir": str(fixture.data)}
+   require(marker == expected_marker, "Fixture marker differs during inspection; preserve it and stop.")
+   identities = {account: db.load(fixture.root / f"{account}-identity.json")
+                 for account in (MIGRATOR, READER)}
+   grant_files = {account: (fixture.root / f"{account}-grants.txt").read_text(encoding="utf-8")
+                  for account in (MIGRATOR, READER)}
+   inspection_root = EVIDENCE_ROOT / f"inspection-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{os.getpid()}"
+   inspection_root.mkdir(mode=0o700, exist_ok=False)
+   db.private_directory(inspection_root)
+   EVIDENCE = inspection_root
+   require(identities[MIGRATOR][0] == str(PORT) and Path(identities[MIGRATOR][1]) == fixture.data
+           and Path(identities[MIGRATOR][2]) == fixture.socket
+           and identities[MIGRATOR][3:5] == [f"{MIGRATOR}@127.0.0.1", SCHEMA]
+           and identities[MIGRATOR][5].startswith("10.5.29-MariaDB")
+           and set(identities[MIGRATOR][6].split(",")) == set(db.MODE.split(","))
+           and identities[MIGRATOR][7:] == ["1", "1"], "Saved migrator identity is invalid for inspection.")
+   require(identities[READER][0] == str(PORT) and Path(identities[READER][1]) == fixture.data
+           and Path(identities[READER][2]) == fixture.socket
+           and identities[READER][3:5] == [f"{READER}@127.0.0.1", SCHEMA]
+           and identities[READER][5].startswith("10.5.29-MariaDB")
+           and set(identities[READER][6].split(",")) == set(db.MODE.split(","))
+           and identities[READER][7:] == ["1", "1"], "Saved reader identity is invalid for inspection.")
+   require(grant_files[MIGRATOR] ==
+           f"GRANT SELECT, INSERT, UPDATE, CREATE, DROP, INDEX, ALTER ON `{SCHEMA}`.* "
+           f"TO `{MIGRATOR}`@`127.0.0.1`\n"
+           and grant_files[READER] ==
+           f"GRANT SELECT ON `{SCHEMA}`.* TO `{READER}`@`127.0.0.1`\n",
+           "Saved fixture grants are invalid for inspection.")
+   credential_store = credential_module.CredentialStore(EVIDENCE_ROOT / "credential-cache")
+   credentials = credential_store.preflight(
+      f"TaskCompass-Milestone-1.4-Stage-E-port-{PORT}", (MIGRATOR, READER),
+      lambda account, secret: fixture.identify(account, secret) == identities[account],
+      remember=remember_credentials)
+   fixture.guard()
+   for account, privilege in ((MIGRATOR, "SELECT, INSERT, UPDATE, CREATE, DROP, INDEX, ALTER"),
+                              (READER, "SELECT")):
+      output = fixture.sql("SHOW GRANTS;", account, credentials[account])
+      require(grants.verifyGrants(output, account, SCHEMA, privilege) == grant_files[account],
+              f"Live {account} grants differ during read-only inspection.")
+   after = inspection_root / "schema4-rows-current.sql"
+   fixture.dump(READER, credentials[READER], after, rows_only=True)
+   current = inserted_rows(after)
+   original = inserted_rows(before)
+   preserved = all(current[row] >= count for row, count in original.items())
+   delta = collections.Counter()
+   for (table, _line), count in (current - original).items():
+      delta[table] += count
+   expected = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                                   "CommandRecord": 16, "LocalChange": 16})
+   report = {"mode": "READ_ONLY_INSPECTION", "checkpointStatusUnchanged": prior["status"],
+             "port": PORT, "preexistingRowsPreserved": preserved,
+             "observedAddedRows": dict(sorted(delta.items())),
+             "expectedCompleteProbeAdditions": dict(sorted(expected.items())),
+             "evidenceDirectory": str(inspection_root),
+             "interpretation": "Inspection does not mark Step 7 PASS or authorize replay/cleanup."}
+   write_text(inspection_root / "inspection.json", json.dumps(report, indent=2) + "\n")
+   write_text(inspection_root / "inspection.sha256",
+              f"{sha256(after)}  {after.name}\n{sha256(inspection_root / 'inspection.json')}  inspection.json\n")
+   print(json.dumps(report, indent=2), flush=True)
+   print("Read-only inspection complete; the original checkpoint is unchanged.", flush=True)
+   return 0
+
+
+def main(argv=None):
+   global EVIDENCE
+   parser = argparse.ArgumentParser(description=__doc__)
+   parser.add_argument("--execute-native", action="store_true",
+                       help="run the one approved isolated port 34152 lifecycle probe")
+   parser.add_argument("--inspect-native", action="store_true",
+                       help="perform read-only inspection of a prior RUNNING/FAIL attempt")
+   parser.add_argument("--remember-credentials", action="store_true",
+                       help="save prompted owner-selected credentials in Linux Secret Service")
+   options = parser.parse_args(argv)
+   require(not (options.execute_native and options.inspect_native),
+           "Choose either --execute-native or --inspect-native, not both.")
+   if options.inspect_native:
+      return inspect_native_attempt(options.remember_credentials)
+   require(options.execute_native,
+           "This command performs one native database probe; obtain separate owner approval first.")
+   require(sys.platform == "linux" and not os.environ.get("MSYSTEM"),
+           "Run from native Linux, not Windows or MSYS2.")
+   require(FIXTURE_PARENT.is_dir() and not FIXTURE_PARENT.is_symlink(),
+           f"Existing isolated fixture parent is missing or unsafe: {FIXTURE_PARENT}.")
+   require(PROBE.is_file() and os.access(PROBE, os.X_OK),
+           f"Build the focused native probe first: {PROBE}.")
+   state_path = EVIDENCE_ROOT / "results.json"
+   require(not state_path.exists() and not state_path.is_symlink(),
+           f"Stage E Linux Step 7 already has a checkpoint; inspect and preserve it: {state_path}.")
+
+   db = load_helper("phase14_stage_e_linux_db", REPO / "scripts/phase13/linux-db-validation.py")
+   grants = load_helper("phase14_stage_e_provision", REPO / "scripts/phase14/ProvisionFixture.py")
+   credential_module = load_helper("phase14_stage_e_credentials", STORE)
+   fixture = db.Instance(FIXTURE_PARENT.resolve(strict=True), PORT)
+   marker_path = fixture.root / "phase14-provisioned.json"
+   marker = db.load(marker_path)
+   expected_marker = {"port": PORT, "schema": SCHEMA, "datadir": str(fixture.data)}
+   require(marker == expected_marker, "Saved fixture marker differs; preserve it and stop.")
+
+   expected_identity = db.load(fixture.root / f"{MIGRATOR}-identity.json")
+   expected_reader_identity = db.load(fixture.root / f"{READER}-identity.json")
+   expected_writer_grants = (fixture.root / f"{MIGRATOR}-grants.txt").read_text(encoding="utf-8")
+   expected_reader_grants = (fixture.root / f"{READER}-grants.txt").read_text(encoding="utf-8")
+   require(expected_identity[0] == str(PORT) and Path(expected_identity[1]) == fixture.data
+           and Path(expected_identity[2]) == fixture.socket
+           and expected_identity[3:5] == [f"{MIGRATOR}@127.0.0.1", SCHEMA]
+           and expected_identity[5].startswith("10.5.29-MariaDB")
+           and set(expected_identity[6].split(",")) == set(db.MODE.split(","))
+           and expected_identity[7:] == ["1", "1"],
+           "Saved migrator identity does not match the isolated fixture.")
+   require(expected_reader_identity[0] == str(PORT) and Path(expected_reader_identity[1]) == fixture.data
+           and Path(expected_reader_identity[2]) == fixture.socket
+           and expected_reader_identity[3:5] == [f"{READER}@127.0.0.1", SCHEMA]
+           and expected_reader_identity[5].startswith("10.5.29-MariaDB")
+           and set(expected_reader_identity[6].split(",")) == set(db.MODE.split(","))
+           and expected_reader_identity[7:] == ["1", "1"],
+           "Saved reader identity does not match the isolated fixture.")
+   require(expected_writer_grants ==
+           f"GRANT SELECT, INSERT, UPDATE, CREATE, DROP, INDEX, ALTER ON `{SCHEMA}`.* "
+           f"TO `{MIGRATOR}`@`127.0.0.1`\n",
+           "Saved migrator grants differ; preserve fixture and stop.")
+   require(expected_reader_grants ==
+           f"GRANT SELECT ON `{SCHEMA}`.* TO `{READER}`@`127.0.0.1`\n",
+           "Saved reader grants differ; preserve fixture and stop.")
+
+   EVIDENCE_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+   db.private_directory(EVIDENCE_ROOT)
+   stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+   EVIDENCE = EVIDENCE_ROOT / f"native-lifecycle-{stamp}"
+   EVIDENCE.mkdir(mode=0o700, exist_ok=False)
+   db.private_directory(EVIDENCE)
+   write_text(EVIDENCE / "fixture-marker.json", json.dumps(marker, indent=2) + "\n")
+   write_text(EVIDENCE / "migrator-identity.json", json.dumps(expected_identity, indent=2) + "\n")
+   write_text(EVIDENCE / "reader-identity.json", json.dumps(expected_reader_identity, indent=2) + "\n")
+   write_text(EVIDENCE / "migrator-grants.txt", expected_writer_grants)
+   write_text(EVIDENCE / "reader-grants.txt", expected_reader_grants)
+
+   environment_directory = EVIDENCE / "environment"
+   environment_report = subprocess.run(
+      ["bash", str(REPO / "scripts/environment-report.sh"), "--build-dir", str(REPO / "build"),
+       "--output-dir", str(environment_directory), "--context", "milestone-1.4-stage-e-linux-native"],
+      cwd=REPO, env=db.CLIENT_ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+   (EVIDENCE / "environment-report.stdout").write_bytes(environment_report.stdout)
+   (EVIDENCE / "environment-report.stderr").write_bytes(environment_report.stderr)
+   write_text(EVIDENCE / "environment-report.exit", f"{environment_report.returncode}\n")
+   require(environment_report.returncode == 0,
+           f"Environment report failed with exit {environment_report.returncode}; no database access started.")
+
+   fixture.guard()
+
+   credential_store = credential_module.CredentialStore(EVIDENCE_ROOT / "credential-cache")
+   accounts = (MIGRATOR, READER)
+   expected_identities = {MIGRATOR: expected_identity, READER: expected_reader_identity}
+
+   def identify(account, secret):
+      observed = fixture.identify(account, secret)
+      require(observed == expected_identities[account],
+              f"Live identity differs for {account} on port {PORT}.")
+      return observed
+
+   print("Milestone 1.4, Stage E, Step 7: preflighting isolated Linux fixture credentials on port 34152.",
+         flush=True)
+   try:
+      secrets = credential_store.preflight(
+         f"TaskCompass-Milestone-1.4-Stage-E-port-{PORT}", accounts, identify,
+         remember=options.remember_credentials)
+   except RuntimeError as error:
+      raise RuntimeError(f"Fixture credential preflight stopped for port {PORT}: {error}") from None
+
+   for account, expected in ((MIGRATOR, "SELECT, INSERT, UPDATE, CREATE, DROP, INDEX, ALTER"),
+                             (READER, "SELECT")):
+      output = fixture.sql("SHOW GRANTS;", account, secrets[account])
+      observed = grants.verifyGrants(output, account, SCHEMA, expected)
+      stored = expected_writer_grants if account == MIGRATOR else expected_reader_grants
+      require(observed == stored, f"Live grants differ for {account} on port {PORT}; no write was attempted.")
+
+   state = {"milestone": "1.4", "stage": "E", "steps": {}}
+   backup = EVIDENCE / "schema4-before.sql"
+   rows_before_path = EVIDENCE / "schema4-rows-before.sql"
+   for destination, rows_only in ((backup, False), (rows_before_path, True)):
+      fixture.dump(READER, secrets[READER], destination, rows_only=rows_only)
+      write_text(destination.with_suffix(destination.suffix + ".sha256"), sha256(destination) + "\n")
+      require(destination.is_file() and destination.stat().st_size > 0,
+              f"Fixture backup is empty; do not start the lifecycle probe: {destination}.")
+   before = inserted_rows(rows_before_path)
+   require(before, "Row-only backup contains no rows; do not start the lifecycle probe.")
+   write_text(EVIDENCE / "stage-e-checkpoint.json", json.dumps(
+      {"status": "RUNNING", "runId": stamp, "possibleWriteStarted": True,
+       "evidenceDirectory": EVIDENCE.name}, indent=2) + "\n")
+   with state_path.open("x", encoding="utf-8", newline="\n") as stream:
+      json.dump({"milestone": "1.4", "stage": "E",
+         "steps": {"7": {"status": "RUNNING", "runId": stamp,
+                           "evidenceDirectory": EVIDENCE.name,
+                           "rowBackupSha256": sha256(rows_before_path),
+                           "fullBackupSha256": sha256(backup)}}}, stream, indent=2)
+      stream.write("\n")
+   db.private_directory(EVIDENCE_ROOT)
+
+   environment = db.CLIENT_ENV.copy()
+   environment.update({
+      "TASKCOMPASS_PHASE14_TEST_DB_ISOLATED": "1",
+      "TASKCOMPASS_PHASE14_TEST_DB_HOST": "127.0.0.1",
+      "TASKCOMPASS_PHASE14_TEST_DB_PORT": str(PORT),
+      "TASKCOMPASS_PHASE14_TEST_DB_NAME": SCHEMA,
+      "TASKCOMPASS_PHASE14_TEST_DB_USER": MIGRATOR,
+      "TASKCOMPASS_PHASE14_TEST_DB_PASSWORD": secrets[MIGRATOR],
+      "TASKCOMPASS_PHASE14_EXPECTED_PORT": str(PORT),
+      "TASKCOMPASS_PHASE14_EXPECTED_DATADIR": str(fixture.data),
+      "TASKCOMPASS_PHASE14_EXPECTED_SERVER_PREFIX": expected_identity[5],
+      "TASKCOMPASS_PHASE14_STAGE_E_RUN_ID": stamp,
+   })
+   print("Step 7: executing one schema 4 rollback and lifecycle probe; no restore or cleanup will follow.",
+         flush=True)
+   result = subprocess.run([str(PROBE)], cwd=REPO, env=environment,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+   secret_values = (secrets[MIGRATOR].encode("utf-8"), secrets[READER].encode("utf-8"))
+   stdout = result.stdout
+   stderr = result.stderr
+   for secret in secret_values:
+      stdout = stdout.replace(secret, b"[REDACTED]")
+      stderr = stderr.replace(secret, b"[REDACTED]")
+   (EVIDENCE / "probe.stdout").write_bytes(stdout)
+   (EVIDENCE / "probe.stderr").write_bytes(stderr)
+   write_text(EVIDENCE / "probe.exit", f"{result.returncode}\n")
+
+   # Read-only inspection only; a failed/uncertain probe is never replayed or cleaned up.
+   require(fixture.identify(READER, secrets[READER]) == expected_reader_identity,
+           "Post-probe reader identity changed; preserve fixture and stop.")
+   after_path = EVIDENCE / "schema4-rows-after.sql"
+   fixture.dump(READER, secrets[READER], after_path, rows_only=True)
+   after = inserted_rows(after_path)
+   preserved = all(after[row] >= count for row, count in before.items())
+   delta = collections.Counter()
+   for (table, _row), count in (after - before).items():
+      delta[table] += count
+   expected_delta = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                                         "CommandRecord": 16, "LocalChange": 16})
+   passed = result.returncode == 0 and preserved and delta == expected_delta
+   summary = {"result": "PASS" if passed else "FAIL", "milestone": "1.4", "stage": "E",
+              "step": 7, "port": PORT, "schema": SCHEMA, "runId": stamp,
+              "probeExit": result.returncode, "preexistingRowsPreserved": preserved,
+              "actualAddedRows": dict(sorted(delta.items())),
+              "expectedAddedRows": dict(sorted(expected_delta.items())),
+              "evidenceDirectory": str(EVIDENCE)}
+   write_text(EVIDENCE / "row-comparison.json", json.dumps(summary, indent=2) + "\n")
+   write_text(EVIDENCE / "stage-e-checkpoint.json", json.dumps(
+      {"status": summary["result"], "runId": stamp, "possibleWriteStarted": True,
+       "evidenceDirectory": EVIDENCE.name}, indent=2) + "\n")
+   hashes = {path.relative_to(EVIDENCE).as_posix(): sha256(path)
+             for path in sorted(EVIDENCE.rglob("*")) if path.is_file()}
+   state["steps"]["7"] = {"status": summary["result"], "runId": stamp,
+                           "possibleWriteStarted": True,
+                           "rowBackupSha256": sha256(rows_before_path),
+                           "fullBackupSha256": sha256(backup),
+                           "evidenceDirectory": EVIDENCE.name, "evidenceSha256": hashes}
+   write_text(state_path, json.dumps(state, indent=2, sort_keys=True) + "\n")
+   if not passed:
+      print("STOP: preserve fixture/evidence; do not replay or clean up after a possible write.",
+            file=sys.stderr)
+      return 1
+   print("PASS: Stage E native Linux lifecycle, rollback, exact row additions and prior-row preservation.",
+         flush=True)
+   print(f"Evidence: {EVIDENCE}", flush=True)
+   return 0
+
+
+if __name__ == "__main__":
+   try:
+      raise SystemExit(main())
+   except (EOFError, KeyboardInterrupt, OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+      print(f"Stage E, Step 7 stopped: {error}", file=sys.stderr, flush=True)
+      if EVIDENCE is not None:
+         try:
+            with (EVIDENCE / "failure.txt").open("x", encoding="utf-8", newline="\n") as stream:
+               stream.write(f"{error}\n")
+         except FileExistsError:
+            pass
+         print(f"Preserve evidence: {EVIDENCE}", file=sys.stderr, flush=True)
+      raise SystemExit(1)

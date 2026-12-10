@@ -88,7 +88,7 @@ def load(path):
 def password(account):
    require(sys.stdin.isatty(), "An interactive terminal is required for secure credential entry.")
    value = getpass.getpass(f"Fixture password for {account}: ")
-   require(value and "\0" not in value, "Enter a nonempty fixture password without NUL")
+   require("\0" not in value, "Fixture password cannot contain NUL")
    return value
 
 
