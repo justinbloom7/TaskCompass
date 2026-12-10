@@ -24,6 +24,11 @@ class CredentialStore:
       self.credentialLookup = credentialLookup
 
    def get(self, fixture, account, *, remember=False):
+      if remember:
+         raise RuntimeError("Credentials can be saved only after successful fixture authentication.")
+      return self._retrieve(fixture, account)[0]
+
+   def _retrieve(self, fixture, account):
       self._validate_names(fixture, account)
       stored = self._read(fixture, account)
       if stored is None and self.credentialLookup is not None:
@@ -31,22 +36,20 @@ class CredentialStore:
          if stored is not None and (not isinstance(stored, str) or "\0" in stored):
             raise RuntimeError(f"Existing protected credential for {account} on {fixture} is invalid.")
       if stored is not None:
-         return stored
+         return stored, True
       if self.requireTty and not sys.stdin.isatty():
          raise RuntimeError(f"Secure local password entry requires a terminal for {account} on {fixture}.")
       secret = self.prompt(f"Password for isolated {account} on {fixture} (not echoed): ")
       if not isinstance(secret, str) or "\0" in secret:
          raise RuntimeError(f"Invalid credential supplied for {account} on {fixture}.")
-      if remember:
-         self._write(fixture, account, secret)
-      return secret
+      return secret, False
 
    def preflight(self, fixture, accounts, identify, *, remember=False):
       """Retrieve and authenticate every required account before any write phase."""
       credentials = {}
       for account in accounts:
          self._validate_names(fixture, account)
-         secret = self.get(fixture, account, remember=remember)
+         secret, was_stored = self._retrieve(fixture, account)
          try:
             identity = identify(account, secret)
          except Exception:
@@ -55,6 +58,8 @@ class CredentialStore:
          if not identity:
             raise RuntimeError(f"Fixture identity verification failed for {account} on {fixture}; "
                                "no password or account was changed.")
+         if remember and not was_stored:
+            self._write(fixture, account, secret)
          credentials[account] = secret
       return credentials
 

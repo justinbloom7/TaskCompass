@@ -67,7 +67,11 @@ class CredentialStoreTests(unittest.TestCase):
       store = STORE.CredentialStore(self.temporary.name, secretTool="secret-tool",
                                     prompt=lambda _message: "owner-chosen", run=run)
       with patch.object(STORE.sys, "platform", "linux"):
-         self.assertEqual(store.get("fixture-34152", "taskcompass_test", remember=True), "owner-chosen")
+         with self.assertRaisesRegex(RuntimeError, "only after successful fixture authentication"):
+            store.get("fixture-34152", "taskcompass_test", remember=True)
+         result = store.preflight("fixture-34152", ("taskcompass_test",),
+                                  lambda _account, secret: secret == "owner-chosen", remember=True)
+      self.assertEqual(result["taskcompass_test"], "owner-chosen")
       self.assertEqual(calls[1][0][1], "store")
       self.assertNotIn("owner-chosen", calls[1][0])
       self.assertEqual(calls[1][1]["input"], b"owner-chosen")
@@ -88,7 +92,9 @@ class CredentialStoreTests(unittest.TestCase):
       store = STORE.CredentialStore(self.temporary.name, prompt=lambda _message: "owner-chosen",
                                     vaultFactory=FakeVault)
       with patch.object(STORE.sys, "platform", "win32"):
-         self.assertEqual(store.get("fixture-34152", "taskcompass_test", remember=True), "owner-chosen")
+         with self.assertRaisesRegex(RuntimeError, "only after successful fixture authentication"):
+            store.get("fixture-34152", "taskcompass_test", remember=True)
+         store.preflight("fixture-34152", ("taskcompass_test",), lambda *_args: True, remember=True)
          self.assertEqual(store.get("fixture-34152", "taskcompass_test"), "owner-chosen")
          path = store._windows_path("fixture-34152", "taskcompass_test")
       self.assertEqual(FakeVault.records[str(path)], {"password": "owner-chosen"})
@@ -100,7 +106,8 @@ class CredentialStoreTests(unittest.TestCase):
                                     prompt=lambda _message: "owner-chosen", run=run)
       with patch.object(STORE.sys, "platform", "linux"):
          with self.assertRaisesRegex(RuntimeError, "taskcompass_test on fixture-34152") as failure:
-            store.get("fixture-34152", "taskcompass_test", remember=True)
+            store.preflight("fixture-34152", ("taskcompass_test",),
+                            lambda *_args: (_ for _ in ()).throw(ValueError("auth failed")), remember=True)
       self.assertNotIn("owner-chosen", str(failure.exception))
 
    def test_preflight_authenticates_every_required_account_before_write_phase(self):
@@ -152,8 +159,21 @@ class CredentialStoreTests(unittest.TestCase):
       store = STORE.CredentialStore(self.temporary.name, prompt=lambda _message: "",
                                     vaultFactory=FakeVault)
       with patch.object(STORE.sys, "platform", "win32"):
-         self.assertEqual(store.get("fixture-34152", "taskcompass_test", remember=True), "")
+         store.preflight("fixture-34152", ("taskcompass_test",), lambda *_args: True, remember=True)
          self.assertEqual(store.get("fixture-34152", "taskcompass_test"), "")
+
+   def test_failed_authentication_never_caches_an_owner_entered_secret(self):
+      calls = []
+      def run(args, **kwargs):
+         calls.append(args[1])
+         return subprocess.CompletedProcess(args, 1 if args[1] == "lookup" else 0, b"", b"")
+      store = STORE.CredentialStore(self.temporary.name, secretTool="secret-tool",
+                                    prompt=lambda _message: "owner-chosen", run=run)
+      with patch.object(STORE.sys, "platform", "linux"):
+         with self.assertRaisesRegex(RuntimeError, "Authentication failed"):
+            store.preflight("fixture-34152", ("taskcompass_test",),
+                            lambda *_args: (_ for _ in ()).throw(ValueError()), remember=True)
+      self.assertEqual(calls, ["lookup"])
 
 
 if __name__ == "__main__":

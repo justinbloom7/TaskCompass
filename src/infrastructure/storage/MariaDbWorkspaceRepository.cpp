@@ -249,7 +249,18 @@ void MariaDbWorkspaceRepository::writePatch(const WorkspacePatch &patch, const W
       query.addBindValue(QString::fromStdString(datasetId)); query.addBindValue(QString::fromStdString(key.id));
       query.addBindValue(QVariant::fromValue<qlonglong>(entityRevision(*original)));
    }
-   require(query.exec() && query.numRowsAffected() == 1, "Workspace write/revision conflict; transaction rolled back. Reload.");
+   if (!query.exec()) {
+      throw std::runtime_error("Workspace write failed for entity " + std::to_string(static_cast<int>(key.kind))
+         + " id " + key.id + " at expected revision "
+         + std::to_string(original ? entityRevision(*original) : 0) + ": "
+         + query.lastError().text().toStdString() + ". Transaction rolled back.");
+   }
+   if (query.numRowsAffected() != 1) {
+      throw std::runtime_error("Workspace write/revision conflict for entity "
+         + std::to_string(static_cast<int>(key.kind)) + " id " + key.id + " at expected revision "
+         + std::to_string(original ? entityRevision(*original) : 0) + ": affected rows="
+         + std::to_string(query.numRowsAffected()) + ". Transaction rolled back; reload.");
+   }
 }
 
 void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const WorkspaceSnapshot &current) {
@@ -268,16 +279,24 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
    validateContextState(next, datasetId);
    if (version == 4) { validateAllocationState(next, datasetId); }
    if (receipt.daily) {
-      require((version == 3 || version == 4) && key.kind == EntityKind::TASK,
+      require((version == 3 && key.kind == EntityKind::TASK)
+              || (version == 4 && (key.kind == EntityKind::TASK || key.kind == EntityKind::ALLOCATION)),
               "Daily receipts require a schema-3 or schema-4 task.");
-      applyDailyChanges(next, *receipt.daily, std::get<Task>(receipt.after), receipt.id);
+      const Task *dailyTask = nullptr;
+      if (key.kind == EntityKind::TASK) {
+         dailyTask = &std::get<Task>(receipt.after);
+      } else {
+         require(!receipt.daily->work.empty(), "Allocation daily receipt has no work entry.");
+         const auto task = std::ranges::find(next.tasks, receipt.daily->work.front().after.taskId, &Task::id);
+         require(task != next.tasks.end(), "Allocation daily receipt Task is unavailable.");
+         dailyTask = &*task;
+      }
+      applyDailyChanges(next, *receipt.daily, *dailyTask, receipt.id);
    }
    for (const auto &guard : receipt.contextGuards) {
       require(contextWitness(current, guard) == guard.before && contextWitness(next, guard) == guard.after,
               "Context topology changed; transaction rolled back.");
    }
-   writePatch({receipt.before, receipt.after, receipt.changedFields}, current);
-   if (afterWrite) { afterWrite(0); }
    const auto afterJson = encodeReceiptSnapshot(receipt, false, version);
    const auto beforeJson = receipt.before ? QVariant(encodeReceiptSnapshot(receipt, true, version)) : QVariant(QMetaType::fromType<QString>());
    const auto recordedAt = value(encodeEntity(receipt.after), "updatedAt");
@@ -311,15 +330,35 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
    query.addBindValue(receipt.compensatesCommandId ? QVariant(QString::fromStdString(*receipt.compensatesCommandId)) : QVariant(QMetaType::fromType<QString>()));
    query.addBindValue(receipt.reappliesCommandId ? QVariant(QString::fromStdString(*receipt.reappliesCommandId)) : QVariant(QMetaType::fromType<QString>()));
    require(query.exec(), "Receipt insert failed; transaction rolled back.");
-   if (afterWrite) { afterWrite(1); }
-   int step = 2;
+   if (afterWrite) { afterWrite(0); }
+   int step = 1;
    auto patches = receipt.patches;
    const auto order = [](const auto &patch) {
       const auto *link = std::get_if<TaskContext>(&patch.after);
       return std::pair{link ? (link->deletedAt ? 0 : 2) : 1, entityKey(patch.after)};
    };
    std::ranges::sort(patches, {}, order);
+   const auto *rootAllocation = std::get_if<Allocation>(&receipt.after);
+   const bool rootBecomesOngoing = rootAllocation && !rootAllocation->deletedAt && isOngoing(*rootAllocation);
+   const auto releasesOngoing = [](const WorkspacePatch &patch) {
+      const auto *before = patch.before ? std::get_if<Allocation>(&*patch.before) : nullptr;
+      const auto *after = std::get_if<Allocation>(&patch.after);
+      return before && after && !before->deletedAt && isOngoing(*before)
+             && (after->deletedAt || !isOngoing(*after));
+   };
+   const bool freeUniqueSlotFirst = rootBecomesOngoing
+      && std::ranges::any_of(patches, releasesOngoing);
+   if (freeUniqueSlotFirst) {
+      for (const auto &patch : patches) {
+         if (!releasesOngoing(patch)) { continue; }
+         writePatch(patch, current);
+         if (afterWrite) { afterWrite(step++); }
+      }
+   }
+   writePatch({receipt.before, receipt.after, receipt.changedFields}, current);
+   if (afterWrite) { afterWrite(step++); }
    for (const auto &patch : patches) {
+      if (freeUniqueSlotFirst && releasesOngoing(patch)) { continue; }
       writePatch(patch, current);
       if (afterWrite) { afterWrite(step++); }
    }

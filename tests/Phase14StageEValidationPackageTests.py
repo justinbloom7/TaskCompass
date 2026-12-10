@@ -41,7 +41,23 @@ class StageEValidationPackageTests(unittest.TestCase):
       probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
       self.assertIn("TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_DAILY_RECEIPT", probe)
       self.assertIn("continueAfterDailyReceiptFailure", probe)
-      self.assertIn("Preserved partial lifecycle Task is missing or has an unexpected state", probe)
+      self.assertIn("Preserved lifecycle Task status is not completed before reopening", probe)
+
+   def test_schema4_continuation_counts_only_task_target_command_rows(self):
+      probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
+      self.assertIn("WHERE datasetId=? AND taskId=?", probe)
+      self.assertIn('std::map<std::string, int>{{"complete", 1}, {"create", 1},', probe)
+      self.assertIn('{"redo", 1}, {"undo", 1}}', probe)
+      self.assertIn("Allocation-target command rows have taskId=NULL in schema 4", probe)
+
+   def test_native_probe_has_controlled_flushed_lifecycle_progress(self):
+      probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
+      for operation in ("consumable reopen", "reopen undo", "reopen redo",
+                        "repeatable Done for Now", "Done for Now undo", "Done for Now redo"):
+         self.assertIn(f'progress("{operation}", "begin")', probe)
+         self.assertIn(f'progress("{operation}", "complete")', probe)
+      self.assertIn("stream.flush()", probe)
+      self.assertIn("Lifecycle: {line}", (ROOT / "scripts/phase14/StageEValidation.py").read_text(encoding="utf-8"))
 
    def test_seven_numbered_wrappers_are_self_contained_and_match_step_numbers(self):
       wrappers = sorted((ROOT / "scripts/phase14/stage-e").glob("[0-9][0-9]-windows-*.sh"))

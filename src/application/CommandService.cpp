@@ -151,6 +151,8 @@ WorkspaceReceipt CommandService::receipt(CommandOperation operation, const std::
       value.updatedAt = std::max({clock(), previousTime + 1, value.createdAt, value.deletedAt.value_or(0)});
       if constexpr (std::is_same_v<std::decay_t<decltype(value)>, Task>) {
          value.updatedAt = std::max(value.updatedAt, value.completedAt.value_or(0));
+      } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, Allocation>) {
+         value.updatedAt = std::max(value.updatedAt, value.resolvedAt.value_or(0));
       } else if constexpr (requires { value.archivedAt; }) {
          value.updatedAt = std::max(value.updatedAt, value.archivedAt.value_or(0));
       }

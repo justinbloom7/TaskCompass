@@ -15,11 +15,25 @@
 #include <algorithm>
 #include <iostream>
 #include <map>
+#include <fstream>
 #include <stdexcept>
 #include <string_view>
 
 using namespace taskcompass;
 namespace {
+void progress(std::string_view operation, std::string_view state) {
+   const auto path = QProcessEnvironment::systemEnvironment().value(
+      "TASKCOMPASS_PHASE14_STAGE_E_PROGRESS_FILE");
+   if (path.isEmpty()) { return; }
+   std::ofstream stream(path.toStdString(), std::ios::app);
+   if (!stream) {
+      std::cerr << "NOTICE: cannot write Stage E lifecycle progress evidence.\n" << std::flush;
+      return;
+   }
+   stream << operation << ": " << state << '\n';
+   stream.flush();
+   if (!stream) { std::cerr << "NOTICE: cannot flush Stage E lifecycle progress evidence.\n" << std::flush; }
+}
 void require(bool condition, const char *message) {
    if (!condition) { throw std::runtime_error(message); }
 }
@@ -80,9 +94,11 @@ void continueAfterDailyReceiptFailure(QSqlDatabase database, const std::string &
    const auto consumable = std::ranges::find_if(current.tasks, [&](const Task &task) {
       return task.title == markerTitle && !task.deletedAt;
    });
-   require(consumable != current.tasks.end() && consumable->type == TaskType::CONSUMABLE
+   require(consumable != current.tasks.end(),
+           "Preserved lifecycle Task was not found using the original operation identity.");
+   require(consumable->type == TaskType::CONSUMABLE
            && (consumable->status == TaskStatus::ACTIVE || consumable->status == TaskStatus::COMPLETED),
-           "Preserved partial lifecycle Task is missing or has an unexpected state.");
+           "Preserved lifecycle Task has an unexpected type or status; expected active/completed consumable.");
    const auto consumableId = consumable->id;
    std::vector<const Allocation *> allocations;
    for (const auto &allocation : current.allocations) {
@@ -115,11 +131,13 @@ void continueAfterDailyReceiptFailure(QSqlDatabase database, const std::string &
       TaskCommand complete{TaskOperation::COMPLETE, consumableId, consumable->localRevision, {}, {}};
       complete.workDay = today;
       complete.allocationId = (*unallocated)->id;
+      progress("consumable completion", "begin");
       const auto completed = service.execute(complete);
+      progress("consumable completion", "complete");
       require(taskFrom(completed).status == TaskStatus::COMPLETED,
               "Consumable completion did not update Task state.");
-      service.undo();
-      service.redo();
+      progress("completion undo", "begin"); service.undo(); progress("completion undo", "complete");
+      progress("completion redo", "begin"); service.redo(); progress("completion redo", "complete");
    } else {
       require(allocations.size() == 3,
               "Preserved post-completion Task or allocation state is unexpected.");
@@ -144,43 +162,53 @@ void continueAfterDailyReceiptFailure(QSqlDatabase database, const std::string &
       while (commands.next()) {
          commandCounts.emplace(commands.value(0).toString().toStdString(), commands.value(1).toInt());
       }
-      require(commandCounts == std::map<std::string, int>{{"cancel", 1}, {"complete", 1}, {"create", 1},
-                                                          {"redo", 2}, {"reschedule", 1}, {"schedule", 1},
-                                                          {"undo", 2}},
+      // Allocation-target command rows have taskId=NULL in schema 4; this
+      // query counts only Task-target history for this Task.
+      require(commandCounts == std::map<std::string, int>{{"complete", 1}, {"create", 1},
+                                                          {"redo", 1}, {"undo", 1}},
               "Preserved completion command history is unexpected.");
    }
 
    current = repository.read();
    const auto completedTask = std::ranges::find(current.tasks, consumableId, &Task::id);
-   require(completedTask != current.tasks.end(), "Completed Task is unavailable for reopening.");
+   require(completedTask != current.tasks.end(),
+           "Preserved lifecycle Task disappeared before reopening.");
+   require(completedTask->status == TaskStatus::COMPLETED,
+           "Preserved lifecycle Task status is not completed before reopening.");
    TaskCommand reopen{TaskOperation::REOPEN, consumableId, completedTask->localRevision, {}, {}};
+   progress("consumable reopen", "begin");
    const auto reopened = service.execute(reopen);
+   progress("consumable reopen", "complete");
    require(taskFrom(reopened).status == TaskStatus::ACTIVE
            && std::ranges::any_of(reopened.patches, [](const WorkspacePatch &patch) {
               const auto *allocation = std::get_if<Allocation>(&patch.after);
               return allocation && allocation->status == AllocationStatus::UNALLOCATED;
            }), "Reopen did not create a distinct Unallocated allocation.");
-   service.undo();
-   service.redo();
+   progress("reopen undo", "begin"); service.undo(); progress("reopen undo", "complete");
+   progress("reopen redo", "begin"); service.redo(); progress("reopen redo", "complete");
 
    TaskCommand createRepeatable{TaskOperation::CREATE, {}, 0, markerTitle + " repeatable", {}};
    createRepeatable.typeChange = TaskType::REPEATABLE;
+   progress("repeatable task creation", "begin");
    const auto createdRepeatable = service.execute(createRepeatable);
+   progress("repeatable task creation", "complete");
    const auto repeatable = taskFrom(createdRepeatable);
    current = repository.read();
    const auto repeatableAllocation = std::ranges::find_if(current.allocations, [&](const Allocation &value) {
       return value.taskId == repeatable.id && !value.deletedAt && isOngoing(value);
    });
    require(repeatableAllocation != current.allocations.end(), "Repeatable Task has no outstanding allocation.");
+   progress("repeatable Done for Now", "begin");
    const auto closed = service.execute(DoneForNowCommand{repeatableAllocation->id,
                                                           repeatableAllocation->localRevision, today, {}});
+   progress("repeatable Done for Now", "complete");
    require(std::get<Allocation>(closed.after).status == AllocationStatus::SATISFIED
            && std::ranges::any_of(closed.patches, [](const WorkspacePatch &patch) {
               const auto *allocation = std::get_if<Allocation>(&patch.after);
               return allocation && allocation->status == AllocationStatus::UNALLOCATED;
            }), "Repeatable Done for Now did not retain a new outstanding allocation.");
-   service.undo();
-   service.redo();
+   progress("Done for Now undo", "begin"); service.undo(); progress("Done for Now undo", "complete");
+   progress("Done for Now redo", "begin"); service.redo(); progress("Done for Now redo", "complete");
 
    const auto finalSnapshot = repository.read();
    require(count(database, "Task") == tasksBefore + 1
@@ -194,6 +222,113 @@ void continueAfterDailyReceiptFailure(QSqlDatabase database, const std::string &
    }) && std::ranges::any_of(finalSnapshot.workEntries, [&](const WorkEntry &entry) {
       return entry.taskId == repeatable.id && entry.kind == WorkKind::CLOSURE && entry.allocationId.has_value();
    }), "Continuation work entries are not linked to their source allocations.");
+}
+
+void continueAfterDoneForNowTimestampFailure(QSqlDatabase database, const std::string &dataset,
+                                               const std::string &runId) {
+   const auto markerTitle = "Stage E lifecycle probe " + runId;
+   const auto tasksBefore = count(database, "Task");
+   const auto allocationsBefore = count(database, "Allocation");
+   const auto workBefore = count(database, "WorkEntry");
+   const auto commandsBefore = count(database, "CommandRecord");
+   const auto changesBefore = count(database, "LocalChange");
+   Timestamp timestamp = QDateTime::currentMSecsSinceEpoch();
+   const auto clock = [&]() { return ++timestamp; };
+   MariaDbWorkspaceRepository repository(database, dataset);
+   CommandService service(repository, dataset, clock, uuid);
+   const auto current = repository.read();
+   const auto repeatable = std::ranges::find_if(current.tasks, [&](const Task &task) {
+      return task.title == markerTitle + " repeatable" && !task.deletedAt;
+   });
+   require(repeatable != current.tasks.end() && repeatable->type == TaskType::REPEATABLE
+           && repeatable->status == TaskStatus::ACTIVE,
+           "Preserved repeatable Task is missing or has an unexpected state.");
+   std::vector<const Allocation *> allocations;
+   for (const auto &allocation : current.allocations) {
+      if (allocation.taskId == repeatable->id && !allocation.deletedAt) { allocations.push_back(&allocation); }
+   }
+   require(allocations.size() == 1 && allocations.front()->status == AllocationStatus::UNALLOCATED,
+           "Preserved repeatable Task allocation state is unexpected.");
+   const auto today = utcWorkDay(QDateTime::currentMSecsSinceEpoch());
+   progress("repeatable Done for Now", "begin");
+   const auto closed = service.execute(DoneForNowCommand{allocations.front()->id,
+                                                          allocations.front()->localRevision, today, {}});
+   progress("repeatable Done for Now", "complete");
+   require(std::get<Allocation>(closed.after).status == AllocationStatus::SATISFIED
+           && std::ranges::any_of(closed.patches, [](const WorkspacePatch &patch) {
+              const auto *allocation = std::get_if<Allocation>(&patch.after);
+              return allocation && allocation->status == AllocationStatus::UNALLOCATED;
+           }), "Repeatable Done for Now did not retain its successor allocation.");
+   progress("Done for Now undo", "begin"); service.undo(); progress("Done for Now undo", "complete");
+   progress("Done for Now redo", "begin"); service.redo(); progress("Done for Now redo", "complete");
+   const auto finalSnapshot = repository.read();
+   require(count(database, "Task") == tasksBefore
+           && count(database, "Allocation") == allocationsBefore + 1
+           && count(database, "WorkEntry") == workBefore + 1
+           && count(database, "CommandRecord") == commandsBefore + 3
+           && count(database, "LocalChange") == changesBefore + 3,
+           "Done for Now continuation created unexpected allocation/work/audit/outbox rows.");
+   require(std::ranges::any_of(finalSnapshot.workEntries, [&](const WorkEntry &entry) {
+      return entry.taskId == repeatable->id && entry.kind == WorkKind::CLOSURE
+             && entry.allocationId == allocations.front()->id && !entry.voidedAt;
+   }), "Done for Now continuation did not preserve its linked active work entry.");
+}
+
+void continueAfterDoneForNowUndoConflict(QSqlDatabase database, const std::string &dataset,
+                                          const std::string &runId) {
+   const auto markerTitle = "Stage E lifecycle probe " + runId;
+   const auto tasksBefore = count(database, "Task");
+   const auto allocationsBefore = count(database, "Allocation");
+   const auto workBefore = count(database, "WorkEntry");
+   const auto commandsBefore = count(database, "CommandRecord");
+   const auto changesBefore = count(database, "LocalChange");
+   Timestamp timestamp = QDateTime::currentMSecsSinceEpoch();
+   const auto clock = [&]() { return ++timestamp; };
+   MariaDbWorkspaceRepository repository(database, dataset);
+   CommandService service(repository, dataset, clock, uuid);
+   const auto current = repository.read();
+   const auto repeatable = std::ranges::find_if(current.tasks, [&](const Task &task) {
+      return task.title == markerTitle + " repeatable" && !task.deletedAt;
+   });
+   require(repeatable != current.tasks.end() && repeatable->type == TaskType::REPEATABLE
+           && repeatable->status == TaskStatus::ACTIVE,
+           "Preserved repeatable Task is missing or has an unexpected state.");
+   std::vector<const Allocation *> allocations;
+   for (const auto &allocation : current.allocations) {
+      if (allocation.taskId == repeatable->id && !allocation.deletedAt) { allocations.push_back(&allocation); }
+   }
+   const auto satisfied = std::ranges::find(allocations, AllocationStatus::SATISFIED,
+                                              [](const Allocation *value) { return value->status; });
+   const auto ongoing = std::ranges::find_if(allocations, [](const Allocation *value) {
+      return isOngoing(*value);
+   });
+   require(allocations.size() == 2 && satisfied != allocations.end() && ongoing != allocations.end()
+           && (*satisfied)->id != (*ongoing)->id,
+           "Preserved Done for Now and Unallocated successor state is unexpected.");
+   const auto closures = std::ranges::count_if(current.workEntries, [&](const WorkEntry &entry) {
+      return entry.taskId == repeatable->id && entry.kind == WorkKind::CLOSURE && !entry.voidedAt;
+   });
+   require(closures == 1, "Preserved Done for Now closure receipt state is unexpected.");
+   const auto today = utcWorkDay(QDateTime::currentMSecsSinceEpoch());
+   progress("repeatable Done for Now continuation", "begin");
+   const auto closed = service.execute(DoneForNowCommand{(*ongoing)->id, (*ongoing)->localRevision, today, {}});
+   progress("repeatable Done for Now continuation", "complete");
+   require(std::get<Allocation>(closed.after).status == AllocationStatus::SATISFIED,
+           "Continuation Done for Now did not resolve its existing Unallocated row.");
+   progress("Done for Now continuation undo", "begin"); service.undo();
+   progress("Done for Now continuation undo", "complete");
+   progress("Done for Now continuation redo", "begin"); service.redo();
+   progress("Done for Now continuation redo", "complete");
+   const auto finalSnapshot = repository.read();
+   require(count(database, "Task") == tasksBefore
+           && count(database, "Allocation") == allocationsBefore + 1
+           && count(database, "WorkEntry") == workBefore + 3
+           && count(database, "CommandRecord") == commandsBefore + 3
+           && count(database, "LocalChange") == changesBefore + 3,
+           "Continuation Done for Now/undo/redo created unexpected rows.");
+   require(std::ranges::count_if(finalSnapshot.workEntries, [&](const WorkEntry &entry) {
+      return entry.taskId == repeatable->id && entry.kind == WorkKind::CLOSURE && !entry.voidedAt;
+   }) == 2, "Continuation redo did not restore both active Done for Now closures.");
 }
 }
 
@@ -210,6 +345,16 @@ int main(int argc, char **argv) {
       identity(database);
       MigrationRunner migrations(database);
       const auto dataset = migrations.verify(4);
+      if (environment.value("TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_DONE_FOR_NOW_UNDO_CONFLICT") == "1") {
+         continueAfterDoneForNowUndoConflict(database, dataset, runId);
+         std::cout << "PASS: Stage E continuation verified a new repeatable Done for Now operation and undo/redo.\\n";
+         return 0;
+      }
+      if (environment.value("TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_DONE_FOR_NOW_TIMESTAMP") == "1") {
+         continueAfterDoneForNowTimestampFailure(database, dataset, runId);
+         std::cout << "PASS: Stage E continuation completed repeatable Done for Now and undo/redo.\\n";
+         return 0;
+      }
       if (environment.value("TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_DAILY_RECEIPT") == "1"
           || environment.value("TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_COMPLETION_REDO") == "1") {
          continueAfterDailyReceiptFailure(database, dataset,
@@ -236,6 +381,7 @@ int main(int argc, char **argv) {
 
       bool rollbackCaught = false;
       try {
+         progress("injected transaction rollback", "begin");
          MariaDbWorkspaceRepository interrupted(database, dataset, [](int step) {
             if (step == 0) { throw std::runtime_error("Expected Stage E injected interruption after Task write."); }
          });
@@ -252,12 +398,15 @@ int main(int argc, char **argv) {
               && count(database, "CommandRecord") == commandsBefore
               && count(database, "LocalChange") == changesBefore,
               "Injected Task/Allocation/audit/outbox failure did not roll back completely.");
+      progress("injected transaction rollback", "complete");
 
       MariaDbWorkspaceRepository repository(database, dataset);
       CommandService service(repository, dataset, clock, uuid);
       TaskCommand createConsumable{TaskOperation::CREATE, {}, 0, markerTitle, {}};
       createConsumable.typeChange = TaskType::CONSUMABLE;
+      progress("consumable task creation", "begin");
       const auto createdConsumable = service.execute(createConsumable);
+      progress("consumable task creation", "complete");
       const auto consumable = taskFrom(createdConsumable);
       auto current = repository.read();
       auto initial = std::ranges::find_if(current.allocations, [&](const Allocation &value) {
@@ -270,21 +419,25 @@ int main(int argc, char **argv) {
       schedule.allocationId = initial->id;
       schedule.expectedRevision = initial->localRevision;
       schedule.scheduledDate = today.date;
+      progress("consumable schedule", "begin");
       const auto scheduled = service.execute(schedule);
+      progress("consumable schedule", "complete");
       const auto scheduledAllocation = std::get<Allocation>(scheduled.after);
       AllocationCommand reschedule;
       reschedule.operation = AllocationOperation::RESCHEDULE;
       reschedule.allocationId = scheduledAllocation.id;
       reschedule.expectedRevision = scheduledAllocation.localRevision;
       reschedule.scheduledDate = nextDailyDate(today.date);
+      progress("consumable reschedule", "begin");
       const auto moved = service.execute(reschedule);
+      progress("consumable reschedule", "complete");
       const auto successor = allocationFrom(moved);
       require(std::get<Allocation>(moved.after).status == AllocationStatus::RESCHEDULED
               && successor.status == AllocationStatus::ALLOCATED
               && successor.replacesAllocationId == scheduledAllocation.id,
               "Reschedule did not preserve source history and link its successor.");
-      service.undo();
-      service.redo();
+      progress("reschedule undo", "begin"); service.undo(); progress("reschedule undo", "complete");
+      progress("reschedule redo", "begin"); service.redo(); progress("reschedule redo", "complete");
 
       current = repository.read();
       const auto currentSuccessor = std::ranges::find(current.allocations, successor.id, &Allocation::id);
@@ -296,7 +449,9 @@ int main(int argc, char **argv) {
       cancel.operation = AllocationOperation::CANCEL;
       cancel.allocationId = currentSuccessor->id;
       cancel.expectedRevision = currentSuccessor->localRevision;
+      progress("consumable cancellation", "begin");
       const auto cancelled = service.execute(cancel);
+      progress("consumable cancellation", "complete");
       require(std::get<Allocation>(cancelled.after).status == AllocationStatus::CANCELLED,
               "Cancellation did not preserve a resolved allocation state.");
       const auto cancellationSuccessor = allocationFrom(cancelled);
@@ -309,40 +464,48 @@ int main(int argc, char **argv) {
       TaskCommand complete{TaskOperation::COMPLETE, consumable.id, activeConsumable->localRevision, {}, {}};
       complete.workDay = today;
       complete.allocationId = cancellationSuccessor.id;
+      progress("consumable completion", "begin");
       const auto completed = service.execute(complete);
+      progress("consumable completion", "complete");
       require(taskFrom(completed).status == TaskStatus::COMPLETED,
               "Consumable completion did not update Task state.");
-      service.undo();
-      service.redo();
+      progress("completion undo", "begin"); service.undo(); progress("completion undo", "complete");
+      progress("completion redo", "begin"); service.redo(); progress("completion redo", "complete");
       current = repository.read();
       const auto completedTask = std::ranges::find(current.tasks, consumable.id, &Task::id);
       TaskCommand reopen{TaskOperation::REOPEN, consumable.id, completedTask->localRevision, {}, {}};
+      progress("consumable reopen", "begin");
       const auto reopened = service.execute(reopen);
+      progress("consumable reopen", "complete");
       require(taskFrom(reopened).status == TaskStatus::ACTIVE
               && std::ranges::any_of(reopened.patches, [](const WorkspacePatch &patch) {
                  const auto *allocation = std::get_if<Allocation>(&patch.after);
                  return allocation && allocation->status == AllocationStatus::UNALLOCATED;
               }), "Reopen did not create a distinct Unallocated allocation.");
-      service.undo();
-      service.redo();
+      progress("reopen undo", "begin"); service.undo(); progress("reopen undo", "complete");
+      progress("reopen redo", "begin"); service.redo(); progress("reopen redo", "complete");
 
       TaskCommand createRepeatable{TaskOperation::CREATE, {}, 0, markerTitle + " repeatable", {}};
       createRepeatable.typeChange = TaskType::REPEATABLE;
+      progress("repeatable task creation", "begin");
       const auto createdRepeatable = service.execute(createRepeatable);
+      progress("repeatable task creation", "complete");
       const auto repeatable = taskFrom(createdRepeatable);
       current = repository.read();
       auto repeatableAllocation = std::ranges::find_if(current.allocations, [&](const Allocation &value) {
          return value.taskId == repeatable.id && !value.deletedAt && isOngoing(value);
       });
+      progress("repeatable Done for Now", "begin");
       const auto closed = service.execute(DoneForNowCommand{repeatableAllocation->id,
                                                              repeatableAllocation->localRevision, today, {}});
+      progress("repeatable Done for Now", "complete");
       require(std::get<Allocation>(closed.after).status == AllocationStatus::SATISFIED
               && std::ranges::any_of(closed.patches, [](const WorkspacePatch &patch) {
                  const auto *allocation = std::get_if<Allocation>(&patch.after);
                  return allocation && allocation->status == AllocationStatus::UNALLOCATED;
               }), "Repeatable Done for Now did not retain a new outstanding allocation.");
-      service.undo();
-      service.redo();
+      progress("Done for Now undo", "begin"); service.undo(); progress("Done for Now undo", "complete");
+      progress("Done for Now redo", "begin"); service.redo(); progress("Done for Now redo", "complete");
 
       const auto finalSnapshot = repository.read();
       const auto taskRows = std::ranges::count_if(finalSnapshot.tasks, [&](const Task &task) {

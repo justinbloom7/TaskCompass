@@ -17,7 +17,7 @@ stageEWindowsStep() {
    export CMAKE_PREFIX_PATH MSYS2_ARG_CONV_EXCL MSYS2_ENV_CONV_EXCL
    CMAKE_PREFIX_PATH=$(cygpath -m /ucrt64)
    MSYS2_ARG_CONV_EXCL='*'
-   MSYS2_ENV_CONV_EXCL='TASKCOMPASS_WINDOWS_MARIADB_BIN;CMAKE_PREFIX_PATH'
+   MSYS2_ENV_CONV_EXCL='TASKCOMPASS_WINDOWS_MARIADB_BIN;TASKCOMPASS_PHASE14_STAGE_E_PROGRESS_FILE;CMAKE_PREFIX_PATH'
    local -a options=("$number")
    [[ -z $verbose ]] || options+=(--verbose)
    [[ -z $nativeApproved ]] || options+=(--execute-native)

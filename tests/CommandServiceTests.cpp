@@ -402,7 +402,8 @@ int main() {
       allocateDone.scheduledDate = "2026-12-10";
       allocateDone.contextChange = doneContext.id;
       doneSource = std::get<Allocation>(doneService.execute(allocateDone).after);
-      DoneForNowCommand doneNow{doneSource.id, doneSource.localRevision, {"2026-12-10", "UTC", now++}, "Finished"};
+      DoneForNowCommand doneNow{doneSource.id, doneSource.localRevision,
+         {"2026-12-10", "UTC", now + 1000000}, "Finished"};
       const auto doneBefore = doneRepository.snapshot;
       doneRepository.failAfter = 1;
       rejects([&]() { doneService.execute(doneNow); });
@@ -410,6 +411,8 @@ int main() {
       doneRepository.failAfter = -1;
       const auto doneReceipt = doneService.execute(doneNow);
       check(std::get<Allocation>(doneReceipt.after).status == AllocationStatus::SATISFIED
+            && doneReceipt.daily.has_value() && doneReceipt.daily->work.size() == 1
+            && doneReceipt.daily->work.front().after.taskId == std::get<Allocation>(doneReceipt.after).taskId
             && doneRepository.snapshot.workEntries.size() == 1
             && doneRepository.snapshot.workEntries.front().allocationId == doneSource.id
             && doneRepository.snapshot.workEntries.front().kind == WorkKind::CLOSURE
@@ -702,7 +705,63 @@ int main() {
       check(OrganizationRules(dataset, moves.read().organizations).taskArchived(std::get<Task>(ownedTask.after)), "Ancestor restore cleared descendant flag");
       moves.execute(change(explicitArchive, OrganizationOperation::RESTORE));
       check(!OrganizationRules(dataset, moves.read().organizations).taskArchived(std::get<Task>(ownedTask.after)), "Explicit restore failed");
-      std::cout << "PASS: shared typed history, lifecycle/ownership, archive inheritance, mixed inverses, rollback/redo, external edits and unknown commits.\n";
+      MemoryWorkspaceRepository continuationRepository;
+      continuationRepository.snapshot.schemaVersion = 4;
+      CommandService continuation(continuationRepository, dataset, [&]() { return now++; }, uuid);
+      TaskCommand continuationTask{TaskOperation::CREATE, {}, 0, "Preserved consumable", {}};
+      const auto continuationCreated = continuation.execute(continuationTask);
+      const auto continuationTaskId = std::get<Task>(continuationCreated.after).id;
+      const auto startingAllocation = continuationRepository.snapshot.allocations.front();
+      TaskCommand continuationComplete{TaskOperation::COMPLETE, continuationTaskId,
+         std::get<Task>(continuationCreated.after).localRevision, {}, {}};
+      continuationComplete.workDay = WorkDay{"2026-12-10", "UTC", now++};
+      continuationComplete.allocationId = startingAllocation.id;
+      continuation.execute(continuationComplete);
+      continuation.undo(); continuation.redo();
+      auto continuationSnapshot = continuation.read();
+      const auto completedContinuationTask = std::ranges::find(continuationSnapshot.tasks,
+         continuationTaskId, &Task::id);
+      check(completedContinuationTask != continuationSnapshot.tasks.end()
+            && completedContinuationTask->status == TaskStatus::COMPLETED,
+            "Completion undo/redo did not establish the continuation checkpoint state");
+      const auto reopenedContinuation = continuation.execute(TaskCommand{TaskOperation::REOPEN,
+         continuationTaskId, completedContinuationTask->localRevision, {}, {}});
+      const auto reopenedAllocation = std::ranges::find_if(continuationRepository.snapshot.allocations,
+         [&](const Allocation &value) {
+            return value.taskId == continuationTaskId && !value.deletedAt
+               && value.status == AllocationStatus::UNALLOCATED;
+         });
+      check(std::get<Task>(reopenedContinuation.after).status == TaskStatus::ACTIVE
+            && reopenedAllocation != continuationRepository.snapshot.allocations.end(),
+            "Reopen did not create the active continuation state");
+      const auto reopenedAllocationId = reopenedAllocation->id;
+      continuation.undo(); continuation.redo();
+      TaskCommand continuationRepeatable{TaskOperation::CREATE, {}, 0, "Preserved repeatable", {}};
+      continuationRepeatable.typeChange = TaskType::REPEATABLE;
+      const auto repeatableCreated = continuation.execute(continuationRepeatable);
+      const auto repeatableId = std::get<Task>(repeatableCreated.after).id;
+      const auto repeatableOngoing = std::ranges::find_if(continuationRepository.snapshot.allocations,
+         [&](const Allocation &value) {
+            return value.taskId == repeatableId && !value.deletedAt && isOngoing(value);
+         });
+      check(repeatableOngoing != continuationRepository.snapshot.allocations.end(),
+            "Repeatable continuation Task has no allocation");
+      continuation.execute(DoneForNowCommand{repeatableOngoing->id, repeatableOngoing->localRevision,
+         {"2026-12-10", "UTC", now++}, {}});
+      continuation.undo(); continuation.redo();
+      continuationSnapshot = continuation.read();
+      check(continuationSnapshot.tasks.size() == 2
+            && std::ranges::find(continuationRepository.snapshot.allocations, reopenedAllocationId,
+               &Allocation::id)->status == AllocationStatus::UNALLOCATED
+            && std::ranges::any_of(continuationSnapshot.workEntries, [&](const WorkEntry &entry) {
+               return entry.taskId == continuationTaskId && entry.kind == WorkKind::COMPLETION
+                  && entry.allocationId == startingAllocation.id && !entry.voidedAt;
+            }) && std::ranges::any_of(continuationSnapshot.workEntries, [&](const WorkEntry &entry) {
+               return entry.taskId == repeatableId && entry.kind == WorkKind::CLOSURE
+                  && entry.allocationId.has_value() && !entry.voidedAt;
+            }), "Remaining completion/reopen/repeatable continuation did not reach its expected final state");
+
+      std::cout << "PASS: shared typed history, lifecycle continuation, archive inheritance, mixed inverses, rollback/redo, external edits and unknown commits.\n";
       return 0;
    } catch (const std::exception &error) { std::cerr << error.what() << '\n'; return 1; }
 }

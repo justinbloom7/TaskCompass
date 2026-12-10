@@ -9,6 +9,7 @@ import sys
 import tempfile
 import json
 import os
+import shutil
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -21,6 +22,89 @@ SPEC.loader.exec_module(RUNNER)
 
 
 class StageELinuxValidationTests(unittest.TestCase):
+   def test_actual_nested_continuation_checkpoint_copies_validate_offline(self):
+      saved_root = RUNNER.EVIDENCE_ROOT
+      saved_state = saved_root / "results.json"
+      if not saved_state.is_file():
+         self.skipTest("Preserved owner execution checkpoint is unavailable in this checkout")
+      with tempfile.TemporaryDirectory() as directory:
+         copied_root = Path(directory) / "evidence"
+         shutil.copytree(saved_root, copied_root)
+         with patch.object(RUNNER, "EVIDENCE_ROOT", copied_root):
+            _state, record, evidence, original = RUNNER.verified_done_for_now_undo_conflict_attempt(
+               copied_root / "results.json")
+         self.assertEqual(record["status"], "FAIL")
+         self.assertEqual(evidence.name, "native-lifecycle-20261210T175307Z-9432")
+         self.assertEqual(original.name, "native-lifecycle-20261210T040222Z-54190")
+         self.assertEqual(RUNNER.semantic_resume_delta(
+            evidence / "schema4-rows-before.sql", evidence / "schema4-rows-after.sql",
+            "20261210T040222Z-54190", allow_allocation_update=True),
+            ({"Allocation": 1, "CommandRecord": 1, "LocalChange": 1, "WorkEntry": 1}, 0, 1))
+         plan = RUNNER.lifecycle_plan(SimpleNamespace(
+            continue_after_verified_daily_receipt_failure=False,
+            continue_after_verified_completion_redo_crash=True,
+            resume_after_verified_missing_task_continuation=False,
+            continue_after_verified_done_for_now_timestamp_failure=False,
+            continue_after_verified_done_for_now_undo_conflict=True),
+            original, "intermediate-attempt")
+         self.assertEqual(plan[0], "20261210T040222Z-54190")
+         self.assertEqual(dict(plan[3]), {"Allocation": 1, "WorkEntry": 3,
+                                         "CommandRecord": 3, "LocalChange": 3})
+
+   def test_latest_undo_conflict_checkpoint_and_nested_timestamp_copy_validate_offline(self):
+      saved_root = RUNNER.EVIDENCE_ROOT
+      if not (saved_root / "results.json").is_file():
+         self.skipTest("Preserved owner execution checkpoint is unavailable in this checkout")
+      with tempfile.TemporaryDirectory() as directory:
+         copied_root = Path(directory) / "evidence"
+         shutil.copytree(saved_root, copied_root)
+         with patch.object(RUNNER, "EVIDENCE_ROOT", copied_root):
+            _state, record, evidence, original = RUNNER.verified_done_for_now_undo_conflict_attempt(
+               copied_root / "results.json")
+         self.assertEqual(record["runId"], "20261210T175307Z-9432")
+         self.assertEqual(original.name, "native-lifecycle-20261210T040222Z-54190")
+         self.assertEqual((evidence / "lifecycle-progress.log").read_text(encoding="utf-8").splitlines()[-1],
+                          "Done for Now undo: begin")
+         previous_checkpoint = evidence / "prior-checkpoint.json"
+         _state, _prior_record, prior_evidence, _original = RUNNER.verified_done_for_now_timestamp_attempt(
+            previous_checkpoint)
+         self.assertEqual(prior_evidence.name, "native-lifecycle-20261210T173953Z-8781")
+         timestamp_checkpoint = prior_evidence / "prior-checkpoint.json"
+         _state, _older_record, timestamp_evidence, _original = RUNNER.verified_done_for_now_timestamp_attempt(
+            timestamp_checkpoint)
+         self.assertEqual(timestamp_evidence.name, "native-lifecycle-20261210T165505Z-6831")
+         self.assertEqual(RUNNER.semantic_resume_delta(
+            timestamp_evidence / "schema4-rows-before.sql", timestamp_evidence / "schema4-rows-after.sql",
+            "20261210T040222Z-54190"),
+            ({"Allocation": 2, "CommandRecord": 4, "LocalChange": 4, "Task": 1}, 1, 0))
+
+   def test_semantic_resume_rejects_extra_task_or_allocation_mutations(self):
+      with tempfile.TemporaryDirectory() as directory:
+         before = Path(directory) / "before.sql"
+         after = Path(directory) / "after.sql"
+         before.write_bytes(b"INSERT INTO `Task` VALUES ('task-1','Stage E lifecycle probe op','completed');\n")
+         after.write_bytes(b"INSERT INTO `Task` VALUES ('task-1','Stage E lifecycle probe op','active');\n"
+                           b"INSERT INTO `Task` VALUES ('task-2','Stage E lifecycle probe op repeatable','active');\n"
+                           b"INSERT INTO `Allocation` VALUES ('allocation-1','active');\n")
+         self.assertEqual(RUNNER.semantic_resume_delta(before, after, "op"),
+                          ({"Allocation": 1, "Task": 1}, 1, 0))
+         after.write_bytes(after.read_bytes() +
+                           b"INSERT INTO `Task` VALUES ('task-3','unexpected','active');\n")
+         with self.assertRaisesRegex(RuntimeError, "unexpected pre-existing Task"):
+            RUNNER.semantic_resume_delta(before, after, "op")
+
+   def test_done_for_now_semantic_diff_counts_source_update_separately(self):
+      with tempfile.TemporaryDirectory() as directory:
+         before = Path(directory) / "before.sql"
+         after = Path(directory) / "after.sql"
+         before.write_bytes(b"INSERT INTO `Allocation` VALUES ('source','allocated');\n")
+         after.write_bytes(b"INSERT INTO `Allocation` VALUES ('source','satisfied');\n"
+                           b"INSERT INTO `Allocation` VALUES ('successor','unallocated');\n"
+                           b"INSERT INTO `WorkEntry` VALUES ('work');\n")
+         self.assertEqual(RUNNER.semantic_resume_delta(
+            before, after, "op", allow_allocation_update=True),
+            ({"Allocation": 1, "WorkEntry": 1}, 0, 1))
+
    def test_verified_resume_accepts_only_exact_prewrite_identity_failure(self):
       with tempfile.TemporaryDirectory() as directory:
          evidence_root = Path(directory) / "evidence"
@@ -351,6 +435,11 @@ class StageELinuxValidationTests(unittest.TestCase):
       output = result.stdout + result.stderr
       self.assertIn(b"Choose exactly one native execution", output)
       self.assertNotIn(b"Fixture 34152:", output)
+
+   def test_runner_rejects_a_probe_binary_older_than_its_source(self):
+      source = (ROOT / "scripts/phase14/linux-stage-e-native-fixture.py").read_text(encoding="utf-8")
+      self.assertIn("PROBE.stat().st_mtime_ns >= PROBE_SOURCE.stat().st_mtime_ns", source)
+      self.assertIn("rebuild it before execution", source)
 
    def test_row_comparison_detects_exact_new_rows_and_mutated_prior_rows(self):
       with tempfile.TemporaryDirectory() as directory:

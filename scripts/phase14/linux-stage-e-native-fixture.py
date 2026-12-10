@@ -24,6 +24,7 @@ SCHEMA = "taskcompass_phase14_test"
 MIGRATOR = "taskcompass_phase14_migrate"
 READER = "taskcompass_phase14_read"
 PROBE = REPO / "build" / "TaskCompassPhase14LifecycleProbe"
+PROBE_SOURCE = REPO / "tests" / "Phase14LifecycleNativeProbe.cpp"
 STORE = REPO / "scripts/phase14/CredentialStore.py"
 EVIDENCE = None
 
@@ -65,6 +66,121 @@ def row_counts(rows):
    for (table, _line), count in rows.items():
       totals[table] += count
    return totals
+
+
+def task_primary_key(line):
+   match = re.match(rb"INSERT INTO `Task` VALUES \('((?:''|\\\\.|[^'])*)'", line)
+   return match.group(1).replace(b"''", b"'") if match else None
+
+
+def generic_primary_key(table, line):
+   match = re.match(rb"INSERT INTO `" + re.escape(table.encode("ascii"))
+                    + rb"` VALUES \('((?:''|\\\\.|[^'])*)'", line)
+   return match.group(1).replace(b"''", b"'") if match else None
+
+
+def semantic_resume_delta(before, after, operation_id, allow_allocation_update=False):
+   """Treat only the exact expected lifecycle Task replacement as an update."""
+   before_rows = inserted_rows(before)
+   after_rows = inserted_rows(after)
+   removed = before_rows - after_rows
+   added = after_rows - before_rows
+   marker = f"Stage E lifecycle probe {operation_id}".encode("utf-8")
+   removed_tasks = [(row, count) for (table, row), count in removed.items() if table == "Task"]
+   added_tasks = [(row, count) for (table, row), count in added.items() if table == "Task"]
+   updated = 0
+   if removed_tasks or added_tasks:
+      require(len(removed_tasks) == 1 and len(added_tasks) == 2
+              and all(count == 1 for _row, count in removed_tasks + added_tasks),
+              "Continuation changed unexpected pre-existing Task rows.")
+      old_row = removed_tasks[0][0]
+      old_id = task_primary_key(old_row)
+      same_task = [(row, count) for row, count in added_tasks if task_primary_key(row) == old_id]
+      new_tasks = [(row, count) for row, count in added_tasks if task_primary_key(row) != old_id]
+      require(old_id is not None and len(same_task) == 1 and len(new_tasks) == 1
+              and marker in old_row and marker in same_task[0][0]
+              and marker + b" repeatable" in new_tasks[0][0],
+              "Task row replacement does not match the expected reopen and repeatable-create operations.")
+      updated = 1
+      removed = collections.Counter({key: value for key, value in removed.items()
+                                     if not (key[0] == "Task" and key[1] == old_row)})
+      added = collections.Counter({key: value for key, value in added.items()
+                                   if not (key[0] == "Task" and key[1] == same_task[0][0])})
+   removed_allocations = [(row, count) for (table, row), count in removed.items() if table == "Allocation"]
+   added_allocations = [(row, count) for (table, row), count in added.items() if table == "Allocation"]
+   updated_allocations = 0
+   if removed_allocations:
+      require(allow_allocation_update and len(removed_allocations) == 1
+              and len(added_allocations) >= 1
+              and all(count == 1 for _row, count in removed_allocations + added_allocations),
+              "Continuation changed unexpected pre-existing Allocation rows.")
+      old_id = generic_primary_key("Allocation", removed_allocations[0][0])
+      replacements = [(row, count) for row, count in added_allocations
+                      if generic_primary_key("Allocation", row) == old_id]
+      require(old_id is not None and len(replacements) == 1,
+              "Expected Allocation update did not retain its primary key.")
+      updated_allocations = 1
+      removed = collections.Counter({key: value for key, value in removed.items()
+                                     if not (key[0] == "Allocation" and key[1] == removed_allocations[0][0])})
+      added = collections.Counter({key: value for key, value in added.items()
+                                   if not (key[0] == "Allocation" and key[1] == replacements[0][0])})
+   else:
+      updated_allocations = 0
+   require(not any(table == "Task" for table, _row in removed),
+           "Unexpected Task deletion in lifecycle continuation.")
+   require(not removed, "Continuation deleted an unexpected pre-existing row.")
+   return row_counts(added), updated, updated_allocations
+
+
+def lifecycle_plan(options, original_probe_evidence, stamp):
+   is_daily_resume = options.continue_after_verified_daily_receipt_failure
+   is_crash_resume = (options.continue_after_verified_completion_redo_crash
+                      or options.resume_after_verified_missing_task_continuation)
+   is_timestamp_resume = getattr(options, "continue_after_verified_done_for_now_timestamp_failure", False)
+   is_undo_conflict_resume = getattr(options, "continue_after_verified_done_for_now_undo_conflict", False)
+   is_resume = is_daily_resume or is_crash_resume or is_timestamp_resume or is_undo_conflict_resume
+   run_id = stamp
+   if is_resume:
+      require(original_probe_evidence is not None
+              and original_probe_evidence.name.startswith("native-lifecycle-"),
+              "Continuation lacks its verified original operation evidence.")
+      run_id = original_probe_evidence.name.removeprefix("native-lifecycle-")
+   if is_daily_resume:
+      delta = collections.Counter({"Task": 1, "Allocation": 3, "WorkEntry": 2,
+                                   "CommandRecord": 10, "LocalChange": 10})
+   elif is_undo_conflict_resume:
+      delta = collections.Counter({"Allocation": 1, "WorkEntry": 3,
+                                   "CommandRecord": 3, "LocalChange": 3})
+   elif is_crash_resume:
+      delta = collections.Counter({"Task": 1, "Allocation": 3, "WorkEntry": 1,
+                                   "CommandRecord": 7, "LocalChange": 7})
+   else:
+      delta = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                                   "CommandRecord": 16, "LocalChange": 16})
+   return run_id, is_daily_resume, is_crash_resume, delta
+
+
+def run_probe_with_progress(progress_path, environment):
+   """Capture probe output while emitting only its controlled progress file live."""
+   progress_path.open("x", encoding="utf-8", newline="\n").close()
+   environment["TASKCOMPASS_PHASE14_STAGE_E_PROGRESS_FILE"] = str(progress_path)
+   process = subprocess.Popen([str(PROBE)], cwd=REPO, env=environment,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+   offset = 0
+   while process.poll() is None:
+      data = progress_path.read_bytes()
+      if len(data) > offset:
+         chunk = data[offset:]
+         offset = len(data)
+         for line in chunk.decode("utf-8", errors="replace").splitlines():
+            print(f"Lifecycle: {line}", flush=True)
+      time.sleep(0.15)
+   stdout, stderr = process.communicate()
+   data = progress_path.read_bytes()
+   if len(data) > offset:
+      for line in data[offset:].decode("utf-8", errors="replace").splitlines():
+         print(f"Lifecycle: {line}", flush=True)
+   return subprocess.CompletedProcess([str(PROBE)], process.returncode, stdout, stderr)
 
 
 def verified_prewrite_identity_attempt(state_path):
@@ -395,6 +511,170 @@ def verified_missing_task_continuation_attempt(state_path):
    return state, record, evidence, original_evidence
 
 
+def verified_done_for_now_timestamp_attempt(state_path):
+   """Accept only the preserved pre-transaction Done for Now timestamp rejection."""
+   require(state_path.is_file() and not state_path.is_symlink(),
+           f"No safe Stage E checkpoint exists to continue: {state_path}.")
+   state = json.loads(state_path.read_text(encoding="utf-8"))
+   record = state.get("steps", {}).get("7", {})
+   require(state.get("milestone") == "1.4" and state.get("stage") == "E"
+           and record.get("status") == "FAIL" and record.get("possibleWriteStarted") is True,
+           "Continuation requires the preserved failed possible-write checkpoint.")
+   name = record.get("evidenceDirectory", "")
+   require(isinstance(name, str) and Path(name).name == name
+           and name in ("native-lifecycle-20261210T165505Z-6831",
+                        "native-lifecycle-20261210T173953Z-8781"),
+           "Latest checkpoint is not a verified Done for Now pre-write rejection.")
+   evidence = EVIDENCE_ROOT / name
+   require(evidence.is_dir() and not evidence.is_symlink(),
+           "Timestamp-failure evidence is missing or unsafe; preserve it and stop.")
+   hashes = record.get("evidenceSha256")
+   require(isinstance(hashes, dict) and hashes, "Timestamp-failure evidence hashes are missing.")
+   actual_hashes = {}
+   for path in sorted(evidence.rglob("*")):
+      require(not path.is_symlink(), "Timestamp-failure evidence contains a link; preserve and stop.")
+      if path.is_file():
+         actual_hashes[path.relative_to(evidence).as_posix()] = sha256(path)
+   require(actual_hashes == hashes, "Timestamp-failure evidence changed; preserve and stop.")
+   nested = evidence / "prior-checkpoint.json"
+   require(nested.is_file() and not nested.is_symlink(), "Nested checkpoint is missing.")
+   if name == "native-lifecycle-20261210T173953Z-8781":
+      require((evidence / "probe.exit").read_bytes() == b"1\n"
+              and (evidence / "probe.stdout").read_bytes() == b""
+              and (evidence / "probe.stderr").read_bytes() ==
+                 b"STOP: Daily receipts require a schema-3 or schema-4 task.\n",
+              "Prior failure is not the exact schema-4 allocation receipt rejection.")
+   else:
+      require((evidence / "probe.exit").read_bytes() == b"1\n"
+              and (evidence / "probe.stdout").read_bytes() == b""
+              and (evidence / "probe.stderr").read_bytes() ==
+                 b"STOP: Invalid allocation timestamps or revision.\n",
+              "Prior failure is not the exact Done for Now timestamp rejection.")
+   marker = json.loads((evidence / "fixture-marker.json").read_text(encoding="utf-8"))
+   require(marker == {"port": PORT, "schema": SCHEMA,
+                      "datadir": str(FIXTURE_PARENT / str(PORT) / "data")},
+           "Timestamp-failure evidence identifies a different fixture.")
+   before = evidence / "schema4-rows-before.sql"
+   after = evidence / "schema4-rows-after.sql"
+   require(before.is_file() and after.is_file()
+           and sha256(before) == record.get("rowBackupSha256")
+           and sha256(evidence / "schema4-before.sql") == record.get("fullBackupSha256"),
+           "Timestamp-failure backup checksums are missing or changed.")
+   comparison = json.loads((evidence / "row-comparison.json").read_text(encoding="utf-8"))
+   if name == "native-lifecycle-20261210T173953Z-8781":
+      require(before.read_bytes() == after.read_bytes()
+              and comparison.get("actualAddedRows") == {}
+              and comparison.get("combinedAddedRows") == {
+                 "Allocation": 5, "CommandRecord": 13, "LocalChange": 13,
+                 "Task": 2, "WorkEntry": 1}
+              and comparison.get("preexistingRowsPreservedFromOriginalProbeBaseline") is True,
+              "Schema-4 allocation receipt rejection does not prove an unchanged fixture.")
+      previous_state = json.loads(nested.read_text(encoding="utf-8"))
+      previous_record = previous_state.get("steps", {}).get("7", {})
+      require(previous_record.get("runId") == "20261210T165505Z-6831",
+              "Receipt-rejection checkpoint does not link to the timestamp-failure attempt.")
+      _state, _record, previous_evidence, original_evidence = \
+         verified_done_for_now_timestamp_attempt(nested)
+      require_same_row_baseline(before, previous_evidence / "schema4-rows-after.sql")
+   else:
+      partial_delta, updated_tasks, updated_allocations = semantic_resume_delta(
+         before, after, "20261210T040222Z-54190")
+      require(dict(sorted(partial_delta.items())) == {
+         "Allocation": 2, "CommandRecord": 4, "LocalChange": 4, "Task": 1}
+         and updated_tasks == 1 and updated_allocations == 0,
+         "Timestamp-failure partial rows differ from the exact reopen/creation checkpoint.")
+      require(comparison.get("result") == "FAIL" and comparison.get("probeExit") == 1
+              and comparison.get("operationRunId") == "20261210T040222Z-54190"
+              and comparison.get("combinedAddedRows") == {
+                 "Allocation": 5, "CommandRecord": 13, "LocalChange": 13,
+                 "Task": 2, "WorkEntry": 1}
+              and comparison.get("preexistingRowsPreservedFromOriginalProbeBaseline") is True
+              and (evidence / "lifecycle-progress.log").read_bytes().endswith(
+                 b"repeatable Done for Now: begin\n"),
+              "Saved comparison/progress differs from the expected timestamp failure.")
+      _state, previous_record, previous_evidence, original_evidence = \
+         verified_missing_task_continuation_attempt(nested)
+      require(previous_record.get("runId") == "20261210T094351Z-62625",
+              "Nested checkpoint chain does not resolve to the known missing-Task checkpoint.")
+   checkpoint = json.loads((evidence / "stage-e-checkpoint.json").read_text(encoding="utf-8"))
+   require(checkpoint.get("status") == "FAIL" and checkpoint.get("runId") == record.get("runId")
+           and checkpoint.get("possibleWriteStarted") is True
+           and checkpoint.get("evidenceDirectory") == name,
+           "Timestamp-failure checkpoint metadata is inconsistent.")
+   return state, record, evidence, original_evidence
+
+
+def verified_done_for_now_undo_conflict_attempt(state_path):
+   """Accept only the committed DNF plus exact no-write undo conflict checkpoint."""
+   require(state_path.is_file() and not state_path.is_symlink(),
+           f"No safe Stage E checkpoint exists to continue: {state_path}.")
+   state = json.loads(state_path.read_text(encoding="utf-8"))
+   record = state.get("steps", {}).get("7", {})
+   require(state.get("milestone") == "1.4" and state.get("stage") == "E"
+           and record.get("status") == "FAIL" and record.get("possibleWriteStarted") is True,
+           "Continuation requires the preserved failed possible-write checkpoint.")
+   name = record.get("evidenceDirectory", "")
+   require(name == "native-lifecycle-20261210T175307Z-9432",
+           "Latest checkpoint is not the known committed Done for Now/undo-conflict attempt.")
+   evidence = EVIDENCE_ROOT / name
+   require(evidence.is_dir() and not evidence.is_symlink(),
+           "Undo-conflict evidence is missing or unsafe; preserve it and stop.")
+   hashes = record.get("evidenceSha256")
+   require(isinstance(hashes, dict) and hashes, "Undo-conflict evidence hashes are missing.")
+   actual_hashes = {}
+   for path in sorted(evidence.rglob("*")):
+      require(not path.is_symlink(), "Undo-conflict evidence contains a link; preserve and stop.")
+      if path.is_file():
+         actual_hashes[path.relative_to(evidence).as_posix()] = sha256(path)
+   require(actual_hashes == hashes, "Undo-conflict evidence changed; preserve it and stop.")
+   require((evidence / "probe.exit").read_bytes() == b"1\n"
+           and (evidence / "probe.stdout").read_bytes() == b""
+           and (evidence / "probe.stderr").read_bytes() ==
+              b"STOP: Workspace write/revision conflict; transaction rolled back. Reload.\n"
+           and (evidence / "lifecycle-progress.log").read_bytes().endswith(
+              b"repeatable Done for Now: begin\nrepeatable Done for Now: complete\nDone for Now undo: begin\n"),
+           "Prior failure is not the exact committed Done for Now/undo conflict boundary.")
+   marker = json.loads((evidence / "fixture-marker.json").read_text(encoding="utf-8"))
+   require(marker == {"port": PORT, "schema": SCHEMA,
+                      "datadir": str(FIXTURE_PARENT / str(PORT) / "data")},
+           "Undo-conflict evidence identifies a different fixture.")
+   before = evidence / "schema4-rows-before.sql"
+   after = evidence / "schema4-rows-after.sql"
+   require(before.is_file() and after.is_file()
+           and sha256(before) == record.get("rowBackupSha256")
+           and sha256(evidence / "schema4-before.sql") == record.get("fullBackupSha256"),
+           "Undo-conflict backup checksums are missing or changed.")
+   delta, updated_tasks, updated_allocations = semantic_resume_delta(
+      before, after, "20261210T040222Z-54190", allow_allocation_update=True)
+   require(dict(sorted(delta.items())) == {"Allocation": 1, "CommandRecord": 1,
+                                          "LocalChange": 1, "WorkEntry": 1}
+           and updated_tasks == 0 and updated_allocations == 1,
+           "Observed rows do not match one committed Done for Now transaction.")
+   comparison = json.loads((evidence / "row-comparison.json").read_text(encoding="utf-8"))
+   require(comparison.get("result") == "FAIL" and comparison.get("probeExit") == 1
+           and comparison.get("operationRunId") == "20261210T040222Z-54190"
+           and comparison.get("actualAddedRows") == dict(sorted(delta.items()))
+           and comparison.get("combinedAddedRows") == {
+              "Allocation": 6, "CommandRecord": 14, "LocalChange": 14,
+              "Task": 2, "WorkEntry": 2}
+           and comparison.get("preexistingRowsPreservedFromOriginalProbeBaseline") is True,
+           "Saved row comparison differs from the known committed Done for Now state.")
+   nested = evidence / "prior-checkpoint.json"
+   require(nested.is_file() and not nested.is_symlink(), "Nested timestamp checkpoint is missing.")
+   _state, previous_record, previous_evidence, original_evidence = \
+      verified_done_for_now_timestamp_attempt(nested)
+   require(previous_record.get("runId") == "20261210T173953Z-8781"
+           and original_evidence.name == "native-lifecycle-20261210T040222Z-54190",
+           "Nested checkpoint chain does not resolve to the accepted original operation.")
+   require_same_row_baseline(before, previous_evidence / "schema4-rows-after.sql")
+   checkpoint = json.loads((evidence / "stage-e-checkpoint.json").read_text(encoding="utf-8"))
+   require(checkpoint.get("status") == "FAIL" and checkpoint.get("runId") == record.get("runId")
+           and checkpoint.get("possibleWriteStarted") is True
+           and checkpoint.get("evidenceDirectory") == name,
+           "Undo-conflict checkpoint metadata is inconsistent.")
+   return state, record, evidence, original_evidence
+
+
 def require_same_row_baseline(current_path, prior_path):
    current = inserted_rows(current_path)
    prior = inserted_rows(prior_path)
@@ -516,6 +796,10 @@ def main(argv=None):
                        help="continue only after verifying the exact preserved completion/undo/redo crash state")
    parser.add_argument("--resume-after-verified-missing-task-continuation", action="store_true",
                        help="resume after verifying the exact no-write missing-Task continuation rejection")
+   parser.add_argument("--continue-after-verified-done-for-now-timestamp-failure", action="store_true",
+                       help="continue only after verifying the exact preserved pre-write Done for Now timestamp failure")
+   parser.add_argument("--continue-after-verified-done-for-now-undo-conflict", action="store_true",
+                       help="continue only after verifying the committed Done for Now and rolled-back undo checkpoint")
    parser.add_argument("--inspect-native", action="store_true",
                        help="perform read-only inspection of a prior RUNNING/FAIL attempt")
    parser.add_argument("--remember-credentials", action="store_true",
@@ -526,7 +810,9 @@ def main(argv=None):
                 options.execute_new_after_verified_partial_failure,
                 options.continue_after_verified_daily_receipt_failure,
                 options.continue_after_verified_completion_redo_crash,
-                options.resume_after_verified_missing_task_continuation)) == 1,
+                options.resume_after_verified_missing_task_continuation,
+                options.continue_after_verified_done_for_now_timestamp_failure,
+                options.continue_after_verified_done_for_now_undo_conflict)) == 1,
            "Choose exactly one native execution, verified continuation, or inspection mode.")
    if options.inspect_native:
       return inspect_native_attempt(options.remember_credentials)
@@ -534,7 +820,9 @@ def main(argv=None):
            or options.execute_new_after_verified_partial_failure
            or options.continue_after_verified_daily_receipt_failure
            or options.continue_after_verified_completion_redo_crash
-           or options.resume_after_verified_missing_task_continuation,
+           or options.resume_after_verified_missing_task_continuation
+           or options.continue_after_verified_done_for_now_timestamp_failure
+           or options.continue_after_verified_done_for_now_undo_conflict,
            "This command performs one native database probe; obtain separate owner approval first.")
    require(sys.platform == "linux" and not os.environ.get("MSYSTEM"),
            "Run from native Linux, not Windows or MSYS2.")
@@ -542,6 +830,8 @@ def main(argv=None):
            f"Existing isolated fixture parent is missing or unsafe: {FIXTURE_PARENT}.")
    require(PROBE.is_file() and os.access(PROBE, os.X_OK),
            f"Build the focused native probe first: {PROBE}.")
+   require(PROBE.stat().st_mtime_ns >= PROBE_SOURCE.stat().st_mtime_ns,
+           f"Focused lifecycle probe is older than its source; rebuild it before execution: {PROBE}.")
    state_path = EVIDENCE_ROOT / "results.json"
    prior_state = prior_record = prior_evidence = None
    prior_rows_path = None
@@ -563,6 +853,14 @@ def main(argv=None):
    elif options.resume_after_verified_missing_task_continuation:
       prior_state, prior_record, prior_evidence, original_probe_evidence = \
          verified_missing_task_continuation_attempt(state_path)
+      prior_rows_path = prior_evidence / "schema4-rows-after.sql"
+   elif options.continue_after_verified_done_for_now_timestamp_failure:
+      prior_state, prior_record, prior_evidence, original_probe_evidence = \
+         verified_done_for_now_timestamp_attempt(state_path)
+      prior_rows_path = prior_evidence / "schema4-rows-after.sql"
+   elif options.continue_after_verified_done_for_now_undo_conflict:
+      prior_state, prior_record, prior_evidence, original_probe_evidence = \
+         verified_done_for_now_undo_conflict_attempt(state_path)
       prior_rows_path = prior_evidence / "schema4-rows-after.sql"
    else:
       require(not state_path.exists() and not state_path.is_symlink(),
@@ -699,6 +997,23 @@ def main(argv=None):
    os.replace(state_temp, state_path)
    db.private_directory(EVIDENCE_ROOT)
 
+   operation_run_id, is_daily_resume, is_crash_resume, expected_delta = lifecycle_plan(
+      options, original_probe_evidence, stamp)
+   is_timestamp_resume = options.continue_after_verified_done_for_now_timestamp_failure
+   is_undo_conflict_resume = options.continue_after_verified_done_for_now_undo_conflict
+   if is_timestamp_resume:
+      expected_delta = collections.Counter({"Allocation": 1, "WorkEntry": 1,
+                                            "CommandRecord": 3, "LocalChange": 3})
+   elif is_undo_conflict_resume:
+      expected_delta = collections.Counter({"Allocation": 1, "WorkEntry": 3,
+                                            "CommandRecord": 3, "LocalChange": 3})
+   write_text(EVIDENCE / "operation-plan.json", json.dumps({
+      "attemptId": stamp, "operationId": operation_run_id,
+      "continuation": "done-for-now-undo-conflict" if is_undo_conflict_resume else
+                      "done-for-now-timestamp" if is_timestamp_resume else
+                      "daily-receipt" if is_daily_resume else "completion-redo" if is_crash_resume else "fresh",
+      "expectedAddedRows": dict(sorted(expected_delta.items())),
+      "port": PORT, "schema": SCHEMA}, indent=2, sort_keys=True) + "\n")
    environment = db.CLIENT_ENV.copy()
    environment.update({
       "TASKCOMPASS_PHASE14_TEST_DB_ISOLATED": "1",
@@ -710,27 +1025,23 @@ def main(argv=None):
       "TASKCOMPASS_PHASE14_EXPECTED_PORT": str(PORT),
       "TASKCOMPASS_PHASE14_EXPECTED_DATADIR": str(fixture.data),
       "TASKCOMPASS_PHASE14_EXPECTED_SERVER_PREFIX": expected_identity[5],
-      "TASKCOMPASS_PHASE14_STAGE_E_RUN_ID": (original_probe_evidence.name.removeprefix("native-lifecycle-")
-         if (options.continue_after_verified_daily_receipt_failure
-             or options.continue_after_verified_completion_redo_crash
-             or options.resume_after_verified_missing_task_continuation) else stamp),
+      "TASKCOMPASS_PHASE14_STAGE_E_RUN_ID": operation_run_id,
    })
-   if options.continue_after_verified_daily_receipt_failure:
+   if is_daily_resume:
       environment["TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_DAILY_RECEIPT"] = "1"
-   if (options.continue_after_verified_completion_redo_crash
-       or options.resume_after_verified_missing_task_continuation):
+   if is_crash_resume:
       environment["TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_COMPLETION_REDO"] = "1"
-   if (options.continue_after_verified_daily_receipt_failure
-       or options.continue_after_verified_completion_redo_crash
-       or options.resume_after_verified_missing_task_continuation):
-      operation_run_id = original_probe_evidence.name.removeprefix("native-lifecycle-")
+   if is_timestamp_resume:
+      environment["TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_DONE_FOR_NOW_TIMESTAMP"] = "1"
+   if is_undo_conflict_resume:
+      environment["TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_DONE_FOR_NOW_UNDO_CONFLICT"] = "1"
+   if is_daily_resume or is_crash_resume or is_timestamp_resume or is_undo_conflict_resume:
       print(f"Step 7: continuing remaining lifecycle operations for run {operation_run_id}; "
             "no earlier commands will be replayed.", flush=True)
    else:
       print("Step 7: executing one schema 4 rollback and lifecycle probe; no restore or cleanup will follow.",
             flush=True)
-   result = subprocess.run([str(PROBE)], cwd=REPO, env=environment,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+   result = run_probe_with_progress(EVIDENCE / "lifecycle-progress.log", environment)
    secret_values = (secrets[MIGRATOR].encode("utf-8"), secrets[READER].encode("utf-8"))
    stdout = result.stdout
    stderr = result.stderr
@@ -747,53 +1058,57 @@ def main(argv=None):
    after_path = EVIDENCE / "schema4-rows-after.sql"
    fixture.dump(READER, secrets[READER], after_path, rows_only=True)
    after = inserted_rows(after_path)
-   preserved = all(after[row] >= count for row, count in before.items())
-   delta = collections.Counter()
-   for (table, _row), count in (after - before).items():
-      delta[table] += count
-   expected_delta = (collections.Counter({"Task": 1, "Allocation": 3, "WorkEntry": 2,
-                                          "CommandRecord": 10, "LocalChange": 10})
-                     if options.continue_after_verified_daily_receipt_failure else
-                     collections.Counter({"Task": 1, "Allocation": 3, "WorkEntry": 1,
-                                          "CommandRecord": 7, "LocalChange": 7})
-                     if (options.continue_after_verified_completion_redo_crash
-                         or options.resume_after_verified_missing_task_continuation) else
-                     collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
-                                          "CommandRecord": 16, "LocalChange": 16}))
+   if is_timestamp_resume or is_undo_conflict_resume:
+      delta, updated_tasks, updated_allocations = semantic_resume_delta(
+         rows_before_path, after_path, operation_run_id, allow_allocation_update=True)
+      preserved = updated_allocations == 1 or after == before
+   else:
+      preserved = all(after[row] >= count for row, count in before.items())
+      delta = collections.Counter()
+      for (table, _row), count in (after - before).items():
+         delta[table] += count
+      updated_tasks = updated_allocations = 0
    combined_delta = collections.Counter()
    combined_preserved = True
-   if (options.continue_after_verified_daily_receipt_failure
-       or options.continue_after_verified_completion_redo_crash
-       or options.resume_after_verified_missing_task_continuation):
+   if is_daily_resume or is_crash_resume or is_timestamp_resume or is_undo_conflict_resume:
       original_rows = inserted_rows(original_probe_evidence / "schema4-rows-before.sql")
       combined_preserved = all(after[row] >= count for row, count in original_rows.items())
       for (table, _row), count in (after - original_rows).items():
          combined_delta[table] += count
-   expected_combined = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
-                                             "CommandRecord": 16, "LocalChange": 16})
+   expected_combined = (collections.Counter({"Task": 2, "Allocation": 7, "WorkEntry": 5,
+                                             "CommandRecord": 17, "LocalChange": 17})
+                        if is_undo_conflict_resume else
+                        collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                                             "CommandRecord": 16, "LocalChange": 16}))
    combined_passed = (not (options.continue_after_verified_daily_receipt_failure
                            or options.continue_after_verified_completion_redo_crash
-                           or options.resume_after_verified_missing_task_continuation)
+                           or options.resume_after_verified_missing_task_continuation
+                           or is_timestamp_resume or is_undo_conflict_resume)
                       or (combined_preserved and combined_delta == expected_combined))
    passed = result.returncode == 0 and preserved and delta == expected_delta and combined_passed
    summary = {"result": "PASS" if passed else "FAIL", "milestone": "1.4", "stage": "E",
               "step": 7, "port": PORT, "schema": SCHEMA, "runId": stamp,
               "operationRunId": (prior_record["runId"]
                                  if options.continue_after_verified_daily_receipt_failure else
-                                 original_probe_evidence.name.removeprefix("native-lifecycle-")
+                                 operation_run_id
                                  if (options.continue_after_verified_completion_redo_crash
-                                     or options.resume_after_verified_missing_task_continuation) else stamp),
+                                     or options.resume_after_verified_missing_task_continuation
+                                     or is_timestamp_resume or is_undo_conflict_resume) else stamp),
               "probeExit": result.returncode, "preexistingRowsPreserved": preserved,
+              "updatedExistingRows": ({**({"Task": updated_tasks} if updated_tasks else {}),
+                                       **({"Allocation": updated_allocations} if updated_allocations else {})}),
               "actualAddedRows": dict(sorted(delta.items())),
               "expectedAddedRows": dict(sorted(expected_delta.items())),
               "combinedAddedRows": (dict(sorted(combined_delta.items()))
                                     if (options.continue_after_verified_daily_receipt_failure
                                         or options.continue_after_verified_completion_redo_crash
-                                        or options.resume_after_verified_missing_task_continuation) else None),
+                                        or options.resume_after_verified_missing_task_continuation
+                                        or is_timestamp_resume or is_undo_conflict_resume) else None),
               "expectedCombinedAddedRows": (dict(sorted(expected_combined.items()))
                                             if (options.continue_after_verified_daily_receipt_failure
                                                 or options.continue_after_verified_completion_redo_crash
-                                                or options.resume_after_verified_missing_task_continuation) else None),
+                                                or options.resume_after_verified_missing_task_continuation
+                                                or is_timestamp_resume or is_undo_conflict_resume) else None),
               "preexistingRowsPreservedFromOriginalProbeBaseline": combined_preserved,
               "evidenceDirectory": str(EVIDENCE)}
    write_text(EVIDENCE / "row-comparison.json", json.dumps(summary, indent=2) + "\n")

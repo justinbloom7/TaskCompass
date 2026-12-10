@@ -135,6 +135,29 @@ def inserted_rows(path: Path):
    return rows
 
 
+def run_probe_with_progress(probe: Path, evidence: Path, environment: dict) -> subprocess.CompletedProcess:
+   progress_path = evidence / "lifecycle-progress.log"
+   with progress_path.open("x", encoding="utf-8", newline="\n"):
+      pass
+   environment["TASKCOMPASS_PHASE14_STAGE_E_PROGRESS_FILE"] = str(progress_path)
+   process = subprocess.Popen([str(probe)], cwd=REPO, env=environment,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+   offset = 0
+   while process.poll() is None:
+      data = progress_path.read_bytes()
+      if len(data) > offset:
+         for line in data[offset:].decode("utf-8", errors="replace").splitlines():
+            print(f"Lifecycle: {line}", flush=True)
+         offset = len(data)
+      time.sleep(0.15)
+   stdout, stderr = process.communicate()
+   data = progress_path.read_bytes()
+   if len(data) > offset:
+      for line in data[offset:].decode("utf-8", errors="replace").splitlines():
+         print(f"Lifecycle: {line}", flush=True)
+   return subprocess.CompletedProcess([str(probe)], process.returncode, stdout, stderr)
+
+
 def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None):
    if old is None:
       prior_attempts = []
@@ -150,6 +173,13 @@ def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None
    evidence_root.mkdir(parents=True, exist_ok=True)
    evidence = evidence_root / f"07-{stamp}"
    evidence.mkdir(exist_ok=False)
+   with (evidence / "operation-plan.json").open("x", encoding="utf-8", newline="\n") as stream:
+      json.dump({"attemptId": stamp, "operationId": stamp, "continuation": "fresh",
+                 "expectedAddedRows": {"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                                        "CommandRecord": 16, "LocalChange": 16},
+                 "port": 34142, "schema": "taskcompass_phase14_test"},
+                stream, indent=2, sort_keys=True)
+      stream.write("\n")
    rehearsal = writer = reader = None
    secrets = ()
    probe_exit = None
@@ -201,8 +231,7 @@ def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None
       })
       print("Stage E, Step 7: running the additive schema 4 lifecycle probe on verified port 34142.",
             flush=True)
-      result = subprocess.run([str(probe)], cwd=REPO, env=environment,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+      result = run_probe_with_progress(probe, evidence, environment)
       probe_exit = result.returncode
       (evidence / "probe.stdout").write_bytes(rehearsal.db.redact_output(result.stdout, secrets))
       (evidence / "probe.stderr").write_bytes(rehearsal.db.redact_output(result.stderr, secrets))
@@ -302,9 +331,6 @@ def inspect_native_step(*, state: dict, prior: dict):
              "evidenceDirectory": evidence.relative_to(BASE).as_posix(),
              "interpretation": "Inspection does not mark Step 7 PASS or authorize replay/cleanup."}
    with (evidence / "inspection.json").open("x", encoding="utf-8", newline="\n") as stream:
-      json.dump(report, stream, indent=2, sort_keys=True)
-      stream.write("\n")
-   with (evidence / "inspection.json").open("w", encoding="utf-8", newline="\n") as stream:
       json.dump(report, stream, indent=2, sort_keys=True)
       stream.write("\n")
    with (evidence / "inspection.sha256").open("x", encoding="ascii", newline="\n") as stream:
