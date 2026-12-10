@@ -40,7 +40,7 @@ QStringList columns(EntityKind kind, int version) {
       case EntityKind::TASK:
          result.append({"title", "notes", "lifecycleStatus", "completedAt", "objectiveId", "directProjectId"});
          if (version == 3) { result.append({"priority", "manualOrderKey", "taskType", "dueDate"}); }
-         if (version == 4) { result.append({"taskType", "dueDate"}); }
+         if (version == 4) { result.append({"taskType", "dueDate", "dueTime", "dueTimeMode", "dueTimeZone"}); }
          break;
       case EntityKind::PILLAR: result.append({"name", "description", "archivedAt", "parentPillarId"}); break;
       case EntityKind::PROJECT: result.append({"title", "description", "archivedAt", "pillarId", "parentProjectId"}); break;
@@ -81,6 +81,7 @@ WorkspaceSnapshot MariaDbWorkspaceRepository::load(int version) {
       auto projection = names;
       if (kind == EntityKind::TASK && version >= 3) {
          projection[names.indexOf("dueDate")] = "DATE_FORMAT(dueDate,'%Y-%m-%d')";
+         if (version == 4) { projection[names.indexOf("dueTime")] = "TIME_FORMAT(dueTime,'%H:%i:%s.%f')"; }
       }
       if (kind == EntityKind::ALLOCATION) {
          projection[names.indexOf("scheduledDate")] = "DATE_FORMAT(scheduledDate,'%Y-%m-%d')";

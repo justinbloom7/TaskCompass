@@ -26,6 +26,7 @@ struct TaskCommand {
    std::optional<WorkDay> workDay = {};
    std::optional<TaskType> typeChange = {};
    std::optional<std::optional<std::string>> dueDateChange = {};
+   std::optional<Deadline> deadlineChange = {};
 };
 
 }

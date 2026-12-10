@@ -108,6 +108,19 @@ bool validWorkDate(std::string_view date) {
    return validCivilDate(year_month_day(year(yyyy), month(digits(date.substr(5, 2))), day(digits(date.substr(8, 2)))));
 }
 
+CivilDate parseWorkDate(std::string_view date) {
+   if (!validWorkDate(date)) { throw std::invalid_argument("Invalid task date."); }
+   using namespace std::chrono;
+   return year(digits(date.substr(0, 4))) / month(digits(date.substr(5, 2))) / day(digits(date.substr(8, 2)));
+}
+
+std::string formatWorkDate(CivilDate date) {
+   if (!validCivilDate(date)) { throw std::invalid_argument("Invalid task date."); }
+   const auto two = [](unsigned value) { return (value < 10 ? "0" : "") + std::to_string(value); };
+   const auto yearValue = int(date.year());
+   return std::to_string(yearValue) + "-" + two(unsigned(date.month())) + "-" + two(unsigned(date.day()));
+}
+
 std::string nextDailyDate(std::string_view date) {
    using namespace std::chrono;
    if (!validWorkDate(date) || date == "9999-12-31") {
@@ -127,6 +140,12 @@ void validateTask(const Task &task) {
    if (task.dueDate && !validWorkDate(*task.dueDate)) {
       throw std::invalid_argument("Invalid task due date.");
    }
+   Deadline deadline;
+   if (task.dueDate) { deadline.dueDate = parseWorkDate(*task.dueDate); }
+   if (task.dueTime) { deadline.dueTime = parseTimeOfDay(*task.dueTime); }
+   deadline.dueTimeMode = task.dueTimeMode;
+   deadline.dueTimeZone = task.dueTimeZone;
+   validateDeadline(deadline);
    validateTaskOwner(task.owner);
    if (task.priority <= 0 || !validRank(task.manualOrderKey)) { throw std::invalid_argument("Invalid task priority or rank."); }
    if (!isUuid(task.id) || !isUuid(task.datasetId)) {

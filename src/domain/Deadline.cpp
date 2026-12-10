@@ -2,6 +2,7 @@
 #include "Deadline.h"
 
 #include <stdexcept>
+#include <charconv>
 
 namespace taskcompass {
 
@@ -14,6 +15,60 @@ void validateDeadline(const Deadline &deadline) {
    if (!validFields || (date && !validCivilDate(*date))) {
       throw std::invalid_argument("Invalid deadline date, time, mode or zone combination.");
    }
+}
+
+TimeOfDay parseTimeOfDay(std::string_view value) {
+   if (value.size() != 8 && (value.size() < 10 || value.size() > 15)) {
+      throw std::invalid_argument("Invalid deadline time.");
+   }
+   if (value[2] != ':' || value[5] != ':' || (value.size() > 8 && value[8] != '.')) {
+      throw std::invalid_argument("Invalid deadline time.");
+   }
+   const auto number = [&](std::size_t offset, std::size_t length) {
+      int result = -1;
+      const auto parsed = std::from_chars(value.data() + offset, value.data() + offset + length, result);
+      if (parsed.ec != std::errc{} || parsed.ptr != value.data() + offset + length || result < 0) {
+         throw std::invalid_argument("Invalid deadline time.");
+      }
+      return result;
+   };
+   const int hour = number(0, 2), minute = number(3, 2), second = number(6, 2);
+   int millis = 0;
+   if (value.size() > 8) {
+      const auto fraction = value.substr(9);
+      if (fraction.empty() || fraction.size() > 6) { throw std::invalid_argument("Invalid deadline fraction."); }
+      int parsedFraction = 0;
+      const auto parsed = std::from_chars(fraction.data(), fraction.data() + fraction.size(), parsedFraction);
+      if (parsed.ec != std::errc{} || parsed.ptr != fraction.data() + fraction.size()) {
+         throw std::invalid_argument("Invalid deadline fraction.");
+      }
+      int scale = 1;
+      for (std::size_t index = 3; index < fraction.size(); ++index) { scale *= 10; }
+      if (fraction.size() > 3 && parsedFraction % scale != 0) {
+         throw std::invalid_argument("Deadline precision exceeds milliseconds.");
+      }
+      millis = fraction.size() <= 3
+         ? parsedFraction * (fraction.size() == 1 ? 100 : fraction.size() == 2 ? 10 : 1)
+         : parsedFraction / scale;
+   }
+   const TimeOfDay result = std::chrono::hours{hour} + std::chrono::minutes{minute}
+      + std::chrono::seconds{second} + std::chrono::milliseconds{millis};
+   if (hour > 23 || minute > 59 || second > 59 || !validTimeOfDay(result)) {
+      throw std::invalid_argument("Deadline time is outside the supported day.");
+   }
+   return result;
+}
+
+std::string formatTimeOfDay(TimeOfDay value) {
+   if (!validTimeOfDay(value)) { throw std::invalid_argument("Deadline time is outside the supported day."); }
+   const auto total = value.count();
+   const auto two = [](long number) { return (number < 10 ? "0" : "") + std::to_string(number); };
+   const auto hours = total / 3600000;
+   const auto minutes = (total / 60000) % 60;
+   const auto seconds = (total / 1000) % 60;
+   const auto millis = total % 1000;
+   return two(hours) + ":" + two(minutes) + ":" + two(seconds) + "."
+      + (millis < 100 ? (millis < 10 ? "00" : "0") : "") + std::to_string(millis);
 }
 
 Deadline fixedDeadline(const TimeZoneRules &rules, std::string_view zone, CivilDateTime local,

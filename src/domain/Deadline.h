@@ -27,6 +27,8 @@ struct ResolvedDeadline {
 };
 
 void validateDeadline(const Deadline &deadline);
+TimeOfDay parseTimeOfDay(std::string_view value);
+std::string formatTimeOfDay(TimeOfDay value);
 Deadline fixedDeadline(const TimeZoneRules &rules, std::string_view zone, CivilDateTime local,
                        std::optional<std::size_t> occurrence = {});
 std::optional<ResolvedDeadline> resolveDeadline(const TimeZoneRules &rules, std::string_view calendarZone,

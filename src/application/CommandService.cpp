@@ -197,6 +197,12 @@ WorkspaceReceipt CommandService::execute(const TaskCommand &command) {
           && snapshot.schemaVersion < 3) {
          throw std::invalid_argument("Task type and due dates require schema 3 or later.");
       }
+      if (command.deadlineChange && snapshot.schemaVersion != 4) {
+         throw std::invalid_argument("Timed deadlines require schema 4.");
+      }
+      if (command.deadlineChange && command.dueDateChange) {
+         throw std::invalid_argument("Specify either a complete deadline or a date-only change.");
+      }
       if (snapshot.schemaVersion == 4
           && (command.operation == TaskOperation::COMPLETE || command.operation == TaskOperation::REOPEN
               || command.operation == TaskOperation::DONE_TODAY)) {
@@ -248,7 +254,25 @@ WorkspaceReceipt CommandService::execute(const TaskCommand &command) {
       }
       if (command.operation == TaskOperation::CREATE || command.operation == TaskOperation::EDIT) {
          if (command.typeChange) { after.type = *command.typeChange; fields |= TASK_TYPE; }
-         if (command.dueDateChange) { after.dueDate = *command.dueDateChange; fields |= DUE_DATE; }
+         if (command.deadlineChange) {
+            validateDeadline(*command.deadlineChange);
+            after.dueDate = command.deadlineChange->dueDate
+               ? std::optional(formatWorkDate(*command.deadlineChange->dueDate)) : std::nullopt;
+            after.dueTime = command.deadlineChange->dueTime
+               ? std::optional(formatTimeOfDay(*command.deadlineChange->dueTime)) : std::nullopt;
+            after.dueTimeMode = command.deadlineChange->dueTimeMode;
+            after.dueTimeZone = command.deadlineChange->dueTimeZone;
+            fields |= DUE_DATE;
+         } else if (command.dueDateChange) {
+            if (*command.dueDateChange && after.dueTime && *command.dueDateChange != after.dueDate) {
+               throw std::invalid_argument("Changing a timed deadline date requires a complete deadline value.");
+            }
+            after.dueDate = *command.dueDateChange;
+            if (!after.dueDate) {
+               after.dueTime.reset(); after.dueTimeMode.reset(); after.dueTimeZone.reset();
+            }
+            fields |= DUE_DATE;
+         }
       }
       const bool doneToday = command.operation == TaskOperation::DONE_TODAY;
       auto result = receipt(doneToday ? CommandOperation::DONE_TODAY : static_cast<CommandOperation>(command.operation),

@@ -52,6 +52,16 @@ int main(int argc, char **argv) {
       auto schema4TaskJson = encodeEntity(schema4Task, 4);
       check(!schema4TaskJson.contains("priority") && !schema4TaskJson.contains("manualOrderKey")
             && std::get<Task>(decodeEntity(schema4TaskJson, 4)) == schema4Task);
+      auto timedSchema4Task = schema4Task;
+      timedSchema4Task.dueDate = "2026-12-09";
+      timedSchema4Task.dueTime = "00:00:00.000";
+      timedSchema4Task.dueTimeMode = DueTimeMode::FLOATING;
+      const auto timedJson = encodeEntity(timedSchema4Task, 4);
+      check(std::get<Task>(decodeEntity(timedJson, 4)) == timedSchema4Task
+            && timedJson["dueTimeMode"] == "floating");
+      auto invalidTimed = timedJson;
+      invalidTimed["dueTimeZone"] = "America/Denver";
+      rejects([&]() { decodeEntity(invalidTimed, 4); });
       Allocation allocation;
       allocation.id = "00000000-0000-4000-8000-000000000004";
       allocation.datasetId = dataset;

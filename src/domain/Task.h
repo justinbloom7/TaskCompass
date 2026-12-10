@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TaskOwner.h"
+#include "Deadline.h"
 
 #include <cstdint>
 #include <optional>
@@ -31,10 +32,15 @@ struct Task {
    std::string manualOrderKey = "1";
    TaskType type = TaskType::CONSUMABLE;
    std::optional<std::string> dueDate = {};
+   std::optional<std::string> dueTime = {};
+   std::optional<DueTimeMode> dueTimeMode = {};
+   std::optional<std::string> dueTimeZone = {};
    bool operator==(const Task &) const = default;
 };
 
 bool validWorkDate(std::string_view date);
+CivilDate parseWorkDate(std::string_view date);
+std::string formatWorkDate(CivilDate date);
 std::string nextDailyDate(std::string_view date);
 bool isUuid(const std::string &value);
 std::string normalizeTitle(const std::string &title);

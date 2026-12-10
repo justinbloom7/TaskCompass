@@ -86,6 +86,12 @@ QJsonObject encodeEntity(const EntitySnapshot &entity, int payloadVersion) {
             result["taskType"] = value.type == TaskType::REPEATABLE ? "repeatable" : "consumable";
             result["dueDate"] = optionalString(value.dueDate);
          }
+         if (payloadVersion >= 4) {
+            result["dueTime"] = optionalString(value.dueTime);
+            result["dueTimeMode"] = value.dueTimeMode
+               ? QJsonValue(*value.dueTimeMode == DueTimeMode::FIXED ? "fixed" : "floating") : QJsonValue(QJsonValue::Null);
+            result["dueTimeZone"] = optionalString(value.dueTimeZone);
+         }
          if (payloadVersion == 3) {
             result["priority"] = QString::number(value.priority);
             result["manualOrderKey"] = QString::fromStdString(value.manualOrderKey);
@@ -159,6 +165,14 @@ EntitySnapshot decodeEntity(const QJsonObject &object, int payloadVersion) {
             if (type != "consumable" && type != "repeatable") { throw std::runtime_error("Invalid task type."); }
             value.type = type == "repeatable" ? TaskType::REPEATABLE : TaskType::CONSUMABLE;
             value.dueDate = optionalText(object, "dueDate");
+            if (payloadVersion >= 4) {
+               value.dueTime = optionalText(object, "dueTime");
+               if (value.dueTime) { value.dueTime = formatTimeOfDay(parseTimeOfDay(*value.dueTime)); }
+               const auto mode = optionalText(object, "dueTimeMode");
+               if (mode && *mode != "fixed" && *mode != "floating") { throw std::invalid_argument("Unsupported task deadline mode."); }
+               if (mode) { value.dueTimeMode = *mode == "fixed" ? DueTimeMode::FIXED : DueTimeMode::FLOATING; }
+               value.dueTimeZone = optionalText(object, "dueTimeZone");
+            }
             if (payloadVersion == 3) {
                value.priority = number(object, "priority");
                value.manualOrderKey = text(object, "manualOrderKey");

@@ -101,20 +101,46 @@ int main() {
             && initialAllocation.status == AllocationStatus::ALLOCATED
             && !initialAllocation.scheduledDate,
             "Dated task did not receive an implicit allocation");
-      auto removeDeadline = TaskCommand{TaskOperation::EDIT, std::get<Task>(dated.after).id, 1, "Dated", {}};
+      Deadline fixedDeadlineValue{parseWorkDate("2026-12-09"), std::chrono::hours{0} + std::chrono::minutes{30},
+                                 DueTimeMode::FIXED, "America/Denver"};
+      auto setTime = TaskCommand{TaskOperation::EDIT, std::get<Task>(dated.after).id, 1, "Dated", {}};
+      setTime.deadlineChange = fixedDeadlineValue;
+      const auto timed = allocationService.execute(setTime);
+      check(std::get<Task>(timed.after).dueTime == std::optional<std::string>("00:30:00.000")
+            && std::get<Task>(timed.after).dueTimeMode == DueTimeMode::FIXED
+            && allocationRepository.snapshot.allocations.front().id == initialAllocation.id
+            && allocationRepository.snapshot.allocations.front().status == AllocationStatus::ALLOCATED,
+            "Timed deadline edit did not preserve the implicit allocation atomically");
+      Deadline dateOnlyDeadline{parseWorkDate("2026-12-09"), {}, {}, {}};
+      auto clearTime = TaskCommand{TaskOperation::EDIT, std::get<Task>(timed.after).id, 2, "Dated", {}};
+      clearTime.deadlineChange = dateOnlyDeadline;
+      const auto dateOnly = allocationService.execute(clearTime);
+      check(std::get<Task>(dateOnly.after).dueDate == std::optional<std::string>("2026-12-09")
+            && !std::get<Task>(dateOnly.after).dueTime && !std::get<Task>(dateOnly.after).dueTimeMode
+            && !std::get<Task>(dateOnly.after).dueTimeZone,
+            "Clearing deadline time did not preserve its date and clear its mode/zone");
+      auto removeDeadline = TaskCommand{TaskOperation::EDIT, std::get<Task>(dated.after).id, 3, "Dated", {}};
       removeDeadline.dueDateChange = std::optional<std::string>{};
+      allocationRepository.failAfter = 1;
+      rejects([&]() { allocationService.execute(removeDeadline); });
+      check(allocationRepository.snapshot.tasks.front().dueDate == std::optional<std::string>("2026-12-09")
+            && allocationRepository.snapshot.allocations.front().status == AllocationStatus::ALLOCATED,
+            "Injected deadline transaction failure left partial Task/Allocation state");
+      allocationRepository.failAfter = -1;
       const auto undated = allocationService.execute(removeDeadline);
       check(undated.patches.size() == 1
             && allocationRepository.snapshot.allocations.front().status == AllocationStatus::UNALLOCATED,
             "Removing the implicit deadline did not invalidate its allocation");
       rejects([&]() {
-         allocationService.execute(TaskCommand{TaskOperation::COMPLETE, std::get<Task>(dated.after).id, 2, {}, {}});
+         allocationService.execute(TaskCommand{TaskOperation::COMPLETE, std::get<Task>(dated.after).id, 4, {}, {}});
       });
       allocationService.undo();
       check(allocationRepository.snapshot.tasks.front().dueDate == std::optional<std::string>("2026-12-09")
             && allocationRepository.snapshot.allocations.front().status == AllocationStatus::ALLOCATED,
             "Undo did not restore deadline and implicit allocation atomically");
       allocationService.redo();
+      allocationService.undo();
+      allocationService.undo();
       allocationService.undo();
       allocationService.undo();
       check(allocationRepository.snapshot.tasks.front().deletedAt
