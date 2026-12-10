@@ -5178,3 +5178,432 @@ preserve the newly printed evidence path and stop; do not rerun or clean up.
 Linux native Step 7 remains pending until this continuation passes. Windows
 Steps 1–7 remain pending owner execution. Accepted Milestone 1.4 progress
 remains **35%**.
+
+### Stage E verified continuation checkpoint schema correction — 2026-12-10
+
+The owner invoked the verified continuation, which stopped immediately with
+`Resume requires the preserved failed possible-write checkpoint.` No fixture
+readiness, credential prompt, database connection or write occurred. The cause
+was that the continuation validator expected `port` and `schema` fields in the
+Step 7 `results.json` record, while the established checkpoint format stores
+those identities in the checksummed `fixture-marker.json` evidence instead.
+The validator now checks the historical checkpoint fields as recorded and
+validates port 34152/schema `taskcompass_phase14_test` from that checksummed
+marker. An offline regression constructs the same checkpoint format and
+verifies both valid and tampered evidence handling.
+
+```text
+python3 tests/Phase14StageELinuxValidationTests.py  PASS (5 tests)
+python3 -m py_compile scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py  PASS
+git diff --check                                    PASS
+```
+
+The Linux continuation remains authorized but has not yet reached fixture
+access. Run the full option spelling exactly:
+
+```bash
+python3 scripts/phase14/linux-stage-e-native-fixture.py --resume-after-prewrite-identity-rejection
+```
+
+Accepted Milestone 1.4 progress remains **35%**; native Linux and Windows Stage
+E validation remain pending.
+
+### Stage E Linux lifecycle probe stale-revision failure — 2026-12-10
+
+The owner ran the authorized verified pre-write continuation. Credential,
+fixture identity/grant, evidence-integrity and current-row-baseline checks all
+passed. The lifecycle probe then exited 1 with:
+
+```text
+STOP: Record changed or is unavailable. Refresh before retrying.
+```
+
+Evidence at
+`build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-20261210T034708Z-53480/`
+records the exact error, an empty probe stdout, preserved pre-existing rows, and
+these committed additions relative to its pre-write baseline:
+
+```text
+Task=1, Allocation=2, CommandRecord=5, LocalChange=5, WorkEntry=0
+```
+
+This pinpoints the failure after the consumable Task creation, schedule,
+reschedule, and reschedule undo/redo operations. Each command commits
+individually, so these rows are persisted and must remain in the fixture. The
+probe next attempted cancellation with the allocation revision captured before
+undo/redo. Undo/redo advances the current revision; cancellation correctly
+rejected the stale expected revision before its own write. No cleanup, restore,
+or replay was performed. Preserve this FAIL checkpoint and all earlier
+successful and failed evidence. The fixture now contains the partial synthetic
+operation above in addition to its original records.
+
+The probe now rereads the rescheduled allocation after redo, verifies it is
+still Allocated, and uses its current revision for cancellation. A focused
+offline source regression checks this refresh ordering. The Linux runner now
+prints the captured redacted probe diagnostic and observed row delta alongside
+its STOP line. Focused checks after the correction:
+
+```text
+python3 tests/Phase14StageEValidationPackageTests.py       PASS (11 tests)
+python3 tests/Phase14StageELinuxValidationTests.py         PASS (5 tests)
+cmake --build build --target TaskCompassPhase14LifecycleProbe  PASS
+python3 -m py_compile scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py tests/Phase14StageEValidationPackageTests.py  PASS
+git diff --check                                           PASS
+```
+
+No database operation followed the failed probe. The previous run ID cannot
+be replayed: it already has committed rows, and no operation-level continuation
+checkpoint was recorded for the remaining lifecycle. To finish Linux Step 7,
+an explicit, separately approved fresh additive probe would need a new run ID.
+Its pre-write guards would verify this failed attempt's exact error, checksums,
+and recorded partial delta, take a fresh backup, and require the live row
+snapshot to match the preserved post-attempt dump. It would leave all partial
+rows untouched and compare only the new operation's exact expected additions
+(Task=2, Allocation=6, WorkEntry=2, CommandRecord=16, LocalChange=16). The
+current runner does not yet provide this continuation mode. No additional
+native database operation is authorized or has been run. Windows Steps 1–7
+remain pending; accepted Milestone 1.4 progress remains **35%**.
+
+### Stage E new-probe continuation after the partial Linux failure — 2026-12-10
+
+The owner authorized one additional fresh additive Linux probe after the
+partially committed attempt. The original partial attempt and both earlier
+failed attempts remain preserved. The stale-revision correction is in the
+probe source and built. The runner adds the explicit mode
+`--execute-new-after-verified-partial-failure`; it never reuses the old run ID
+or repeats its commands.
+
+Before fixture access, this mode verifies the failed checkpoint, complete
+evidence hashes, exact stale-revision diagnostic, empty stdout, checksummed
+backups, the recorded partial row delta (Task=1, Allocation=2,
+CommandRecord=5, LocalChange=5, WorkEntry=0), and preserved original rows.
+After local credential, identity and grant preflight, it makes a fresh
+checksummed backup and compares the live row set exactly with the prior
+attempt's saved post-run rows. Any mismatch stops before the new possible-write
+checkpoint. The old checkpoint is preserved in new evidence and linked through
+`priorAttempts`. The new operation uses a new run ID and compares only its own
+additions against the existing exact expected delta. No restore or cleanup is
+performed.
+
+Focused offline validation after adding this mode:
+
+```text
+python3 tests/Phase14StageELinuxValidationTests.py       PASS (6 tests)
+python3 tests/Phase14StageEValidationPackageTests.py     PASS (11 tests)
+cmake --build build --target TaskCompassPhase14LifecycleProbe  PASS (already up to date)
+python3 -m py_compile scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py tests/Phase14StageEValidationPackageTests.py  PASS
+git diff --check                                         PASS
+```
+
+No native database action was run during this correction. The owner must run
+the approved new probe locally to enter existing credentials through the
+non-echoing prompts:
+
+```bash
+python3 scripts/phase14/linux-stage-e-native-fixture.py --execute-new-after-verified-partial-failure
+```
+
+If any preflight or row comparison stops, preserve its evidence and do not
+retry automatically. If the new lifecycle probe starts and reports any
+unexpected result, preserve the evidence path and stop without replay or
+cleanup. Linux Stage E Step 7 remains pending; Windows Steps 1–7 remain pending.
+Accepted Milestone 1.4 progress remains **35%**.
+
+### Stage E schema 4 daily-receipt persistence failure — 2026-12-10
+
+The owner ran the approved fresh additive probe. It stopped after committing
+the Task creation, schedule/reschedule, undo/redo and cancellation steps. The
+captured failure was:
+
+```text
+STOP: Daily receipts require a schema-3 task.
+```
+
+Evidence at
+`build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-20261210T040222Z-54190/`
+records `Task=1, Allocation=3, CommandRecord=6, LocalChange=6, WorkEntry=0`
+relative to this run's pre-write baseline. Original rows remain preserved. The
+schema 4 completion receipt was rejected before its database transaction wrote
+any records. All committed partial rows and the FAIL checkpoint remain in
+place; no cleanup, restore, or replay followed.
+
+Cause: `MariaDbWorkspaceRepository::write` rejected any daily receipt unless
+the workspace used schema 3, although schema 4 WorkEntry persistence includes
+allocation linkage and is required for completion, undo/redo and Done for Now.
+The adapter now permits task daily receipts on schema 3 and schema 4. The native
+probe has a guarded continuation that verifies the exact failed evidence and
+partial row delta, checks the current fixture still matches the saved
+post-attempt rows, validates the existing run's intermediate allocation chain,
+and continues only the unexecuted completion/reopen/repeatable steps. It does
+not replay earlier operations. It checks remaining additions of Task=1,
+Allocation=3, WorkEntry=2, CommandRecord=10 and LocalChange=10, plus the full
+operation delta of Task=2, Allocation=6, WorkEntry=2, CommandRecord=16 and
+LocalChange=16 from the run's original baseline.
+
+Focused checks after this correction:
+
+```text
+python3 tests/Phase14StageELinuxValidationTests.py       PASS (7 tests)
+python3 tests/Phase14StageEValidationPackageTests.py     PASS (13 tests)
+cmake --build build --target TaskCompassPhase14LifecycleProbe  PASS
+python3 -m py_compile scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py tests/Phase14StageEValidationPackageTests.py  PASS
+git diff --check                                         PASS
+```
+
+No database operation followed the failed probe. The approved additional probe
+has stopped with committed partial rows, so another database write needs
+specific owner approval.
+
+**Approval Requested — continue the existing Linux run:** Approve one
+checkpointed continuation of run `20261210T040222Z-54190` on the existing
+isolated fixture at `127.0.0.1:34152`, using only the existing
+`taskcompass_phase14_migrate` and `taskcompass_phase14_read` credentials. The
+runner will verify the saved failure, checksums, current fixture identity and
+exact post-attempt row snapshot before creating a new continuation checkpoint.
+It will perform only the remaining lifecycle operations, preserve all current
+rows and evidence, and stop on any mismatch. It will not replay earlier
+operations, reset accounts, change grants, restore or clean up. Stage E Linux
+Step 7 remains pending until a PASS result. Windows Steps 1–7 remain pending;
+accepted Milestone 1.4 progress remains **35%**.
+
+The agent attempted the owner-approved continuation from the restricted
+Codex/Linux sandbox. Automatic fixture readiness preserved stale PID/socket
+markers and attempted to start the existing fixture, but it timed out after 30
+seconds with `Cannot open netlink socket: Operation not permitted`; MariaDB's
+saved server log reports an exclusive Aria/InnoDB lock conflict for the shared
+datadir. The attempt stopped before credential prompts, SQL, backup creation,
+checkpoint replacement or lifecycle writes. Its diagnostic evidence is
+`build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-20261210T062438Z-2/`.
+The existing FAIL checkpoint for run `20261210T040222Z-54190` is unchanged.
+The continuation must be invoked from the owner's native Linux shell, where the
+approved fixture process and loopback listener are visible; the restricted
+agent sandbox cannot safely control this fixture's network namespace.
+
+### Stage E preserved-listener readiness recovery — 2026-12-10
+
+The owner approved read-only inspection of the listener that blocked the next
+continuation attempt. Inspection confirmed PID `51975` is owned by the current
+Linux user and runs exactly
+`/usr/sbin/mariadbd --defaults-file=<isolated port 34152>/server.cnf`; its
+working directory is the matching isolated `data` directory and its loopback
+listener is on port 34152. The original PID and socket markers are still
+preserved as `server.pid.stale-20261210T062438Z-2` and
+`server.sock.stale-20261210T062438Z-2`. No marker was restored, renamed,
+deleted or rewritten by inspection.
+
+The existing readiness code rejected this process because the active PID
+marker had already been preserved as stale evidence. The owner-approved
+continuation retried after the read-only identity check, but stopped before SQL
+because readiness still expected an active marker. Evidence:
+`build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-20261210T065359Z-58291/`.
+No password prompt, SQL, backup, checkpoint replacement or lifecycle write
+occurred. The original FAIL checkpoint and committed partial lifecycle rows
+remain unchanged.
+
+The shared Linux readiness adapter now has a narrow adoption path for this
+state: it accepts a listener only when a single preserved PID marker contains
+the listener PID, its paired preserved socket marker is a socket, and the
+process owner, exact server executable/configuration command line, working
+directory and loopback listener all match the fixture. It leaves both stale
+markers untouched and repeats these checks before database access. Focused
+offline coverage verifies acceptance of the exact fixture and rejection of a
+PID mismatch or unrelated process:
+
+```text
+python3 tests/Phase14StageELinuxValidationTests.py       PASS (8 tests)
+python3 tests/Phase14StageEValidationPackageTests.py     PASS (13 tests)
+python3 -m py_compile scripts/phase13/linux-db-validation.py scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py  PASS
+git diff --check                                         PASS
+```
+
+No native database operation has run after the preserved daily-receipt failure.
+The owner should now run the already approved continuation from the native
+Linux shell so existing credentials can be entered through the secure local
+prompts:
+
+```bash
+python3 scripts/phase14/linux-stage-e-native-fixture.py --continue-after-verified-daily-receipt-failure
+```
+
+This verifies the exact preserved checkpoint and row state before continuing;
+it does not replay completed operations. If it reports any mismatch or
+unexpected result, preserve the printed evidence path and stop. Linux Stage E
+Step 7 remains pending; Windows Steps 1–7 remain pending. Accepted Milestone
+1.4 progress remains **35%**.
+
+### Stage E completion/undo/redo continuation crash — 2026-12-10
+
+The owner ran the approved continuation of lifecycle run
+`20261210T040222Z-54190`. It committed consumable completion, undo and redo,
+then the native probe terminated with signal 11 (`probe.exit` is `-11`). The
+preserved after-snapshot delta from this invocation is Task=1, Allocation=1,
+WorkEntry=1, CommandRecord=3 and LocalChange=3. The combined snapshot from the
+original pre-probe baseline reports Task=1, Allocation=3, WorkEntry=1,
+CommandRecord=9 and LocalChange=9, with all original baseline rows preserved.
+The completion WorkEntry is linked to the satisfied Allocation and its Task
+is completed. No additional operation ran after the signal. All evidence and
+the FAIL checkpoint remain preserved at
+`build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-20261210T070151Z-58711/`.
+No restore, cleanup or replay followed.
+
+Cause: the C++ continuation replaced the workspace snapshot vector and then
+read the Task ID through an iterator into the invalidated vector. The code now
+captures the stable Task ID before refreshing the snapshot. Its guarded
+continuation recognizes the exact post-completion/undo/redo state by checking
+the completed consumable Task, the three-allocation history and replacement
+links, the single active completion receipt linked to its satisfied
+Allocation, and the exact command history. It skips those already committed
+operations, then continues with reopening and the repeatable Done for Now
+checks. A new Python continuation option validates the failed evidence hashes,
+the exact observed row delta, the embedded prior daily-receipt checkpoint and
+the current before-snapshot before creating a new checkpoint. It will compare
+the remaining additions against Task=1, Allocation=3, WorkEntry=1,
+CommandRecord=7 and LocalChange=7 and verify the combined final delta against
+the original probe baseline. It does not restore, clean up, replay, or alter
+accounts/grants.
+
+Focused offline checks and build after the correction:
+
+```text
+python3 tests/Phase14StageELinuxValidationTests.py       PASS (9 tests)
+python3 tests/Phase14StageEValidationPackageTests.py     PASS (13 tests)
+cmake --build build --target TaskCompassPhase14LifecycleProbe  PASS
+python3 -m py_compile scripts/phase13/linux-db-validation.py scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py  PASS
+git diff --check                                         PASS
+```
+
+No native database operation was performed after the signal. Stage E Step 7
+remains pending, as do Windows Steps 1–7. Accepted Milestone 1.4 progress
+remains **35%**.
+
+**Approval Requested — continue the preserved Linux lifecycle run:** Approve
+one continuation on the existing isolated fixture at `127.0.0.1:34152`, using
+only the already authorized `taskcompass_phase14_migrate` and
+`taskcompass_phase14_read` credentials. The continuation first verifies the
+preserved SIGSEGV checkpoint, backup checksums, the exact committed
+completion/undo/redo row delta and the current row snapshot against the
+original failed run. It then performs only reopening, its undo/redo checks,
+and repeatable Done for Now with its undo/redo checks. The expected remaining
+delta is Task=1, Allocation=3, WorkEntry=1, CommandRecord=7 and LocalChange=7;
+the combined final delta must match the approved full lifecycle expectation
+and preserve original rows. No migration, account/grant change, restore,
+cleanup, fixture replacement, development/user database access or Windows
+test is included. Any identity, evidence or row mismatch stops before writes;
+an unexpected result after writing is preserved and not replayed. The owner
+must enter existing credentials through the secure local prompts. Stage E
+remains incomplete until this continuation and Windows validation pass.
+
+### Stage E pre-write continuation identifier rejection — 2026-12-10
+
+The owner approved and ran the completion/undo/redo continuation command. The
+runner passed the fixture and credential checks, then the probe stopped before
+writes with:
+
+```text
+STOP: Preserved partial lifecycle Task is missing or has an unexpected state.
+```
+
+The checkpoint for attempt `20261210T094351Z-62625` records exit 1, an empty
+stdout, the diagnostic above, an empty row delta, and identical before/after
+row snapshots. `preexistingRowsPreserved` is true. The evidence is preserved
+at `build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-20261210T094351Z-62625/`.
+No lifecycle operation was committed by this attempt.
+
+Cause: the probe searched for Task title
+`Stage E lifecycle probe 20261210T070151Z-58711`, which is the intermediate
+continuation attempt ID. The persisted Task title uses the original operation
+ID `20261210T040222Z-54190`. The runner now passes that original ID, derived
+from the verified embedded checkpoint, for all continuations. A new
+`--resume-after-verified-missing-task-continuation` mode accepts only this
+exact no-write rejection, checks all evidence hashes and backup checksums,
+requires byte-identical before/after rows and the exact empty row delta, and
+revalidates the previous completion/undo/redo crash checkpoint. It does not
+replay any committed operation or bypass the row-baseline check.
+
+Focused validation after the correction:
+
+```text
+python3 tests/Phase14StageELinuxValidationTests.py       PASS (10 tests)
+python3 tests/Phase14StageEValidationPackageTests.py     PASS (13 tests)
+python3 -m py_compile scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py  PASS
+Read-only validation of results.json and linked checkpoints PASS
+git diff --check                                         PASS
+```
+
+The read-only checkpoint validation confirmed that the no-write attempt links
+to the verified completion/undo/redo attempt and original Stage E run. No
+database connection or write was performed by the agent.
+
+**Approval Requested — resume after the verified no-write stop:** Approve one
+continuation on the existing isolated Linux fixture at `127.0.0.1:34152`, using
+only the existing `taskcompass_phase14_migrate` and
+`taskcompass_phase14_read` credentials. The runner will verify the exact
+preserved no-write checkpoint and unchanged rows, then run only the remaining
+reopen, undo/redo and repeatable Done for Now operations under original
+operation ID `20261210T040222Z-54190`. Expected remaining additions are
+Task=1, Allocation=3, WorkEntry=1, CommandRecord=7 and LocalChange=7; the
+combined final delta and original-row preservation must match the existing
+acceptance plan. Any identity, evidence or row mismatch stops before writes;
+an unexpected post-write result is preserved and never replayed. No restore,
+cleanup, account/grant change, migration, fixture replacement, development or
+user database access, Windows test or Stage F/H implementation is included.
+Credentials must be entered through secure local prompts. Stage E remains
+incomplete until Linux and Windows validation pass.
+
+### Stage E Linux native failure ledger and current status — 2026-12-10
+
+This entry consolidates the Linux Stage E Step 7 failures recorded above and
+sets the current continuation checkpoint. The earlier entries remain the
+chronological evidence record; this ledger does not replace or normalize any
+failed evidence, fixtures, backups, partial rows or checkpoint IDs.
+
+| Attempt / evidence | Failure and cause | Database effect and recovery state |
+| --- | --- | --- |
+| `20261210T032029Z-51959` | Initial `--execute-native` preflight attempted the Phase 1.3 schema `taskcompass_phase13_test`; MariaDB returned `ERROR 1044 (42000)` for `taskcompass_phase14_migrate`. The shared adapter schema default had not been pinned to the Phase 1.4 schema. | Pre-write failure; no backup, operation checkpoint, lifecycle write, account/grant change or password change. Fixed by pinning the adapter schema and adding an offline regression. |
+| `20261210T032403Z-52234` | Probe identity gate rejected approved Linux port 34152 because the probe accepted only Windows port 34142. | No writes; before/after row dumps were byte-identical. Fixed to accept only approved ports 34142 and 34152 while retaining datadir/version checks. |
+| Owner retry of `--resume-after-prewrite-identity-rejection` | Continuation validator expected port/schema fields in `results.json`; established format stores them in the checksummed fixture marker. | Stopped before fixture readiness, credentials or SQL. Fixed the checkpoint parser and added an offline fixture-format regression. |
+| `20261210T034708Z-53480` | Cancellation used a pre-undo/redo Allocation revision; undo/redo advanced the current revision, so the operation returned `STOP: Record changed or is unavailable. Refresh before retrying.` | Committed partial additions: Task=1, Allocation=2, CommandRecord=5, LocalChange=5, WorkEntry=0. No cleanup/replay. Fixed the probe to refresh the Allocation after redo. |
+| `20261210T040222Z-54190` | Fresh probe then rejected schema 4 completion receipts with `STOP: Daily receipts require a schema-3 task.` The repository adapter incorrectly excluded schema 4. | Committed partial additions: Task=1, Allocation=3, CommandRecord=6, LocalChange=6, WorkEntry=0. Fixed the adapter to support schema 3 and 4 and prepared a continuation of only remaining operations. |
+| `20261210T062438Z-2` | Restricted agent sandbox readiness hit `Cannot open netlink socket: Operation not permitted`; its MariaDB startup attempt timed out while the fixture datadir was held by the existing server. Server log recorded Aria/InnoDB lock conflicts. | Stopped before credential prompt, SQL, backup, checkpoint replacement or lifecycle writes. Evidence retained. |
+| `20261210T064909Z-58128` and `20261210T065359Z-58291` | Native readiness found port 34152 listening under PID 51975 while the active PID marker was absent. Read-only inspection verified that PID's owner, exact MariaDB executable/configuration, working directory, datadir and loopback listener matched the isolated fixture; the old PID/socket markers were preserved as stale evidence. The adapter still required active markers. | No SQL or lifecycle writes. Fixed with a narrow readiness adoption check requiring the matching preserved PID/socket marker pair and revalidating process/listener identity without altering the preserved markers. |
+| `20261210T070151Z-58711` | The continuation committed completion, undo and redo, then exited `-11` (SIGSEGV). The C++ code read a Task iterator after replacing the vector it referenced. | Additional row-snapshot delta: Task=1, Allocation=1, WorkEntry=1, CommandRecord=3, LocalChange=3. Combined from original baseline: Task=1, Allocation=3, WorkEntry=1, CommandRecord=9, LocalChange=9; original rows preserved. Fixed the invalidated-iterator use and prepared exact-state continuation that skips these committed operations. |
+| `20261210T094351Z-62625` | Probe looked for the Task title with intermediate continuation ID `20261210T070151Z-58711`; the persisted title uses original operation ID `20261210T040222Z-54190`. It stopped with `STOP: Preserved partial lifecycle Task is missing or has an unexpected state.` | Pre-write failure: row delta empty, before/after dumps byte-identical and `preexistingRowsPreserved=true`. Fixed the runner to derive the original run ID from the verified checkpoint and added a new exact no-write resume validator. |
+
+Focused checks after the last correction:
+
+```text
+python3 tests/Phase14StageELinuxValidationTests.py       PASS (10 tests)
+python3 tests/Phase14StageEValidationPackageTests.py     PASS (13 tests)
+python3 -m py_compile scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py  PASS
+Read-only validation of results.json and linked checkpoints PASS
+git diff --check                                         PASS
+```
+
+No database connection was made by the agent during the last correction or
+checkpoint audit. No attempt was replayed or cleaned up. All evidence remains
+under `build-phase14-native-resume.H0VIHFwa/step-e-evidence/`; the fixture at
+port 34152 retains the partial lifecycle rows documented above. The latest
+`results.json` checkpoint is FAIL for `20261210T094351Z-62625`, but its exact
+no-write row equality and linked preceding crash checkpoint have been
+validated read-only. The prepared continuation option is
+`--resume-after-verified-missing-task-continuation`; it has not been executed.
+
+**Current Stage E status:** Steps 1–6 remain implementation-in-progress with
+focused Linux validation. Linux Step 7 is not accepted; Windows Steps 1–7 are
+pending owner execution. The most recent continuation approval was consumed by
+the no-write attempt above; the new no-write resume requires the approval
+requested in the immediately preceding entry. Accepted Milestone 1.4 progress
+remains **35%**. No Stage F or Stage H implementation has begun.
+
+**Owner decision — 2026-12-10:** Approved. Native execution is pending the
+owner running the continuation from the native Linux shell to enter the two
+existing passwords through the secure local prompts. No password was
+requested through chat or stored in execution evidence.
+
+**Status correction — 2026-12-10:** The approval above applied to the
+completion/undo/redo continuation using
+`--continue-after-verified-completion-redo-crash`. That command was run and
+stopped pre-write at `20261210T094351Z-62625`. It does not approve another
+execution. The next command,
+`--resume-after-verified-missing-task-continuation`, is awaiting separate owner
+approval as stated in the current Stage E approval request above.

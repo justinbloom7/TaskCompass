@@ -23,6 +23,26 @@ class StageEValidationPackageTests(unittest.TestCase):
       self.assertIn("expectedPort == 34142 || expectedPort == 34152", probe)
       self.assertIn("Explicit isolated fixture port, datadir and server version are required", probe)
 
+   def test_lifecycle_probe_refreshes_allocation_revision_after_redo(self):
+      probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
+      redo = probe.index("service.redo();", probe.index("const auto moved = service.execute(reschedule);"))
+      refresh = probe.index("current = repository.read();", redo)
+      cancel = probe.index("cancel.expectedRevision = currentSuccessor->localRevision;", refresh)
+      self.assertLess(redo, refresh)
+      self.assertLess(refresh, cancel)
+      self.assertIn("Redo did not restore the rescheduled allocation before cancellation", probe)
+
+   def test_schema4_repository_accepts_task_daily_receipts(self):
+      repository = (ROOT / "src/infrastructure/storage/MariaDbWorkspaceRepository.cpp").read_text(encoding="utf-8")
+      self.assertIn("(version == 3 || version == 4) && key.kind == EntityKind::TASK", repository)
+      self.assertNotIn("version == 3 && key.kind == EntityKind::TASK", repository)
+
+   def test_partial_daily_receipt_recovery_continues_without_replaying_prior_commands(self):
+      probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
+      self.assertIn("TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_DAILY_RECEIPT", probe)
+      self.assertIn("continueAfterDailyReceiptFailure", probe)
+      self.assertIn("Preserved partial lifecycle Task is missing or has an unexpected state", probe)
+
    def test_seven_numbered_wrappers_are_self_contained_and_match_step_numbers(self):
       wrappers = sorted((ROOT / "scripts/phase14/stage-e").glob("[0-9][0-9]-windows-*.sh"))
       self.assertEqual(len(wrappers), 7)

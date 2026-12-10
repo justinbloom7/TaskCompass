@@ -268,7 +268,8 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
    validateContextState(next, datasetId);
    if (version == 4) { validateAllocationState(next, datasetId); }
    if (receipt.daily) {
-      require(version == 3 && key.kind == EntityKind::TASK, "Daily receipts require a schema-3 task.");
+      require((version == 3 || version == 4) && key.kind == EntityKind::TASK,
+              "Daily receipts require a schema-3 or schema-4 task.");
       applyDailyChanges(next, *receipt.daily, std::get<Task>(receipt.after), receipt.id);
    }
    for (const auto &guard : receipt.contextGuards) {

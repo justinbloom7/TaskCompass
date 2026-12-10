@@ -71,6 +71,44 @@ def private_directory(path):
            and not info.st_mode & 0o077, f"Unsafe fixture directory: {path}")
 
 
+def verified_stale_listener(root, rows, *, config, data, server, process_root=Path("/proc")):
+   """Return a proven live fixture process whose marker pair was preserved as stale evidence."""
+   listener_rows = rows.splitlines()
+   if len(listener_rows) != 1:
+      return None
+   pid_matches = re.findall(r'pid=(\d+),', listener_rows[0])
+   if len(pid_matches) != 1 or f"127.0.0.1:{root.name}" not in listener_rows[0].split():
+      return None
+   pid = pid_matches[0]
+   pid_markers = []
+   for marker in root.glob("server.pid.stale-*"):
+      if marker.is_symlink() or not marker.is_file():
+         continue
+      try:
+         if marker.read_text(encoding="utf-8").strip() == pid:
+            pid_markers.append(marker)
+      except OSError:
+         continue
+   if len(pid_markers) != 1:
+      return None
+   suffix = pid_markers[0].name.removeprefix("server.pid.stale-")
+   socket_marker = root / f"server.sock.stale-{suffix}"
+   try:
+      if socket_marker.is_symlink() or not stat.S_ISSOCK(socket_marker.lstat().st_mode):
+         return None
+      process = process_root / pid
+      if process.stat().st_uid != os.getuid():
+         return None
+      command = (process / "cmdline").read_bytes().split(b"\0")
+      cwd = Path(os.readlink(process / "cwd"))
+   except OSError:
+      return None
+   expected = [os.fsencode(server), os.fsencode(f"--defaults-file={config}")]
+   if command[:2] != expected or cwd != data:
+      return None
+   return {"pid": pid, "pid_marker": pid_markers[0], "socket_marker": socket_marker}
+
+
 def new_file(path, text):
    with path.open("x", encoding="utf-8", newline="\n") as stream:
       stream.write(text)
@@ -101,6 +139,7 @@ class Instance:
       self.pid = self.root / "server.pid"
       self.config = self.root / "server.cnf"
       self.admin = pwd.getpwuid(os.getuid()).pw_name
+      self._adopted_markers = None
 
    def provision(self):
       require(not listener(self.port), f"Port {self.port} is already in use.")
@@ -156,6 +195,7 @@ class Instance:
                          f"{self.root / 'launcher.log'} and {self.root / 'server.log'}.")
 
    def _observe_readiness(self):
+      self._adopted_markers = None
       private_directory(self.root)
       private_directory(self.data)
       require(not self.config.is_symlink() and self.config.read_text(encoding="utf-8") == self.configuration(),
@@ -173,6 +213,14 @@ class Instance:
          pid = rawPid
       rows = listener(self.port).splitlines()
       if rows:
+         if pid is None:
+            adopted = verified_stale_listener(
+               self.root, "\n".join(rows), config=self.config, data=self.data,
+               server=BINS["server"])
+            if adopted is not None:
+               self._adopted_markers = adopted
+               return {"state": "running", "preserved_markers": [
+                  str(adopted["pid_marker"]), str(adopted["socket_marker"])]}
          require(pid is not None and len(rows) == 1 and f"127.0.0.1:{self.port}" in rows[0].split()
                  and f"pid={pid}," in rows[0],
                  f"Unexpected listener on fixture port {self.port}: {rows}; expected PID {pid}.")
@@ -209,6 +257,25 @@ class Instance:
       return {"state": "stopped", "stale_markers": stale}
 
    def _verify_process(self, expectedPid=None):
+      if self._adopted_markers is not None and not self.pid.exists():
+         adopted = self._adopted_markers
+         pid = adopted["pid"]
+         require(adopted["pid_marker"].read_text(encoding="utf-8").strip() == pid
+                 and not adopted["pid_marker"].is_symlink()
+                 and not adopted["socket_marker"].is_symlink()
+                 and adopted["socket_marker"].is_socket(),
+                 "Preserved fixture markers changed during readiness verification.")
+         process = Path("/proc") / pid
+         require(process.stat().st_uid == os.getuid()
+                 and (process / "cmdline").read_bytes().split(b"\0")[:2]
+                 == [os.fsencode(BINS["server"]), os.fsencode(f"--defaults-file={self.config}")]
+                 and Path(os.readlink(process / "cwd")) == self.data,
+                 "Preserved fixture listener process identity changed.")
+         rows = listener(self.port).splitlines()
+         require(len(rows) == 1 and f"127.0.0.1:{self.port}" in rows[0].split()
+                 and f"pid={pid}," in rows[0],
+                 f"The loopback listener does not belong to preserved fixture PID {pid}: {rows}.")
+         return
       require(self.pid.is_file() and not self.pid.is_symlink(), "Missing fixture PID after startup.")
       pid = self.pid.read_text(encoding="utf-8").strip()
       require(pid.isascii() and pid.isdecimal() and int(pid) > 1, "Invalid fixture PID after startup.")

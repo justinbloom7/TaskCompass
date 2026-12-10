@@ -74,8 +74,7 @@ def verified_prewrite_identity_attempt(state_path):
    state = json.loads(state_path.read_text(encoding="utf-8"))
    record = state.get("steps", {}).get("7", {})
    require(state.get("milestone") == "1.4" and state.get("stage") == "E"
-           and record.get("status") == "FAIL" and record.get("possibleWriteStarted") is True
-           and record.get("port") == PORT and record.get("schema") == SCHEMA,
+           and record.get("status") == "FAIL" and record.get("possibleWriteStarted") is True,
            "Resume requires the preserved failed possible-write checkpoint.")
    name = record.get("evidenceDirectory", "")
    require(isinstance(name, str) and Path(name).name == name
@@ -83,6 +82,9 @@ def verified_prewrite_identity_attempt(state_path):
    evidence = EVIDENCE_ROOT / name
    require(evidence.is_dir() and not evidence.is_symlink(),
            "Failed attempt evidence is missing; preserve the checkpoint and stop.")
+   marker = json.loads((evidence / "fixture-marker.json").read_text(encoding="utf-8"))
+   require(marker.get("port") == PORT and marker.get("schema") == SCHEMA,
+           "Failed attempt evidence does not identify the approved isolated fixture; do not resume.")
    hashes = record.get("evidenceSha256")
    require(isinstance(hashes, dict) and hashes, "Failed attempt evidence hashes are missing.")
    actual_hashes = {}
@@ -120,6 +122,277 @@ def verified_prewrite_identity_attempt(state_path):
            and stage_checkpoint.get("evidenceDirectory") == name,
            "Prior evidence checkpoint differs; do not resume.")
    return state, record, evidence
+
+
+def verified_stale_revision_attempt(state_path):
+   """Accept only the preserved partial probe stopped by its stale revision."""
+   require(state_path.is_file() and not state_path.is_symlink(),
+           f"No safe Stage E checkpoint exists to continue: {state_path}.")
+   state = json.loads(state_path.read_text(encoding="utf-8"))
+   record = state.get("steps", {}).get("7", {})
+   require(state.get("milestone") == "1.4" and state.get("stage") == "E"
+           and record.get("status") == "FAIL" and record.get("possibleWriteStarted") is True,
+           "Continuation requires the preserved failed possible-write checkpoint.")
+   name = record.get("evidenceDirectory", "")
+   require(isinstance(name, str) and Path(name).name == name
+           and name.startswith("native-lifecycle-"), "Failed attempt evidence path is unsafe.")
+   evidence = EVIDENCE_ROOT / name
+   require(evidence.is_dir() and not evidence.is_symlink(),
+           "Failed attempt evidence is missing; preserve the checkpoint and stop.")
+   hashes = record.get("evidenceSha256")
+   require(isinstance(hashes, dict) and hashes, "Failed attempt evidence hashes are missing.")
+   actual_hashes = {}
+   for path in sorted(evidence.rglob("*")):
+      require(not path.is_symlink(), "Failed attempt evidence contains a link; preserve and stop.")
+      if path.is_file():
+         actual_hashes[path.relative_to(evidence).as_posix()] = sha256(path)
+   require(actual_hashes == hashes, "Failed attempt evidence changed; preserve and stop.")
+   marker = json.loads((evidence / "fixture-marker.json").read_text(encoding="utf-8"))
+   require(marker.get("port") == PORT and marker.get("schema") == SCHEMA,
+           "Failed attempt evidence does not identify the approved isolated fixture; do not continue.")
+   require((evidence / "probe.exit").read_bytes() == b"1\n"
+           and (evidence / "probe.stdout").read_bytes() == b""
+           and (evidence / "probe.stderr").read_bytes() ==
+              b"STOP: Record changed or is unavailable. Refresh before retrying.\n",
+           "Prior failure is not the exact stale-revision rejection; do not continue.")
+   before = evidence / "schema4-rows-before.sql"
+   after = evidence / "schema4-rows-after.sql"
+   row_checksum = before.with_suffix(before.suffix + ".sha256")
+   full_backup = evidence / "schema4-before.sql"
+   full_checksum = full_backup.with_suffix(full_backup.suffix + ".sha256")
+   require(before.is_file() and after.is_file() and row_checksum.is_file()
+           and sha256(before) == record.get("rowBackupSha256")
+           and row_checksum.read_text(encoding="utf-8").strip() == sha256(before)
+           and full_backup.is_file() and full_checksum.is_file()
+           and sha256(full_backup) == record.get("fullBackupSha256")
+           and full_checksum.read_text(encoding="utf-8").strip() == sha256(full_backup),
+           "Prior backup checksums do not match; do not continue.")
+   comparison = json.loads((evidence / "row-comparison.json").read_text(encoding="utf-8"))
+   partial_delta = {"Allocation": 2, "CommandRecord": 5, "LocalChange": 5, "Task": 1}
+   require(comparison.get("result") == "FAIL"
+           and comparison.get("actualAddedRows") == partial_delta
+           and comparison.get("preexistingRowsPreserved") is True,
+           "Prior row comparison differs from the known partial attempt; do not continue.")
+   require(comparison.get("probeExit") == 1 and comparison.get("port") == PORT
+           and comparison.get("schema") == SCHEMA,
+           "Prior row comparison has the wrong operation identity; do not continue.")
+   stage_checkpoint = json.loads((evidence / "stage-e-checkpoint.json").read_text(encoding="utf-8"))
+   require(stage_checkpoint.get("status") == "FAIL"
+           and stage_checkpoint.get("runId") == record.get("runId")
+           and stage_checkpoint.get("possibleWriteStarted") is True
+           and stage_checkpoint.get("evidenceDirectory") == name,
+           "Prior evidence checkpoint differs; do not continue.")
+   return state, record, evidence
+
+
+def verified_daily_receipt_failure_attempt(state_path):
+   """Accept only the preserved schema-4 daily-receipt rejection attempt."""
+   require(state_path.is_file() and not state_path.is_symlink(),
+           f"No safe Stage E checkpoint exists to continue: {state_path}.")
+   state = json.loads(state_path.read_text(encoding="utf-8"))
+   record = state.get("steps", {}).get("7", {})
+   require(state.get("milestone") == "1.4" and state.get("stage") == "E"
+           and record.get("status") == "FAIL" and record.get("possibleWriteStarted") is True,
+           "Continuation requires the preserved failed possible-write checkpoint.")
+   name = record.get("evidenceDirectory", "")
+   require(isinstance(name, str) and Path(name).name == name
+           and name.startswith("native-lifecycle-"), "Failed attempt evidence path is unsafe.")
+   evidence = EVIDENCE_ROOT / name
+   require(evidence.is_dir() and not evidence.is_symlink(),
+           "Failed attempt evidence is missing; preserve the checkpoint and stop.")
+   hashes = record.get("evidenceSha256")
+   require(isinstance(hashes, dict) and hashes, "Failed attempt evidence hashes are missing.")
+   actual_hashes = {}
+   for path in sorted(evidence.rglob("*")):
+      require(not path.is_symlink(), "Failed attempt evidence contains a link; preserve and stop.")
+      if path.is_file():
+         actual_hashes[path.relative_to(evidence).as_posix()] = sha256(path)
+   require(actual_hashes == hashes, "Failed attempt evidence changed; preserve and stop.")
+   marker = json.loads((evidence / "fixture-marker.json").read_text(encoding="utf-8"))
+   require(marker.get("port") == PORT and marker.get("schema") == SCHEMA,
+           "Failed attempt evidence does not identify the approved isolated fixture; do not continue.")
+   require((evidence / "probe.exit").read_bytes() == b"1\n"
+           and (evidence / "probe.stdout").read_bytes() == b""
+           and (evidence / "probe.stderr").read_bytes() ==
+              b"STOP: Daily receipts require a schema-3 task.\n",
+           "Prior failure is not the exact daily-receipt rejection; do not continue.")
+   before = evidence / "schema4-rows-before.sql"
+   after = evidence / "schema4-rows-after.sql"
+   row_checksum = before.with_suffix(before.suffix + ".sha256")
+   full_backup = evidence / "schema4-before.sql"
+   full_checksum = full_backup.with_suffix(full_backup.suffix + ".sha256")
+   require(before.is_file() and after.is_file() and row_checksum.is_file()
+           and sha256(before) == record.get("rowBackupSha256")
+           and row_checksum.read_text(encoding="utf-8").strip() == sha256(before)
+           and full_backup.is_file() and full_checksum.is_file()
+           and sha256(full_backup) == record.get("fullBackupSha256")
+           and full_checksum.read_text(encoding="utf-8").strip() == sha256(full_backup),
+           "Prior backup checksums do not match; do not continue.")
+   comparison = json.loads((evidence / "row-comparison.json").read_text(encoding="utf-8"))
+   partial_delta = {"Allocation": 3, "CommandRecord": 6, "LocalChange": 6, "Task": 1}
+   require(comparison.get("result") == "FAIL"
+           and comparison.get("actualAddedRows") == partial_delta
+           and comparison.get("preexistingRowsPreserved") is True
+           and comparison.get("probeExit") == 1 and comparison.get("port") == PORT
+           and comparison.get("schema") == SCHEMA,
+           "Prior row comparison differs from the known partial daily-receipt attempt; do not continue.")
+   stage_checkpoint = json.loads((evidence / "stage-e-checkpoint.json").read_text(encoding="utf-8"))
+   require(stage_checkpoint.get("status") == "FAIL"
+           and stage_checkpoint.get("runId") == record.get("runId")
+           and stage_checkpoint.get("possibleWriteStarted") is True
+           and stage_checkpoint.get("evidenceDirectory") == name,
+           "Prior evidence checkpoint differs; do not continue.")
+   return state, record, evidence
+
+
+def verified_completion_redo_crash_attempt(state_path):
+   """Accept only the exact preserved SIGSEGV after completion undo/redo writes."""
+   require(state_path.is_file() and not state_path.is_symlink(),
+           f"No safe Stage E checkpoint exists to continue: {state_path}.")
+   state = json.loads(state_path.read_text(encoding="utf-8"))
+   record = state.get("steps", {}).get("7", {})
+   require(state.get("milestone") == "1.4" and state.get("stage") == "E"
+           and record.get("status") == "FAIL" and record.get("possibleWriteStarted") is True,
+           "Continuation requires the preserved failed possible-write checkpoint.")
+   name = record.get("evidenceDirectory", "")
+   require(isinstance(name, str) and Path(name).name == name
+           and name.startswith("native-lifecycle-"), "Failed attempt evidence path is unsafe.")
+   evidence = EVIDENCE_ROOT / name
+   require(evidence.is_dir() and not evidence.is_symlink(),
+           "Failed attempt evidence is missing; preserve it and stop.")
+   hashes = record.get("evidenceSha256")
+   require(isinstance(hashes, dict) and hashes, "Failed attempt evidence hashes are missing.")
+   actual_hashes = {}
+   for path in sorted(evidence.rglob("*")):
+      require(not path.is_symlink(), "Failed attempt evidence contains a link; preserve and stop.")
+      if path.is_file():
+         actual_hashes[path.relative_to(evidence).as_posix()] = sha256(path)
+   require(actual_hashes == hashes, "Failed attempt evidence changed; preserve and stop.")
+   marker = json.loads((evidence / "fixture-marker.json").read_text(encoding="utf-8"))
+   require(marker == {"port": PORT, "schema": SCHEMA,
+                      "datadir": str(FIXTURE_PARENT / str(PORT) / "data")},
+           "Failed attempt evidence identifies a different fixture; do not continue.")
+   require((evidence / "probe.exit").read_bytes() == b"-11\n"
+           and (evidence / "probe.stdout").read_bytes() == b""
+           and (evidence / "probe.stderr").read_bytes() == b"",
+           "Prior failure is not the exact empty-output SIGSEGV checkpoint; do not continue.")
+   before = evidence / "schema4-rows-before.sql"
+   after = evidence / "schema4-rows-after.sql"
+   row_checksum = before.with_suffix(before.suffix + ".sha256")
+   full_backup = evidence / "schema4-before.sql"
+   full_checksum = full_backup.with_suffix(full_backup.suffix + ".sha256")
+   require(before.is_file() and after.is_file() and row_checksum.is_file()
+           and sha256(before) == record.get("rowBackupSha256")
+           and row_checksum.read_text(encoding="utf-8").strip() == sha256(before)
+           and full_backup.is_file() and full_checksum.is_file()
+           and sha256(full_backup) == record.get("fullBackupSha256")
+           and full_checksum.read_text(encoding="utf-8").strip() == sha256(full_backup),
+           "Prior backup checksums do not match; do not continue.")
+   comparison = json.loads((evidence / "row-comparison.json").read_text(encoding="utf-8"))
+   partial_delta = {"Allocation": 1, "CommandRecord": 3, "LocalChange": 3,
+                    "Task": 1, "WorkEntry": 1}
+   combined_delta = {"Allocation": 3, "CommandRecord": 9, "LocalChange": 9,
+                     "Task": 1, "WorkEntry": 1}
+   observed_delta = row_counts(inserted_rows(after) - inserted_rows(before))
+   require(comparison.get("result") == "FAIL" and comparison.get("probeExit") == -11
+           and comparison.get("port") == PORT and comparison.get("schema") == SCHEMA
+           and comparison.get("actualAddedRows") == partial_delta
+           and dict(sorted(observed_delta.items())) == partial_delta
+           and comparison.get("combinedAddedRows") == combined_delta
+           and comparison.get("preexistingRowsPreservedFromOriginalProbeBaseline") is True,
+           "Preserved SIGSEGV row delta differs from the known completion/undo/redo writes; do not continue.")
+   prior_checkpoint_path = evidence / "prior-checkpoint.json"
+   require(prior_checkpoint_path.is_file() and not prior_checkpoint_path.is_symlink(),
+           "Original lifecycle checkpoint is missing; do not continue.")
+   original_state, original_record, original_evidence = verified_daily_receipt_failure_attempt(
+      prior_checkpoint_path)
+   require(original_record.get("runId") == "20261210T040222Z-54190"
+           and original_evidence.name == "native-lifecycle-20261210T040222Z-54190",
+           "Embedded checkpoint is not the known daily-receipt failure; do not continue.")
+   require_same_row_baseline(before, original_evidence / "schema4-rows-after.sql")
+   original_rows = inserted_rows(original_evidence / "schema4-rows-before.sql")
+   combined_observed = row_counts(inserted_rows(after) - original_rows)
+   require(dict(sorted(combined_observed.items())) == combined_delta,
+           "Preserved combined row snapshot differs from the recorded crash delta; do not continue.")
+   stage_checkpoint = json.loads((evidence / "stage-e-checkpoint.json").read_text(encoding="utf-8"))
+   require(stage_checkpoint.get("status") == "FAIL"
+           and stage_checkpoint.get("runId") == record.get("runId")
+           and stage_checkpoint.get("possibleWriteStarted") is True
+           and stage_checkpoint.get("evidenceDirectory") == name,
+           "Prior evidence checkpoint differs; do not continue.")
+   return state, record, evidence, original_evidence
+
+
+def verified_missing_task_continuation_attempt(state_path):
+   """Accept only the exact no-write failure caused by a wrong continuation run ID."""
+   require(state_path.is_file() and not state_path.is_symlink(),
+           f"No safe Stage E checkpoint exists to continue: {state_path}.")
+   state = json.loads(state_path.read_text(encoding="utf-8"))
+   record = state.get("steps", {}).get("7", {})
+   require(state.get("milestone") == "1.4" and state.get("stage") == "E"
+           and record.get("status") == "FAIL" and record.get("possibleWriteStarted") is True,
+           "Continuation requires the preserved failed possible-write checkpoint.")
+   name = record.get("evidenceDirectory", "")
+   require(isinstance(name, str) and Path(name).name == name
+           and name.startswith("native-lifecycle-"), "Failed attempt evidence path is unsafe.")
+   evidence = EVIDENCE_ROOT / name
+   require(evidence.is_dir() and not evidence.is_symlink(),
+           "Failed attempt evidence is missing; preserve it and stop.")
+   hashes = record.get("evidenceSha256")
+   require(isinstance(hashes, dict) and hashes, "Failed attempt evidence hashes are missing.")
+   actual_hashes = {}
+   for path in sorted(evidence.rglob("*")):
+      require(not path.is_symlink(), "Failed attempt evidence contains a link; preserve and stop.")
+      if path.is_file():
+         actual_hashes[path.relative_to(evidence).as_posix()] = sha256(path)
+   require(actual_hashes == hashes, "Failed attempt evidence changed; preserve and stop.")
+   marker = json.loads((evidence / "fixture-marker.json").read_text(encoding="utf-8"))
+   require(marker == {"port": PORT, "schema": SCHEMA,
+                      "datadir": str(FIXTURE_PARENT / str(PORT) / "data")},
+           "Failed attempt evidence identifies a different fixture; do not continue.")
+   require((evidence / "probe.exit").read_bytes() == b"1\n"
+           and (evidence / "probe.stdout").read_bytes() == b""
+           and (evidence / "probe.stderr").read_bytes() ==
+              b"STOP: Preserved partial lifecycle Task is missing or has an unexpected state.\n",
+           "Prior failure is not the exact missing-Task pre-write rejection; do not continue.")
+   before = evidence / "schema4-rows-before.sql"
+   after = evidence / "schema4-rows-after.sql"
+   row_checksum = before.with_suffix(before.suffix + ".sha256")
+   full_backup = evidence / "schema4-before.sql"
+   full_checksum = full_backup.with_suffix(full_backup.suffix + ".sha256")
+   require(before.is_file() and after.is_file() and row_checksum.is_file()
+           and sha256(before) == record.get("rowBackupSha256")
+           and row_checksum.read_text(encoding="utf-8").strip() == sha256(before)
+           and full_backup.is_file() and full_checksum.is_file()
+           and sha256(full_backup) == record.get("fullBackupSha256")
+           and full_checksum.read_text(encoding="utf-8").strip() == sha256(full_backup)
+           and before.read_bytes() == after.read_bytes(),
+           "The failed attempt backups do not prove an unchanged fixture; do not continue.")
+   comparison = json.loads((evidence / "row-comparison.json").read_text(encoding="utf-8"))
+   require(comparison.get("result") == "FAIL" and comparison.get("probeExit") == 1
+           and comparison.get("port") == PORT and comparison.get("schema") == SCHEMA
+           and comparison.get("actualAddedRows") == {}
+           and comparison.get("preexistingRowsPreserved") is True
+           and comparison.get("combinedAddedRows") == {
+              "Allocation": 3, "CommandRecord": 9, "LocalChange": 9, "Task": 1, "WorkEntry": 1}
+           and not row_counts(inserted_rows(after) - inserted_rows(before)),
+           "Preserved no-write row comparison differs; do not continue.")
+   prior_checkpoint_path = evidence / "prior-checkpoint.json"
+   require(prior_checkpoint_path.is_file() and not prior_checkpoint_path.is_symlink(),
+           "Prior completion/undo/redo checkpoint is missing; do not continue.")
+   _prior_state, prior_record, prior_evidence, original_evidence = \
+      verified_completion_redo_crash_attempt(prior_checkpoint_path)
+   require(prior_record.get("runId") == "20261210T070151Z-58711"
+           and prior_evidence.name == "native-lifecycle-20261210T070151Z-58711",
+           "Embedded checkpoint is not the known completion/undo/redo crash; do not continue.")
+   require_same_row_baseline(before, prior_evidence / "schema4-rows-after.sql")
+   stage_checkpoint = json.loads((evidence / "stage-e-checkpoint.json").read_text(encoding="utf-8"))
+   require(stage_checkpoint.get("status") == "FAIL"
+           and stage_checkpoint.get("runId") == record.get("runId")
+           and stage_checkpoint.get("possibleWriteStarted") is True
+           and stage_checkpoint.get("evidenceDirectory") == name,
+           "Prior evidence checkpoint differs; do not continue.")
+   return state, record, evidence, original_evidence
 
 
 def require_same_row_baseline(current_path, prior_path):
@@ -235,17 +508,33 @@ def main(argv=None):
                        help="run the one approved isolated port 34152 lifecycle probe")
    parser.add_argument("--resume-after-prewrite-identity-rejection", action="store_true",
                        help="resume only after verifying the preserved exact pre-write identity rejection")
+   parser.add_argument("--execute-new-after-verified-partial-failure", action="store_true",
+                       help="start a new operation only after verifying the preserved partial stale-revision failure")
+   parser.add_argument("--continue-after-verified-daily-receipt-failure", action="store_true",
+                       help="continue only the remaining lifecycle after verifying the preserved schema-4 daily receipt failure")
+   parser.add_argument("--continue-after-verified-completion-redo-crash", action="store_true",
+                       help="continue only after verifying the exact preserved completion/undo/redo crash state")
+   parser.add_argument("--resume-after-verified-missing-task-continuation", action="store_true",
+                       help="resume after verifying the exact no-write missing-Task continuation rejection")
    parser.add_argument("--inspect-native", action="store_true",
                        help="perform read-only inspection of a prior RUNNING/FAIL attempt")
    parser.add_argument("--remember-credentials", action="store_true",
                        help="save prompted owner-selected credentials in Linux Secret Service")
    options = parser.parse_args(argv)
    require(sum((options.execute_native, options.inspect_native,
-                options.resume_after_prewrite_identity_rejection)) == 1,
-           "Choose exactly one native execution, verified resume, or inspection mode.")
+                options.resume_after_prewrite_identity_rejection,
+                options.execute_new_after_verified_partial_failure,
+                options.continue_after_verified_daily_receipt_failure,
+                options.continue_after_verified_completion_redo_crash,
+                options.resume_after_verified_missing_task_continuation)) == 1,
+           "Choose exactly one native execution, verified continuation, or inspection mode.")
    if options.inspect_native:
       return inspect_native_attempt(options.remember_credentials)
-   require(options.execute_native or options.resume_after_prewrite_identity_rejection,
+   require(options.execute_native or options.resume_after_prewrite_identity_rejection
+           or options.execute_new_after_verified_partial_failure
+           or options.continue_after_verified_daily_receipt_failure
+           or options.continue_after_verified_completion_redo_crash
+           or options.resume_after_verified_missing_task_continuation,
            "This command performs one native database probe; obtain separate owner approval first.")
    require(sys.platform == "linux" and not os.environ.get("MSYSTEM"),
            "Run from native Linux, not Windows or MSYS2.")
@@ -255,8 +544,26 @@ def main(argv=None):
            f"Build the focused native probe first: {PROBE}.")
    state_path = EVIDENCE_ROOT / "results.json"
    prior_state = prior_record = prior_evidence = None
+   prior_rows_path = None
+   original_probe_evidence = None
    if options.resume_after_prewrite_identity_rejection:
       prior_state, prior_record, prior_evidence = verified_prewrite_identity_attempt(state_path)
+      prior_rows_path = prior_evidence / "schema4-rows-before.sql"
+   elif options.execute_new_after_verified_partial_failure:
+      prior_state, prior_record, prior_evidence = verified_stale_revision_attempt(state_path)
+      prior_rows_path = prior_evidence / "schema4-rows-after.sql"
+   elif options.continue_after_verified_daily_receipt_failure:
+      prior_state, prior_record, prior_evidence = verified_daily_receipt_failure_attempt(state_path)
+      prior_rows_path = prior_evidence / "schema4-rows-after.sql"
+      original_probe_evidence = prior_evidence
+   elif options.continue_after_verified_completion_redo_crash:
+      prior_state, prior_record, prior_evidence, original_probe_evidence = \
+         verified_completion_redo_crash_attempt(state_path)
+      prior_rows_path = prior_evidence / "schema4-rows-after.sql"
+   elif options.resume_after_verified_missing_task_continuation:
+      prior_state, prior_record, prior_evidence, original_probe_evidence = \
+         verified_missing_task_continuation_attempt(state_path)
+      prior_rows_path = prior_evidence / "schema4-rows-after.sql"
    else:
       require(not state_path.exists() and not state_path.is_symlink(),
               f"Stage E Linux Step 7 already has a checkpoint; inspect and preserve it: {state_path}.")
@@ -332,7 +639,18 @@ def main(argv=None):
               f"Live identity differs for {account} on port {PORT}.")
       return observed
 
-   mode_text = "verified pre-write continuation" if prior_record else "native fixture probe"
+   if options.execute_new_after_verified_partial_failure:
+      mode_text = "verified new additive probe after a preserved partial failure"
+   elif options.continue_after_verified_daily_receipt_failure:
+      mode_text = "verified lifecycle continuation after preserved schema-4 daily receipt failure"
+   elif options.continue_after_verified_completion_redo_crash:
+      mode_text = "verified continuation after preserved completion undo/redo crash"
+   elif options.resume_after_verified_missing_task_continuation:
+      mode_text = "verified no-write continuation resume after preserved missing-Task rejection"
+   elif prior_record:
+      mode_text = "verified pre-write continuation"
+   else:
+      mode_text = "native fixture probe"
    print(f"Milestone 1.4, Stage E, Step 7: preflighting {mode_text} credentials on port 34152.", flush=True)
    try:
       secrets = credential_store.preflight(
@@ -359,7 +677,7 @@ def main(argv=None):
    require(before, "Row-only backup contains no rows; do not start the lifecycle probe.")
    prior_attempts = []
    if prior_record is not None:
-      require_same_row_baseline(rows_before_path, prior_evidence / "schema4-rows-before.sql")
+      require_same_row_baseline(rows_before_path, prior_rows_path)
       write_text(EVIDENCE / "prior-checkpoint.json",
                  json.dumps(prior_state, indent=2, sort_keys=True) + "\n")
       prior_attempts = list(prior_record.get("priorAttempts", [])) + [prior_record]
@@ -392,10 +710,25 @@ def main(argv=None):
       "TASKCOMPASS_PHASE14_EXPECTED_PORT": str(PORT),
       "TASKCOMPASS_PHASE14_EXPECTED_DATADIR": str(fixture.data),
       "TASKCOMPASS_PHASE14_EXPECTED_SERVER_PREFIX": expected_identity[5],
-      "TASKCOMPASS_PHASE14_STAGE_E_RUN_ID": stamp,
+      "TASKCOMPASS_PHASE14_STAGE_E_RUN_ID": (original_probe_evidence.name.removeprefix("native-lifecycle-")
+         if (options.continue_after_verified_daily_receipt_failure
+             or options.continue_after_verified_completion_redo_crash
+             or options.resume_after_verified_missing_task_continuation) else stamp),
    })
-   print("Step 7: executing one schema 4 rollback and lifecycle probe; no restore or cleanup will follow.",
-         flush=True)
+   if options.continue_after_verified_daily_receipt_failure:
+      environment["TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_DAILY_RECEIPT"] = "1"
+   if (options.continue_after_verified_completion_redo_crash
+       or options.resume_after_verified_missing_task_continuation):
+      environment["TASKCOMPASS_PHASE14_STAGE_E_CONTINUE_COMPLETION_REDO"] = "1"
+   if (options.continue_after_verified_daily_receipt_failure
+       or options.continue_after_verified_completion_redo_crash
+       or options.resume_after_verified_missing_task_continuation):
+      operation_run_id = original_probe_evidence.name.removeprefix("native-lifecycle-")
+      print(f"Step 7: continuing remaining lifecycle operations for run {operation_run_id}; "
+            "no earlier commands will be replayed.", flush=True)
+   else:
+      print("Step 7: executing one schema 4 rollback and lifecycle probe; no restore or cleanup will follow.",
+            flush=True)
    result = subprocess.run([str(PROBE)], cwd=REPO, env=environment,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
    secret_values = (secrets[MIGRATOR].encode("utf-8"), secrets[READER].encode("utf-8"))
@@ -418,14 +751,50 @@ def main(argv=None):
    delta = collections.Counter()
    for (table, _row), count in (after - before).items():
       delta[table] += count
-   expected_delta = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
-                                         "CommandRecord": 16, "LocalChange": 16})
-   passed = result.returncode == 0 and preserved and delta == expected_delta
+   expected_delta = (collections.Counter({"Task": 1, "Allocation": 3, "WorkEntry": 2,
+                                          "CommandRecord": 10, "LocalChange": 10})
+                     if options.continue_after_verified_daily_receipt_failure else
+                     collections.Counter({"Task": 1, "Allocation": 3, "WorkEntry": 1,
+                                          "CommandRecord": 7, "LocalChange": 7})
+                     if (options.continue_after_verified_completion_redo_crash
+                         or options.resume_after_verified_missing_task_continuation) else
+                     collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                                          "CommandRecord": 16, "LocalChange": 16}))
+   combined_delta = collections.Counter()
+   combined_preserved = True
+   if (options.continue_after_verified_daily_receipt_failure
+       or options.continue_after_verified_completion_redo_crash
+       or options.resume_after_verified_missing_task_continuation):
+      original_rows = inserted_rows(original_probe_evidence / "schema4-rows-before.sql")
+      combined_preserved = all(after[row] >= count for row, count in original_rows.items())
+      for (table, _row), count in (after - original_rows).items():
+         combined_delta[table] += count
+   expected_combined = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                                             "CommandRecord": 16, "LocalChange": 16})
+   combined_passed = (not (options.continue_after_verified_daily_receipt_failure
+                           or options.continue_after_verified_completion_redo_crash
+                           or options.resume_after_verified_missing_task_continuation)
+                      or (combined_preserved and combined_delta == expected_combined))
+   passed = result.returncode == 0 and preserved and delta == expected_delta and combined_passed
    summary = {"result": "PASS" if passed else "FAIL", "milestone": "1.4", "stage": "E",
               "step": 7, "port": PORT, "schema": SCHEMA, "runId": stamp,
+              "operationRunId": (prior_record["runId"]
+                                 if options.continue_after_verified_daily_receipt_failure else
+                                 original_probe_evidence.name.removeprefix("native-lifecycle-")
+                                 if (options.continue_after_verified_completion_redo_crash
+                                     or options.resume_after_verified_missing_task_continuation) else stamp),
               "probeExit": result.returncode, "preexistingRowsPreserved": preserved,
               "actualAddedRows": dict(sorted(delta.items())),
               "expectedAddedRows": dict(sorted(expected_delta.items())),
+              "combinedAddedRows": (dict(sorted(combined_delta.items()))
+                                    if (options.continue_after_verified_daily_receipt_failure
+                                        or options.continue_after_verified_completion_redo_crash
+                                        or options.resume_after_verified_missing_task_continuation) else None),
+              "expectedCombinedAddedRows": (dict(sorted(expected_combined.items()))
+                                            if (options.continue_after_verified_daily_receipt_failure
+                                                or options.continue_after_verified_completion_redo_crash
+                                                or options.resume_after_verified_missing_task_continuation) else None),
+              "preexistingRowsPreservedFromOriginalProbeBaseline": combined_preserved,
               "evidenceDirectory": str(EVIDENCE)}
    write_text(EVIDENCE / "row-comparison.json", json.dumps(summary, indent=2) + "\n")
    write_text(EVIDENCE / "stage-e-checkpoint.json", json.dumps(
@@ -441,6 +810,12 @@ def main(argv=None):
                            "priorAttempts": prior_attempts}
    write_text(state_path, json.dumps(state, indent=2, sort_keys=True) + "\n")
    if not passed:
+      diagnostic = stderr.decode("utf-8", errors="replace").strip()
+      if diagnostic:
+         print(f"Lifecycle probe diagnostic (exit {result.returncode}): {diagnostic}",
+               file=sys.stderr, flush=True)
+      print(f"Observed row additions: {json.dumps(dict(sorted(delta.items())), sort_keys=True)}",
+            file=sys.stderr, flush=True)
       print("STOP: preserve fixture/evidence; do not replay or clean up after a possible write.",
             file=sys.stderr)
       return 1
