@@ -35,7 +35,8 @@ void identity(QSqlDatabase database) {
    const auto expectedData = QDir::cleanPath(QDir::fromNativeSeparators(
       environment.value("TASKCOMPASS_PHASE14_EXPECTED_DATADIR")));
    const auto versionPrefix = environment.value("TASKCOMPASS_PHASE14_EXPECTED_SERVER_PREFIX");
-   require(validPort && expectedPort == 34142 && !expectedData.isEmpty() && !versionPrefix.isEmpty(),
+   require(validPort && (expectedPort == 34142 || expectedPort == 34152)
+           && !expectedData.isEmpty() && !versionPrefix.isEmpty(),
            "Explicit isolated fixture port, datadir and server version are required.");
    QSqlQuery query(database);
    require(query.exec("SELECT DATABASE(),CURRENT_USER(),@@port,@@datadir,VERSION(),@@foreign_key_checks,"

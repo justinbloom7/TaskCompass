@@ -18,6 +18,11 @@ SPEC.loader.exec_module(RUNNER)
 
 
 class StageEValidationPackageTests(unittest.TestCase):
+   def test_lifecycle_probe_identity_guard_accepts_only_approved_linux_and_windows_ports(self):
+      probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
+      self.assertIn("expectedPort == 34142 || expectedPort == 34152", probe)
+      self.assertIn("Explicit isolated fixture port, datadir and server version are required", probe)
+
    def test_seven_numbered_wrappers_are_self_contained_and_match_step_numbers(self):
       wrappers = sorted((ROOT / "scripts/phase14/stage-e").glob("[0-9][0-9]-windows-*.sh"))
       self.assertEqual(len(wrappers), 7)

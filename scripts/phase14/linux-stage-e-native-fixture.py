@@ -41,6 +41,12 @@ def load_helper(name, path):
    return module
 
 
+def configure_database_adapter(db):
+   """Pin the shared Phase 1.3 adapter to the approved Stage E schema."""
+   db.SCHEMA = SCHEMA
+   return db
+
+
 def sha256(path):
    return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -59,6 +65,68 @@ def row_counts(rows):
    for (table, _line), count in rows.items():
       totals[table] += count
    return totals
+
+
+def verified_prewrite_identity_attempt(state_path):
+   """Accept only the preserved, proven read-only identity-gate failure."""
+   require(state_path.is_file() and not state_path.is_symlink(),
+           f"No safe Stage E checkpoint exists to resume: {state_path}.")
+   state = json.loads(state_path.read_text(encoding="utf-8"))
+   record = state.get("steps", {}).get("7", {})
+   require(state.get("milestone") == "1.4" and state.get("stage") == "E"
+           and record.get("status") == "FAIL" and record.get("possibleWriteStarted") is True
+           and record.get("port") == PORT and record.get("schema") == SCHEMA,
+           "Resume requires the preserved failed possible-write checkpoint.")
+   name = record.get("evidenceDirectory", "")
+   require(isinstance(name, str) and Path(name).name == name
+           and name.startswith("native-lifecycle-"), "Failed attempt evidence path is unsafe.")
+   evidence = EVIDENCE_ROOT / name
+   require(evidence.is_dir() and not evidence.is_symlink(),
+           "Failed attempt evidence is missing; preserve the checkpoint and stop.")
+   hashes = record.get("evidenceSha256")
+   require(isinstance(hashes, dict) and hashes, "Failed attempt evidence hashes are missing.")
+   actual_hashes = {}
+   for path in sorted(evidence.rglob("*")):
+      require(not path.is_symlink(), "Failed attempt evidence contains a link; preserve and stop.")
+      if path.is_file():
+         actual_hashes[path.relative_to(evidence).as_posix()] = sha256(path)
+   require(actual_hashes == hashes, "Failed attempt evidence changed; preserve and stop.")
+   require((evidence / "probe.exit").read_bytes() == b"1\n"
+           and (evidence / "probe.stdout").read_bytes() == b""
+           and (evidence / "probe.stderr").read_bytes() ==
+              b"STOP: Explicit isolated fixture port, datadir and server version are required.\n",
+           "Prior failure is not the exact pre-write identity-gate rejection; do not resume.")
+   before = evidence / "schema4-rows-before.sql"
+   after = evidence / "schema4-rows-after.sql"
+   checksum = before.with_suffix(before.suffix + ".sha256")
+   full_backup = evidence / "schema4-before.sql"
+   full_checksum = full_backup.with_suffix(full_backup.suffix + ".sha256")
+   require(before.is_file() and after.is_file() and checksum.is_file()
+           and sha256(before) == record.get("rowBackupSha256")
+           and checksum.read_text(encoding="utf-8").strip() == sha256(before)
+           and full_backup.is_file() and full_checksum.is_file()
+           and sha256(full_backup) == record.get("fullBackupSha256")
+           and full_checksum.read_text(encoding="utf-8").strip() == sha256(full_backup)
+           and before.read_bytes() == after.read_bytes(),
+           "Prior before/after row backups do not prove an unchanged fixture; do not resume.")
+   comparison = json.loads((evidence / "row-comparison.json").read_text(encoding="utf-8"))
+   require(comparison.get("result") == "FAIL" and comparison.get("actualAddedRows") == {}
+           and comparison.get("preexistingRowsPreserved") is True,
+           "Prior row comparison does not prove the exact empty delta; do not resume.")
+   stage_checkpoint = json.loads((evidence / "stage-e-checkpoint.json").read_text(encoding="utf-8"))
+   require(stage_checkpoint.get("status") == "FAIL"
+           and stage_checkpoint.get("runId") == record.get("runId")
+           and stage_checkpoint.get("possibleWriteStarted") is True
+           and stage_checkpoint.get("evidenceDirectory") == name,
+           "Prior evidence checkpoint differs; do not resume.")
+   return state, record, evidence
+
+
+def require_same_row_baseline(current_path, prior_path):
+   current = inserted_rows(current_path)
+   prior = inserted_rows(prior_path)
+   require(bool(prior) and current == prior,
+           "Current fixture rows differ from the preserved pre-write baseline; do not resume.")
 
 
 def write_text(path, value):
@@ -91,7 +159,8 @@ def inspect_native_attempt(remember_credentials=False):
 
    require(FIXTURE_PARENT.is_dir() and not FIXTURE_PARENT.is_symlink(),
            f"Existing isolated fixture parent is missing or unsafe: {FIXTURE_PARENT}.")
-   db = load_helper("phase14_stage_e_linux_db_inspect", REPO / "scripts/phase13/linux-db-validation.py")
+   db = configure_database_adapter(load_helper(
+      "phase14_stage_e_linux_db_inspect", REPO / "scripts/phase13/linux-db-validation.py"))
    grants = load_helper("phase14_stage_e_provision_inspect", REPO / "scripts/phase14/ProvisionFixture.py")
    credential_module = load_helper("phase14_stage_e_credentials_inspect", STORE)
    fixture = db.Instance(FIXTURE_PARENT.resolve(strict=True), PORT)
@@ -164,16 +233,19 @@ def main(argv=None):
    parser = argparse.ArgumentParser(description=__doc__)
    parser.add_argument("--execute-native", action="store_true",
                        help="run the one approved isolated port 34152 lifecycle probe")
+   parser.add_argument("--resume-after-prewrite-identity-rejection", action="store_true",
+                       help="resume only after verifying the preserved exact pre-write identity rejection")
    parser.add_argument("--inspect-native", action="store_true",
                        help="perform read-only inspection of a prior RUNNING/FAIL attempt")
    parser.add_argument("--remember-credentials", action="store_true",
                        help="save prompted owner-selected credentials in Linux Secret Service")
    options = parser.parse_args(argv)
-   require(not (options.execute_native and options.inspect_native),
-           "Choose either --execute-native or --inspect-native, not both.")
+   require(sum((options.execute_native, options.inspect_native,
+                options.resume_after_prewrite_identity_rejection)) == 1,
+           "Choose exactly one native execution, verified resume, or inspection mode.")
    if options.inspect_native:
       return inspect_native_attempt(options.remember_credentials)
-   require(options.execute_native,
+   require(options.execute_native or options.resume_after_prewrite_identity_rejection,
            "This command performs one native database probe; obtain separate owner approval first.")
    require(sys.platform == "linux" and not os.environ.get("MSYSTEM"),
            "Run from native Linux, not Windows or MSYS2.")
@@ -182,10 +254,15 @@ def main(argv=None):
    require(PROBE.is_file() and os.access(PROBE, os.X_OK),
            f"Build the focused native probe first: {PROBE}.")
    state_path = EVIDENCE_ROOT / "results.json"
-   require(not state_path.exists() and not state_path.is_symlink(),
-           f"Stage E Linux Step 7 already has a checkpoint; inspect and preserve it: {state_path}.")
+   prior_state = prior_record = prior_evidence = None
+   if options.resume_after_prewrite_identity_rejection:
+      prior_state, prior_record, prior_evidence = verified_prewrite_identity_attempt(state_path)
+   else:
+      require(not state_path.exists() and not state_path.is_symlink(),
+              f"Stage E Linux Step 7 already has a checkpoint; inspect and preserve it: {state_path}.")
 
-   db = load_helper("phase14_stage_e_linux_db", REPO / "scripts/phase13/linux-db-validation.py")
+   db = configure_database_adapter(load_helper(
+      "phase14_stage_e_linux_db", REPO / "scripts/phase13/linux-db-validation.py"))
    grants = load_helper("phase14_stage_e_provision", REPO / "scripts/phase14/ProvisionFixture.py")
    credential_module = load_helper("phase14_stage_e_credentials", STORE)
    fixture = db.Instance(FIXTURE_PARENT.resolve(strict=True), PORT)
@@ -255,8 +332,8 @@ def main(argv=None):
               f"Live identity differs for {account} on port {PORT}.")
       return observed
 
-   print("Milestone 1.4, Stage E, Step 7: preflighting isolated Linux fixture credentials on port 34152.",
-         flush=True)
+   mode_text = "verified pre-write continuation" if prior_record else "native fixture probe"
+   print(f"Milestone 1.4, Stage E, Step 7: preflighting {mode_text} credentials on port 34152.", flush=True)
    try:
       secrets = credential_store.preflight(
          f"TaskCompass-Milestone-1.4-Stage-E-port-{PORT}", accounts, identify,
@@ -271,7 +348,6 @@ def main(argv=None):
       stored = expected_writer_grants if account == MIGRATOR else expected_reader_grants
       require(observed == stored, f"Live grants differ for {account} on port {PORT}; no write was attempted.")
 
-   state = {"milestone": "1.4", "stage": "E", "steps": {}}
    backup = EVIDENCE / "schema4-before.sql"
    rows_before_path = EVIDENCE / "schema4-rows-before.sql"
    for destination, rows_only in ((backup, False), (rows_before_path, True)):
@@ -281,16 +357,28 @@ def main(argv=None):
               f"Fixture backup is empty; do not start the lifecycle probe: {destination}.")
    before = inserted_rows(rows_before_path)
    require(before, "Row-only backup contains no rows; do not start the lifecycle probe.")
+   prior_attempts = []
+   if prior_record is not None:
+      require_same_row_baseline(rows_before_path, prior_evidence / "schema4-rows-before.sql")
+      write_text(EVIDENCE / "prior-checkpoint.json",
+                 json.dumps(prior_state, indent=2, sort_keys=True) + "\n")
+      prior_attempts = list(prior_record.get("priorAttempts", [])) + [prior_record]
    write_text(EVIDENCE / "stage-e-checkpoint.json", json.dumps(
       {"status": "RUNNING", "runId": stamp, "possibleWriteStarted": True,
-       "evidenceDirectory": EVIDENCE.name}, indent=2) + "\n")
-   with state_path.open("x", encoding="utf-8", newline="\n") as stream:
-      json.dump({"milestone": "1.4", "stage": "E",
-         "steps": {"7": {"status": "RUNNING", "runId": stamp,
-                           "evidenceDirectory": EVIDENCE.name,
-                           "rowBackupSha256": sha256(rows_before_path),
-                           "fullBackupSha256": sha256(backup)}}}, stream, indent=2)
+       "evidenceDirectory": EVIDENCE.name,
+       "priorAttempts": [attempt.get("runId") for attempt in prior_attempts]}, indent=2) + "\n")
+   state = {"milestone": "1.4", "stage": "E", "steps": {"7": {
+      "status": "RUNNING", "runId": stamp, "possibleWriteStarted": True,
+      "evidenceDirectory": EVIDENCE.name,
+      "rowBackupSha256": sha256(rows_before_path),
+      "fullBackupSha256": sha256(backup), "priorAttempts": prior_attempts}}}
+   state_temp = state_path.with_name(state_path.name + ".stage-e-new")
+   require(not state_temp.exists() and not state_temp.is_symlink(),
+           f"Interrupted checkpoint update exists; preserve it: {state_temp}.")
+   with state_temp.open("x", encoding="utf-8", newline="\n") as stream:
+      json.dump(state, stream, indent=2, sort_keys=True)
       stream.write("\n")
+   os.replace(state_temp, state_path)
    db.private_directory(EVIDENCE_ROOT)
 
    environment = db.CLIENT_ENV.copy()
@@ -349,7 +437,8 @@ def main(argv=None):
                            "possibleWriteStarted": True,
                            "rowBackupSha256": sha256(rows_before_path),
                            "fullBackupSha256": sha256(backup),
-                           "evidenceDirectory": EVIDENCE.name, "evidenceSha256": hashes}
+                           "evidenceDirectory": EVIDENCE.name, "evidenceSha256": hashes,
+                           "priorAttempts": prior_attempts}
    write_text(state_path, json.dumps(state, indent=2, sort_keys=True) + "\n")
    if not passed:
       print("STOP: preserve fixture/evidence; do not replay or clean up after a possible write.",

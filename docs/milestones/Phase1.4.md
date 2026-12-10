@@ -5044,3 +5044,137 @@ replay/cleanup. No destructive recovery is proposed. Approval does not cover
 fixture replacement, account/grant/password changes, migration, restoration,
 development/user database access, Stage F or Stage H. No database operation
 will occur without this separate approval.
+
+### Stage E native validation authorization and Linux preflight correction — 2026-12-10
+
+The owner approved the consolidated native Linux and Windows validation plan,
+including one additive lifecycle probe on Linux port 34152 and Windows port
+34142. Linux may proceed independently of Windows Steps 1–6. The owner will
+run Windows Steps 1–7 in native MSYS2 UCRT64; Step 7 remains conditional on
+Steps 1–6 passing. All prior restrictions and evidence-preservation conditions
+in the approved plan remain in force. No Stage F or Stage H work is authorized.
+
+The owner-reported Linux command
+`python3 scripts/phase14/linux-stage-e-native-fixture.py --execute-native`
+on 2026-12-10 reached automatic readiness and restarted/reverified the existing
+fixture, then stopped during account preflight. MariaDB returned error 1044 for
+`taskcompass_phase14_migrate` accessing `taskcompass_phase13_test`. The shared
+Phase 1.3 Linux database adapter retains that schema as its default; the Stage E
+runner had verified Phase 1.4 marker/grant metadata but failed to override the
+adapter's global schema before identity queries. This was a runner targeting
+defect, not evidence of a wrong password or fixture grant problem. No database
+backup, possible-write checkpoint, lifecycle operation, account/grant change,
+or password change occurred. Preserve the failed preflight evidence at
+`build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-20261210T032029Z-51959/`.
+
+The runner now explicitly pins the shared adapter schema to
+`taskcompass_phase14_test` in both execution and read-only inspection paths.
+`tests/Phase14StageELinuxValidationTests.py` adds an offline regression for this
+schema selection. Focused validation after the correction:
+
+```text
+python3 tests/Phase14StageELinuxValidationTests.py                         PASS (3 tests)
+python3 -m py_compile scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py  PASS
+git diff --check                                                           PASS
+```
+
+These checks did not connect to MariaDB. The failed attempt is pre-write, so
+the owner may retry the exact Linux command once; it will create a new evidence
+directory and leave the failed evidence untouched. The runner will again
+preflight both existing accounts, verify current grants, and make checksummed
+backups before recording its possible-write checkpoint. If authentication or
+identity fails again, stop and preserve evidence; do not change credentials or
+grants. Linux native lifecycle validation remains pending. Windows validation
+remains owner-run and pending. Accepted Milestone 1.4 progress remains
+**35%**.
+
+### Stage E Linux native probe identity-gate failure — 2026-12-10
+
+The owner reran the approved Linux command after the schema-selection fix. Both
+existing scoped accounts authenticated and passed identity/grant preflight, and
+the runner saved full and row-only backups before starting the native probe.
+The probe then exited 1 with the exact diagnostic:
+
+```text
+STOP: Explicit isolated fixture port, datadir and server version are required.
+```
+
+The compiled probe's identity gate was hardcoded to accept only Windows port
+34142. Linux fixture port 34152 therefore failed that gate before its first SQL
+identity query and before migration verification or any write. The runner
+stopped, but its generic checkpoint was already marked
+`possibleWriteStarted: true`, so the checkpoint must be treated as interrupted
+until its evidence is reviewed. The saved row-only before and after dumps are
+byte-identical (both SHA-256
+`ebd549f02ba43a525fc0d1c5b98327441db669e051cf419cc3c8f404466f5062`); the
+comparison records `preexistingRowsPreserved: true` and no added rows. Probe
+stdout is empty. Preserve the complete evidence at
+`build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-20261210T032403Z-52234/`
+and preserve its `results.json` FAIL checkpoint. No lifecycle probe write was
+committed and no account, grant or password was changed.
+
+The native probe identity gate now accepts only the two approved platform
+ports, 34142 and 34152, while retaining required datadir and server-version
+identity checks. `tests/Phase14StageEValidationPackageTests.py` adds an offline
+regression for the accepted ports. Focused checks after this correction:
+
+```text
+python3 tests/Phase14StageEValidationPackageTests.py                       PASS (10 tests)
+python3 tests/Phase14StageELinuxValidationTests.py                         PASS (3 tests)
+cmake --build build --target TaskCompassPhase14LifecycleProbe             PASS
+python3 -m py_compile scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py tests/Phase14StageEValidationPackageTests.py  PASS
+git diff --check                                                           PASS
+```
+
+These checks did not access the database. The prior FAIL checkpoint blocks a
+plain second `--execute-native` invocation, and it must remain intact. A
+narrowly guarded continuation is needed: it must verify the exact identity-gate
+failure, empty probe stdout, checksummed byte-identical pre/post row dumps,
+unchanged current fixture rows, and the existing checkpoint before allowing
+the approved lifecycle operation to begin. No continuation or native database
+operation has been run. Linux native Step 7 remains pending; Windows Steps 1–7
+also remain pending. A new approval is required before attempting a checkpoint
+continuation. Accepted Milestone 1.4 progress remains **35%**.
+
+### Stage E Linux verified pre-write continuation — 2026-12-10
+
+The owner authorized proceeding with a narrowly guarded continuation of the
+same approved Linux lifecycle operation. The original FAIL checkpoint and
+evidence remain preserved. The Linux runner now offers
+`--resume-after-prewrite-identity-rejection`, which proceeds only when all of
+the following are verified offline before fixture access: the exact prior
+probe exit/stderr and empty stdout, matching private evidence hashes, the
+failed checkpoint identity, row-only backup checksum and byte-identical
+before/after dumps, empty added-row delta and unchanged-prior-row result.
+After local credentials, identity and grants are checked, it takes a new
+checksummed backup and requires the current row snapshot to equal the preserved
+baseline before updating the checkpoint. The prior checkpoint is copied into
+the new evidence and linked in `priorAttempts`; no old evidence is rewritten.
+If any guard fails, it stops. No database continuation has yet been run.
+
+Focused offline validation:
+
+```text
+python3 tests/Phase14StageELinuxValidationTests.py       PASS (5 tests)
+python3 tests/Phase14StageEValidationPackageTests.py     PASS (10 tests)
+python3 -m py_compile scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14StageELinuxValidationTests.py  PASS
+git diff --check                                         PASS
+```
+
+The lifecycle probe target was rebuilt after correcting its allowed-port
+identity guard; the build passed. These checks did not access MariaDB. To
+continue the single already-approved Linux operation, the owner must run this
+exact command locally so the existing credentials are collected only through
+the non-echoing prompts:
+
+```bash
+python3 scripts/phase14/linux-stage-e-native-fixture.py --resume-after-prewrite-identity-rejection
+```
+
+This does not reset credentials, alter grants, restore a backup, or replace the
+fixture. The continuation rechecks current fixture rows against the preserved
+pre-write baseline before it permits the probe. On any unexpected result,
+preserve the newly printed evidence path and stop; do not rerun or clean up.
+Linux native Step 7 remains pending until this continuation passes. Windows
+Steps 1–7 remain pending owner execution. Accepted Milestone 1.4 progress
+remains **35%**.
