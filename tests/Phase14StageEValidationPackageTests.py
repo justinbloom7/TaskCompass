@@ -32,10 +32,21 @@ class StageEValidationPackageTests(unittest.TestCase):
       self.assertLess(refresh, cancel)
       self.assertIn("Redo did not restore the rescheduled allocation before cancellation", probe)
 
-   def test_schema4_repository_accepts_task_daily_receipts(self):
+   def test_schema4_repository_accepts_task_and_allocation_daily_receipts(self):
       repository = (ROOT / "src/infrastructure/storage/MariaDbWorkspaceRepository.cpp").read_text(encoding="utf-8")
-      self.assertIn("(version == 3 || version == 4) && key.kind == EntityKind::TASK", repository)
-      self.assertNotIn("version == 3 && key.kind == EntityKind::TASK", repository)
+      self.assertIn("(version == 3 && key.kind == EntityKind::TASK)", repository)
+      self.assertIn("(version == 4 && (key.kind == EntityKind::TASK || key.kind == EntityKind::ALLOCATION))",
+                    repository)
+      self.assertIn("Allocation daily receipt has no work entry", repository)
+      self.assertIn("receipt.daily->work.front().after.taskId", repository)
+
+   def test_repository_frees_ongoing_allocation_key_before_reactivating_receipt_root(self):
+      repository = (ROOT / "src/infrastructure/storage/MariaDbWorkspaceRepository.cpp").read_text(encoding="utf-8")
+      start = repository.index("const bool freeUniqueSlotFirst = rootBecomesOngoing")
+      release = repository.index("writePatch(patch, current);", start)
+      root = repository.index("writePatch({receipt.before, receipt.after, receipt.changedFields}, current);", start)
+      self.assertLess(release, root)
+      self.assertIn("if (freeUniqueSlotFirst && releasesOngoing(patch)) { continue; }", repository[start:])
 
    def test_partial_daily_receipt_recovery_continues_without_replaying_prior_commands(self):
       probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
@@ -58,6 +69,12 @@ class StageEValidationPackageTests(unittest.TestCase):
          self.assertIn(f'progress("{operation}", "complete")', probe)
       self.assertIn("stream.flush()", probe)
       self.assertIn("Lifecycle: {line}", (ROOT / "scripts/phase14/StageEValidation.py").read_text(encoding="utf-8"))
+
+   def test_windows_progress_runner_drains_child_output_while_polling_progress(self):
+      runner = (ROOT / "scripts/phase14/StageEValidation.py").read_text(encoding="utf-8")
+      self.assertIn("threading.Thread(target=drain", runner)
+      self.assertIn("process.poll() is None", runner)
+      self.assertIn("reader_thread.join()", runner)
 
    def test_seven_numbered_wrappers_are_self_contained_and_match_step_numbers(self):
       wrappers = sorted((ROOT / "scripts/phase14/stage-e").glob("[0-9][0-9]-windows-*.sh"))

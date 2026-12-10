@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -142,6 +143,18 @@ def run_probe_with_progress(probe: Path, evidence: Path, environment: dict) -> s
    environment["TASKCOMPASS_PHASE14_STAGE_E_PROGRESS_FILE"] = str(progress_path)
    process = subprocess.Popen([str(probe)], cwd=REPO, env=environment,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+   stdout_chunks = []
+   stderr_chunks = []
+   def drain(stream, chunks):
+      while True:
+         block = stream.read(65536)
+         if not block:
+            return
+         chunks.append(block)
+   readers = [threading.Thread(target=drain, args=(process.stdout, stdout_chunks), daemon=True),
+              threading.Thread(target=drain, args=(process.stderr, stderr_chunks), daemon=True)]
+   for reader_thread in readers:
+      reader_thread.start()
    offset = 0
    while process.poll() is None:
       data = progress_path.read_bytes()
@@ -150,7 +163,11 @@ def run_probe_with_progress(probe: Path, evidence: Path, environment: dict) -> s
             print(f"Lifecycle: {line}", flush=True)
          offset = len(data)
       time.sleep(0.15)
-   stdout, stderr = process.communicate()
+   process.wait()
+   for reader_thread in readers:
+      reader_thread.join()
+   stdout = b"".join(stdout_chunks)
+   stderr = b"".join(stderr_chunks)
    data = progress_path.read_bytes()
    if len(data) > offset:
       for line in data[offset:].decode("utf-8", errors="replace").splitlines():

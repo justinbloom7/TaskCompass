@@ -5366,6 +5366,84 @@ operations, reset accounts, change grants, restore or clean up. Stage E Linux
 Step 7 remains pending until a PASS result. Windows Steps 1–7 remain pending;
 accepted Milestone 1.4 progress remains **35%**.
 
+### Stage E Windows package final readiness review — 2026-12-10
+
+The Windows execution path was reviewed end to end for a **fresh** Stage E
+validation, including `StageEValidation.py`, all seven numbered MSYS2 UCRT64
+wrappers, the shared Stage C Windows fixture readiness adapter, the lifecycle
+probe, and the offline package tests. No Linux continuation mode is used by the
+fresh Windows path. It starts a distinct recorded operation ID, verifies the
+Stage C checkpoints, authenticates the existing scoped migrator and reader on
+the existing schema 4 fixture at port 34142, captures full and row-only
+backups, records a durable RUNNING checkpoint before the first possible write,
+and makes only a read-only row comparison after the one probe attempt. A
+possibly written failure is not replayed; `--inspect-native` is read-only and
+does not mark the attempt PASS. A failure that occurs before writes can be
+retried while preserving its prior-attempt evidence.
+
+The review confirmed that the fresh probe shares the Linux-validated
+schema-4 daily Allocation-root receipt handling, MariaDB uniqueness-safe
+transaction ordering, timestamp correction, and revision refresh after
+Undo/Redo. The probe's lifecycle sequence includes rollback, consumable
+schedule/reschedule/cancel/complete/reopen and their Undo/Redo paths, plus
+repeatable Done for Now and its Undo/Redo. It rereads the workspace before
+using post-Undo/Redo revisions and keeps task/allocation references tied to
+stable snapshots. Original operation identity is included in the generated
+marker titles, operation plan, probe environment and record queries. Progress
+events are flushed by the C++ probe and printed by the Python runner.
+
+Two Windows package defects were corrected during this readiness review. The
+Step 6 source assertion still expected the old Task-only schema-4 daily receipt
+guard, so it would fail on the corrected implementation; it now verifies both
+schema-4 Task-root and Allocation-root paths and linked-Task resolution. A
+focused test also asserts that an ongoing-allocation patch frees a unique slot
+before the receipt root is reactivated. The Windows progress poller previously
+waited on the child while leaving stdout/stderr pipes undrained, which could
+block a verbose child before progress or completion; dedicated reader threads
+now drain both streams while progress is polled.
+
+Focused offline validation:
+
+```text
+python3 -m py_compile scripts/phase14/StageEValidation.py tests/Phase14StageEValidationPackageTests.py  PASS
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (17 tests; includes seven wrapper syntax/number checks, credential preflight/checkpoint guards, schema-4 receipts, uniqueness write order, and progress draining)
+git diff --check  PASS
+```
+
+The package test suite initially failed one stale schema-4 receipt assertion;
+that specific defect was corrected, and the rerun passed. No native Windows or
+Linux database operation, fixture change, credential change, or broad
+regression suite was run during this review. The exact Windows service/client
+behavior and native UCRT64 build remain unverified until the owner runs the
+numbered package. If Step 7 fails after the RUNNING checkpoint, stop and
+preserve the fixture and evidence; do not rerun it. The read-only inspection
+command can document the actual row delta, after which any recovery proposal
+requires separate review and approval.
+
+The seven commands, run from the repository root in native MSYS2 UCRT64 and in
+order, are:
+
+```sh
+bash scripts/phase14/stage-e/01-windows-build.sh
+bash scripts/phase14/stage-e/02-windows-task-calendar.sh
+bash scripts/phase14/stage-e/03-windows-allocation-lifecycle.sh
+bash scripts/phase14/stage-e/04-windows-work-completion.sh
+bash scripts/phase14/stage-e/05-windows-workspace-codecs.sh
+bash scripts/phase14/stage-e/06-windows-validation-infrastructure.sh
+bash scripts/phase14/stage-e/07-windows-native-fixture.sh --execute-native
+```
+
+Each command records its checkpoint and evidence. Steps 2–6 require preceding
+PASS checkpoints. Step 7 additionally requires all six Stage E checkpoints,
+all eight accepted Stage C checkpoints, existing protected Windows credentials,
+and successful identity/grant checks for both fixture accounts before it backs
+up rows or permits the lifecycle probe. Passwords are neither generated nor
+reset. If DPAPI credentials cannot be read or authentication fails, Step 7
+stops before writes and identifies the account and port. No GUI test is part of
+Stage E; Stage H remains the planned manual GUI checkpoint. No Stage F or
+Stage H work was performed. Stage E acceptance and accepted-progress changes
+remain pending; accepted Milestone 1.4 progress remains **35%**.
+
 The agent attempted the owner-approved continuation from the restricted
 Codex/Linux sandbox. Automatic fixture readiness preserved stale PID/socket
 markers and attempted to start the existing fixture, but it timed out after 30
