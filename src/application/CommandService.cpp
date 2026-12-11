@@ -86,6 +86,7 @@ std::string label(const WorkspaceReceipt &receipt) {
    if (receipt.scheduledOn) { return "Done for Today"; }
    if (receipt.move) { return "Move task"; }
    if (receipt.changedFields & PRIORITY) { return "Set task priority"; }
+   if (receipt.changedFields & DAILY_CAPACITY) { return "Set context capacity"; }
    static constexpr const char *NAMES[] = {"task", "pillar", "project", "objective", "context", "assignment", "allocation"};
    return operationDescription(receipt.operation) + " " + NAMES[receipt.after.index()];
 }

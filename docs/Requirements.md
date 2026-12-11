@@ -9,9 +9,10 @@ influence the design; they need not ship in the first usable release.
 The [Milestone 1.4 specification](phase1.4/Specification.md) governs the approved
 changes to calendar, deadlines, allocations, workflow, preferences and desktop
 presentation. The [Milestone 1.4 record](milestones/Phase1.4.md) records delivery
-and acceptance: Stages A–E are accepted at 52%, and Stage F is planned pending
-approval. Schema 4 is implemented for the accepted Stage C–E scope; Stage F
-requirements R07 remain to be implemented and validated. Historical proposals
+and acceptance: Stages A–E are accepted at 52%, and Stage F Steps 1–6 are
+authorized and in progress. Schema 4 is implemented for the accepted Stage C–E
+scope; R07 implementation has focused offline Linux coverage, with native
+database validation pending separate approval. Historical proposals
 and ordering decisions below describe their original phases. Sprint/quarter
 filters and guided planning remain future work.
 

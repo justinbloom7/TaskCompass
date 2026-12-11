@@ -5,7 +5,7 @@
 
 namespace taskcompass {
 
-enum class ContextOperation { CREATE, RENAME, ARCHIVE, RESTORE, DELETE_CONTEXT, MOVE_UP, MOVE_DOWN, ASSIGN };
+enum class ContextOperation { CREATE, RENAME, ARCHIVE, RESTORE, DELETE_CONTEXT, MOVE_UP, MOVE_DOWN, ASSIGN, SET_CAPACITY };
 
 struct ContextCommand {
    ContextOperation operation = ContextOperation::CREATE;
@@ -15,6 +15,7 @@ struct ContextCommand {
    std::optional<std::string> destination;
    std::optional<std::vector<RevisionCheck>> expectedWorkspace;
    std::optional<std::vector<RevisionCheck>> expectedLinks;
+   std::optional<std::int64_t> dailyCapacity;
 };
 
 }

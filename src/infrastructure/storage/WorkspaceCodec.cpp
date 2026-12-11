@@ -102,6 +102,10 @@ QJsonObject encodeEntity(const EntitySnapshot &entity, int payloadVersion) {
          result["name"] = QString::fromStdString(value.name);
          result["sortKey"] = QString::fromStdString(value.sortKey);
          result["archivedAt"] = optionalTime(value.archivedAt);
+         if (payloadVersion >= 4) {
+            result["dailyCapacity"] = value.dailyCapacity
+               ? QJsonValue(QString::number(*value.dailyCapacity)) : QJsonValue(QJsonValue::Null);
+         }
       } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, TaskContext>) {
          result["taskId"] = QString::fromStdString(value.taskId);
          result["contextId"] = QString::fromStdString(value.contextId);
@@ -183,6 +187,7 @@ EntitySnapshot decodeEntity(const QJsonObject &object, int payloadVersion) {
          value.name = text(object, "name");
          value.sortKey = text(object, "sortKey");
          value.archivedAt = optionalNumber(object, "archivedAt");
+         if (payloadVersion >= 4) { value.dailyCapacity = optionalNumber(object, "dailyCapacity"); }
          validateContext(value);
       } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, TaskContext>) {
          value.taskId = text(object, "taskId");

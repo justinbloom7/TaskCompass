@@ -137,8 +137,8 @@ void exercise(const DatabaseConfig &config, const QString &directory, const std:
    require(a.read() == initial, "Binding test changed the fixture.");
 
    const auto context = std::get<Context>(a.execute(ContextCommand{ContextOperation::CREATE, {}, 0, "Native probe",
-                                                                 {}, {}, {}}).after);
-   a.execute(ContextCommand{ContextOperation::ASSIGN, anchor, task(a.read(), anchor).localRevision, {}, context.id, {}, {}});
+                                                                  {}, {}, {}, {}}).after);
+   a.execute(ContextCommand{ContextOperation::ASSIGN, anchor, task(a.read(), anchor).localRevision, {}, context.id, {}, {}, {}});
    const TaskMoveTarget target{id, context.id, TaskMovePosition::BEFORE, anchor};
    auto move = previewTaskMove(a.read(), target);
    b.execute(TaskPriorityCommand{anchor, task(b.read(), anchor).localRevision, 2});

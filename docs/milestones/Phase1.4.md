@@ -10,22 +10,25 @@ checkpoints and command names retain their original spelling.
 
 ## Current status
 
-**Stages A–E formally accepted; accepted weighted progress is 52%.**
+**Stages A–E formally accepted; accepted weighted progress is 52%. Stage F
+implementation is in progress under owner approval.**
 Stage E Steps 1–7 are COMPLETE / ACCEPTED. Linux native validation passed;
 Windows validation passed 7/7, with Step 7 accepted by documented offline
 reconciliation of the original native probe attempt. Its separate PASS
-checkpoint and original failed evidence are both preserved. Stage F is planned
-below and awaits separate owner authorization; Stage H and later stages remain
-pending and unauthorized.
+checkpoint and original failed evidence are both preserved. Stage F
+implementation progress and its separate native Linux approval request are
+recorded below. Stage H and later stages remain pending and unauthorized.
 Linux and Windows Stage C Steps 1–8 passed; the supplemental Linux Step 7
 reader DDL denial probe also passed. The formal acceptance and all earlier
-failures/recovery history are recorded at the end of this document. Step 5 completed the
-two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
+failures/recovery history are recorded at the end of this document. Stage E is
+formally accepted. Step 5 completed the two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
 their evidence remain preserved below. The owner authorized Stage D Steps 1–4
-on 2026-12-09. Stage E implementation and validation Steps 1–7 are complete
-pending formal acceptance; Stages F–L remain pending and unauthorized.
+on 2026-12-09. Stage E Steps 1–7 are formally accepted. Stage F implementation
+is authorized and in progress; native Linux database validation requires
+separate approval. Windows validation is deferred to the later approved
+checkpoint. Stages G and H remain unauthorized.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -6960,3 +6963,119 @@ plan unless separately authorized.
 steps above before implementation begins. This request covers source changes
 and the stated focused validation only; any native database-backed execution
 will have a separate isolated fixture approval checkpoint.
+
+### Stage F owner approval and implementation progress — 2026-12-11
+
+**Authorization:** The owner approved Stage F Steps 1–6 for source
+implementation, documentation and focused offline Linux validation. Accepted
+Milestone 1.4 progress remains **52%**; Stage F is not accepted and its 8%
+weight advances the target to **60%** only upon formal acceptance. No native
+database operation, migration, account/grant/password change, fixture change,
+Windows native test, GUI test, Stage G or Stage H implementation was performed.
+The owner clarified that shared user and application preferences remain
+database-backed, while machine-local settings stay separate; no authentication,
+authorization, user-management or desktop GUI work is included. Focused Linux
+testing is in scope; native Linux database validation needs separate approval.
+Windows native validation remains deferred to the later approved checkpoint.
+
+**Step progress:**
+
+| Step | Implementation status | Focused evidence |
+| --- | --- | --- |
+| 1 — Identity and scope contracts | Implemented | UI-independent user, preference scope/value, planning records and validators; stable default-user UUID centralized with Migration 004. |
+| 2 — Preference repository and codecs | Implemented | Revision-aware service, atomic-batch repository contract, schema 4 MariaDB adapter, active-user validation, inheritance resolution, override tombstones, versioned JSON validation and schema 4 Context codec. |
+| 3 — Planning persistence | Implemented | Dataset calendar zone, weekday, work mask and optional capacity load/CAS update; Context capacity is a revisioned workspace command and participates in undo/redo. |
+| 4 — Authoritative import | Implemented | Explicit target user, fresh row IDs for new imports, preservation of source values, and required per-key conflict choice before overwriting existing shared values. |
+| 5 — Focused Linux validation and reconciliation | Implemented; focused checks PASS | Targeted preference, codec, app and schema 3 probe builds pass; offline preference and codec suites pass. R07/T07 reconciliation is recorded below, with database-only assertions pending native validation. |
+| 6 — Consolidated native validation plan | Procedure prepared; runner not yet implemented | The isolated Linux probe boundaries and expected net row delta are specified below. The executable runner, its offline checkpoint/recovery tests, and exact operator command must be completed and reviewed before native execution approval is requested. No database-backed execution has occurred. Windows native validation remains deferred to the approved later cross-platform checkpoints. |
+
+Implementation preserves the boundaries between database-backed user and
+dataset preferences, application-specific overrides, and existing device-local
+QSettings state. It does not add authentication, authorization, user-management
+UI or desktop integration. Preference batches and dataset planning writes use
+revision checks; imports leave their source values untouched. Context capacity
+changes use the workspace receipt path rather than direct SQL, preserving
+atomicity and undo/redo semantics.
+
+**Agent-executed focused Linux checks:**
+
+```text
+cmake --build build --parallel 2 --target UserPreferencesTests WorkspaceCodecTests TaskCompass TaskCompassSchema3Probe  PASS
+build/UserPreferencesTests  PASS (stable identity, two-user isolation, scope precedence/fallback, tombstones, valid/invalid JSON, revision conflicts, planning validation, import conflicts/source preservation, atomic fake-batch rollback, Context capacity commit/undo/redo, task undo independence)
+build/WorkspaceCodecTests migrations/mariadb/002_OrganizationalManagement.sql build/TaskCompassMigrate build/OrganizationIntegrationTests  PASS (offline codecs/configuration guards; no live SQL)
+git diff --check  PASS
+```
+
+An initial focused build exposed ambiguous Qt SQL timestamp binding conversions;
+bindings were made explicit and the build passed. Initial preference tests
+exposed and corrected scope precedence and a tombstone fixture that had modeled
+two active rows. Additional offline coverage verifies JSON scalar/container
+parsing, cross-user isolation, service reuse across instances, preserving
+unknown compatible keys, fake batch rollback, and independence from task undo.
+No broad or unrelated tests were run. The MariaDB adapter compiles but its SQL
+behavior and durable cross-connection persistence have not been exercised.
+
+**R07/T07 implementation reconciliation:** implemented in source are stable
+database user identity, user/dataset/application scopes, application-over-
+dataset-over-user fallback, tombstoned override removal, arbitrary valid JSON
+values with positive schema value versions, CAS revisions, dataset calendar
+zone/weekday/work mask/capacity, Context capacity, and explicit authoritative
+import with per-key conflict choices. Existing device-local settings remain in
+QSettings and are not imported. No login, authorization, user administration
+or GUI was added. Offline T07 coverage is targeted at service/domain behavior;
+schema constraints, exact MariaDB transaction rollback, cross-connection
+revision races, persistence after reconnection, unavailable dataset FK behavior,
+database backup/restore of the new rows and SQLite/MariaDB wire compatibility
+remain for native validation. This is implementation evidence, not Stage F
+acceptance.
+
+**Step 6 — isolated Linux native execution procedure (runner work pending; execution approval required):** the
+runner will expose one operator command and use the existing identity-verified TaskCompass fixture
+on `127.0.0.1:34152`, schema `taskcompass_phase14_test`, and the already
+authorized isolated `taskcompass_phase14_migrate` and
+`taskcompass_phase14_read` accounts. It will use the existing Stage C
+credential namespace and optional owner-approved OS-protected Secret Service
+storage; otherwise it prompts locally without echo. It will preflight both
+accounts and fixture grants before writes, verify schema/dataset/server identity,
+save checksummed full-schema and row-only backups plus a before-state manifest,
+and write a checkpoint before each operation. The probe will exercise:
+
+1. A rollback batch submitted directly to the repository with two distinct
+   preference IDs but the same user/scope/key. The first insert is valid; the
+   second must hit the active-scope uniqueness constraint. The adapter must
+   roll back both, and the read account must verify neither row exists.
+2. One successful atomic batch containing one new user-wide preference, one
+   new dataset-scoped preference and one new application-scoped preference.
+   The read account must observe the three exact JSON/version/revision values
+   and application > dataset > user resolution after a fresh connection. The
+   existing preference table is expected to be empty in the verified Stage C
+   schema 4 fixture before this first Stage F probe; if it is not empty, record
+   the exact rows and stop before writes rather than adapt the expected delta.
+3. A dataset planning CAS update from its captured current revision, then a
+   stale-revision attempt using that same old revision. The stale attempt must
+   fail without changing the committed planning row.
+4. A schema 4 Context capacity command through the workspace repository and
+   receipt path: one existing Context row is updated, with exactly one
+   CommandRecord and one LocalChange inserted. No Task, Allocation or
+   WorkEntry row may be modified. The preference rollback operation above
+   exercises the adapter's transaction rollback path.
+
+The final comparison will be semantic and identity-keyed: expected inserted,
+updated and history rows are enumerated, every preexisting row outside the
+explicitly updated fixture records must compare byte-for-byte equal, and no
+cleanup or automatic restore follows. On any unexpected result, retain all
+records/evidence and stop without replay. This plan authorizes no migration,
+restore, account/grant/password modification, fixture replacement, or access
+outside the named isolated schema. **Separate approval checkpoint (not yet
+requested):** the eventual request will identify the exact native command and
+these four operations after the runner, checkpoints and recovery behavior are
+implemented and offline-reviewed.
+Expected net delta after successful verification is exactly
+three inserted `UserPreference` rows, one updated `DatasetPlanning` row, one
+updated `Context` row, one inserted `CommandRecord`, and one inserted
+`LocalChange`. The rollback and stale-revision attempts have zero net delta.
+Read-only account verification must not change rows. Full schema and row-only
+backups, account/fixture identity, grant checks, an operation journal and
+before/after semantic comparison are required. On any unexpected result, retain
+all records/evidence and stop without replay, cleanup or restore. No Windows or
+GUI execution is part of this request.

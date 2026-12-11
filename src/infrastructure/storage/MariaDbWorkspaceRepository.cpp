@@ -49,7 +49,10 @@ QStringList columns(EntityKind kind, int version) {
       case EntityKind::PILLAR: result.append({"name", "description", "archivedAt", "parentPillarId"}); break;
       case EntityKind::PROJECT: result.append({"title", "description", "archivedAt", "pillarId", "parentProjectId"}); break;
       case EntityKind::OBJECTIVE: result.append({"title", "description", "archivedAt", "pillarId", "projectId"}); break;
-      case EntityKind::CONTEXT: result.append({"name", "sortKey", "archivedAt"}); break;
+      case EntityKind::CONTEXT:
+         result.append({"name", "sortKey", "archivedAt"});
+         if (version >= 4) { result.append("dailyCapacity"); }
+         break;
       case EntityKind::TASK_CONTEXT: result.append({"taskId", "contextId"}); break;
       case EntityKind::ALLOCATION:
          result.append({"taskId", "contextId", "priority", "manualOrderKey", "scheduledDate", "allocationStatus",
@@ -59,7 +62,8 @@ QStringList columns(EntityKind kind, int version) {
    return result;
 }
 QVariant value(const QJsonObject &object, const QString &column) {
-   const bool numeric = column.endsWith("At") || column == "localRevision" || column == "priority";
+   const bool numeric = column.endsWith("At") || column == "localRevision" || column == "priority"
+      || column == "dailyCapacity";
    if (column == "manualOrderKey" || column == "sortKey") { return object[column].toString().toLatin1(); }
    if (object[column].isNull()) {
       return numeric ? QVariant(QMetaType::fromType<qlonglong>()) : QVariant(QMetaType::fromType<QString>());

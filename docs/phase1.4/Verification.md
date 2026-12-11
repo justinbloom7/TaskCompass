@@ -310,6 +310,34 @@ Stage coverage: F; C/J/K integration. Existing regression anchors: PersistentDes
 | T07.19 | R07.3 | Versioned stable keys, preserved unknown compatible values and device-local geometry |
 | T07.20 | R07.4 | Conflicting source/import values handled explicitly with evidence |
 
+### Stage F focused implementation coverage — 2026-12-11
+
+Stage F implementation is authorized and in progress; accepted Milestone 1.4
+progress remains 52%. The new `UserPreferencesTests` target covers stable
+default identity, separate users, user/application/dataset scope precedence,
+fallback after removing an override, valid/invalid JSON and planning values,
+revision conflicts, atomic fake-batch failure, explicit import conflict
+choices, remapping to the selected target user without mutating the source,
+and Context capacity commit/undo/redo independently of task undo. Schema 4
+Context snapshot codec coverage checks capacity round-trip and invalid capacity
+rejection. Focused application, codec and schema 3 compatibility targets build
+on Linux. The schema 4 MariaDB adapter compiles but has not been exercised
+against a database.
+
+| T07 coverage | Offline implementation evidence | Native database evidence |
+| --- | --- | --- |
+| T07.01–.05, .08–.11, .13–.15, .17, .19–.20 | Focused preference service/domain tests cover stable identity, scopes and fallback, removal tombstones, multiple users, JSON values, revision conflicts, atomic fake failure, task-undo independence, import remapping and explicit conflict choices; local QSettings remain separate. | Pending separate Linux native approval. |
+| T07.06–.07, .18 | Dataset planning constraints and Context capacity are tested offline; Context capacity codec and command undo/redo are covered. | Durable MariaDB persistence, CAS and stale revision refusal pending separate Linux native approval. |
+| T07.12 | Dataset identity validation and schema FK are implemented. | Missing-dataset FK denial pending native validation. |
+| T07.16 | Backup code/schema metadata unchanged; no restore or destructive test performed. | Stage F preference/planning backup and restore verification remains pending a separately approved isolated procedure. |
+
+No native database validation has been performed. The detailed proposed Linux
+fixture, account, expected net row delta, backups, checkpoint and stop procedure
+are recorded in the Stage F Step 6 plan in the milestone record; separate owner
+approval is required before execution. Windows native validation remains
+deferred to the approved later cross-platform checkpoint, and no GUI testing is
+planned for Stage F.
+
 ## T08 — Workload
 
 Stage coverage: G; J summary. Existing regression anchors: New calculation fixture; DailyWorkTests for history regression.

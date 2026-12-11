@@ -20,6 +20,7 @@ void validateFields(const Record &record) {
 void validateContext(const Context &context) {
    validateFields(context);
    if (normalizeTitle(context.name) != context.name || !validRank(context.sortKey)
+       || (context.dailyCapacity && *context.dailyCapacity <= 0)
        || (context.archivedAt && (*context.archivedAt < context.createdAt || *context.archivedAt > context.updatedAt))) {
       throw std::invalid_argument("Invalid context name, rank or archive state.");
    }

@@ -319,7 +319,12 @@ std::vector<EntitySnapshot> contextWitness(const WorkspaceSnapshot &snapshot, co
 
 WorkspaceReceipt CommandService::execute(const ContextCommand &command) {
    return executePrepared([&](const WorkspaceSnapshot &snapshot) {
-      if (snapshot.schemaVersion != 3) { throw std::runtime_error("Contexts require schema 3."); }
+      if (snapshot.schemaVersion < 3 || snapshot.schemaVersion > 4) {
+         throw std::runtime_error("Contexts require schema 3 or 4.");
+      }
+      if (command.operation == ContextOperation::ASSIGN && snapshot.schemaVersion != 3) {
+         throw std::runtime_error("Legacy task-context assignments are unavailable in schema 4.");
+      }
       if (command.expectedWorkspace && *command.expectedWorkspace != workspaceRevisions(snapshot)) {
          throw std::runtime_error("Context preview changed. Reload and review the operation.");
       }
@@ -384,6 +389,20 @@ WorkspaceReceipt CommandService::execute(const ContextCommand &command) {
                   context.name = normalizeTitle(command.name);
                   operation = CommandOperation::EDIT;
                   fields = TITLE;
+                  break;
+               case ContextOperation::SET_CAPACITY:
+                  if (snapshot.schemaVersion != 4) {
+                     throw std::runtime_error("Context capacity requires schema 4.");
+                  }
+                  if (command.dailyCapacity && *command.dailyCapacity <= 0) {
+                     throw std::invalid_argument("Context daily capacity must be positive or disabled.");
+                  }
+                  if (context.dailyCapacity == command.dailyCapacity) {
+                     throw std::invalid_argument("Choose a different context daily capacity.");
+                  }
+                  context.dailyCapacity = command.dailyCapacity;
+                  operation = CommandOperation::EDIT;
+                  fields = DAILY_CAPACITY;
                   break;
                case ContextOperation::ARCHIVE:
                   if (context.archivedAt) { throw std::invalid_argument("Context is already archived."); }

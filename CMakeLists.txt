@@ -134,8 +134,9 @@ endif()
 
 # Phase 1.1: standard-C++ core, Qt SQL adapter and separate persistent desktop.
 add_library(TaskCore STATIC src/domain/Task.cpp src/domain/Allocation.cpp src/domain/OrganizationRules.cpp src/domain/FractionalRank.cpp src/domain/Context.cpp
-            src/domain/Calendar.cpp src/domain/Deadline.cpp src/domain/AllocationDates.cpp
-            src/application/CommandService.cpp src/application/ContextCommands.cpp src/application/DailyWork.cpp src/application/TaskService.cpp)
+            src/domain/Calendar.cpp src/domain/Deadline.cpp src/domain/AllocationDates.cpp src/domain/UserPreferences.cpp
+            src/application/CommandService.cpp src/application/ContextCommands.cpp src/application/DailyWork.cpp src/application/TaskService.cpp
+            src/application/PreferenceService.cpp)
 set_target_properties(TaskCore PROPERTIES AUTOMOC OFF)
 target_include_directories(TaskCore PUBLIC src)
 
@@ -153,6 +154,7 @@ add_library(TaskStorage STATIC
             src/infrastructure/storage/SchemaConstraints.cpp
             src/infrastructure/storage/MutationLease.cpp
             src/infrastructure/storage/MariaDbTaskRepository.cpp
+            src/infrastructure/storage/MariaDbPreferenceRepository.cpp
             src/infrastructure/storage/MariaDbWorkspaceRepository.cpp
             src/infrastructure/storage/WorkspaceCodec.cpp
             src/infrastructure/storage/Migrations.qrc)
@@ -188,6 +190,10 @@ if(BUILD_TESTING)
    set_target_properties(AllocationTests PROPERTIES AUTOMOC OFF)
    target_link_libraries(AllocationTests PRIVATE TaskCore)
    add_test(NAME AllocationTests COMMAND AllocationTests)
+   add_executable(UserPreferencesTests tests/UserPreferencesTests.cpp)
+   set_target_properties(UserPreferencesTests PROPERTIES AUTOMOC OFF)
+   target_link_libraries(UserPreferencesTests PRIVATE TaskStorage)
+   add_test(NAME UserPreferencesTests COMMAND UserPreferencesTests)
    add_executable(OrganizationRulesTests tests/OrganizationRulesTests.cpp)
    set_target_properties(OrganizationRulesTests PROPERTIES AUTOMOC OFF)
    target_link_libraries(OrganizationRulesTests PRIVATE TaskCore)

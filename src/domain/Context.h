@@ -15,6 +15,7 @@ struct Context {
    Timestamp updatedAt = 0;
    std::optional<Timestamp> archivedAt;
    std::optional<Timestamp> deletedAt;
+   std::optional<std::int64_t> dailyCapacity;
    std::int64_t localRevision = 0;
    bool operator==(const Context &) const = default;
 };

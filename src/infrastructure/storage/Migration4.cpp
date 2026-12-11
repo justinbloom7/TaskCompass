@@ -5,6 +5,7 @@
 #include "MutationLease.h"
 #include "domain/FractionalRank.h"
 #include "domain/Task.h"
+#include "domain/UserPreferences.h"
 #include "infrastructure/calendar/QtTimeZoneRules.h"
 
 #include <QCryptographicHash>
@@ -28,7 +29,6 @@ namespace {
 constexpr int EXPANSION_STATEMENTS = 9;
 constexpr auto LEGACY_LINK = "LegacyTaskContext";
 const QUuid ALLOCATION_NAMESPACE("b3f79b19-338a-4e2b-aae4-37ad2633a7cd");
-const QString DEFAULT_USER_ID("bdd1dce9-b6b7-4d56-a8fe-273912d3515c");
 
 struct SeedAllocation {
    QString id;
@@ -218,7 +218,8 @@ void validateDefaults(QSqlDatabase database, const QString &dataset, const QStri
            && query.value(5).toLongLong() == startedAt && query.value(6).toInt() == 1
            && !query.next() && !query.lastError().isValid(), "Migrated planning defaults differ.");
    require(query.exec("SELECT id,name,createdAt,updatedAt,deletedAt,localRevision FROM ApplicationUser")
-           && query.next() && query.value(0).toString() == DEFAULT_USER_ID && query.value(1).toString() == "Default"
+           && query.next() && query.value(0).toString() == QString::fromLatin1(DEFAULT_APPLICATION_USER_ID)
+           && query.value(1).toString() == "Default"
            && query.value(2).toLongLong() == startedAt && query.value(3).toLongLong() == startedAt
            && query.value(4).isNull() && query.value(5).toInt() == 1 && !query.next()
            && !query.lastError().isValid(), "Migrated default user differs.");
@@ -260,7 +261,7 @@ void insertSeeds(QSqlDatabase database, const QList<SeedAllocation> &seeds, cons
    query.addBindValue(startedAt);
    require(query.exec() && query.numRowsAffected() == 1, "Dataset planning insert failed.");
    query.prepare("INSERT INTO ApplicationUser (id,name,createdAt,updatedAt,localRevision) VALUES (?,'Default',?,?,1)");
-   query.addBindValue(DEFAULT_USER_ID);
+   query.addBindValue(QString::fromLatin1(DEFAULT_APPLICATION_USER_ID));
    query.addBindValue(startedAt);
    query.addBindValue(startedAt);
    require(query.exec() && query.numRowsAffected() == 1, "Default user insert failed.");
