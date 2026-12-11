@@ -404,13 +404,21 @@ def verify_no_write_inspection(prior: dict) -> None:
    full = failed / "schema4-before.sql"
    progress = failed / "lifecycle-progress.log"
    require(before.is_file() and not before.is_symlink() and full.is_file() and not full.is_symlink()
-           and progress.is_file() and not progress.is_symlink()
-           and sha256(before) == prior.get("rowBackupSha256")
-           and sha256(full) == prior.get("fullBackupSha256")
-           and progress.read_bytes() == b"injected transaction rollback: begin\n"
-           and not (failed / "probe.stdout").exists() and not (failed / "probe.stderr").exists()
+           and progress.is_file() and not progress.is_symlink(),
+           "Failed probe backup or progress evidence is missing/unsafe; preserve it and stop.")
+   require(sha256(before) == prior.get("rowBackupSha256")
+           and sha256(full) == prior.get("fullBackupSha256"),
+           "Failed probe backup checksums differ from the checkpoint; preserve it and stop.")
+   # C++ writes the progress marker in native text mode: LF on Linux and CRLF
+   # on Windows. Accept either producer-defined representation without
+   # normalizing or rewriting the sealed evidence.
+   require(progress.read_bytes() in {
+              b"injected transaction rollback: begin\n",
+              b"injected transaction rollback: begin\r\n",
+           }, "Failed probe progress marker is not the expected pre-write boundary; preserve it and stop.")
+   require(not (failed / "probe.stdout").exists() and not (failed / "probe.stderr").exists()
            and not (failed / "schema4-rows-after.sql").exists(),
-           "Failed probe boundary or its backup evidence differs; preserve it and stop.")
+           "Failed probe contains post-write output; preserve it and stop.")
    inspection_roots = sorted((BASE / "evidence").glob("07-inspection-*"),
                              key=lambda path: path.name, reverse=True)
    require(inspection_roots, "No preserved read-only Step 7 inspection exists.")

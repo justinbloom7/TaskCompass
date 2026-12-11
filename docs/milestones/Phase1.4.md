@@ -6588,3 +6588,53 @@ any identity, backup, row, checkpoint, build or operation mismatch. It must not
 replay a prior possibly committed operation or restore, clean up, migrate, or
 change accounts, grants or credentials. Stage E remains unaccepted and
 accepted Milestone 1.4 progress remains **35%**.
+
+### Stage E Windows retry evidence line-ending stop and correction — 2026-12-11
+
+The owner refreshed the offline Step 6 checkpoint successfully:
+`evidence/06-20261211T061316Z-6640/`. All four checks passed; the earlier Step
+6 checkpoint remains preserved. The owner then ran the previously approved
+guarded Step 7 retry. It stopped before fixture readiness, credentials or SQL:
+
+```text
+Stage E, Step 7 stopped: Failed probe boundary or its backup evidence differs; preserve it and stop.
+```
+
+The retry gate required the preserved C++ progress marker bytes to end in LF.
+That marker is written by `std::ofstream` in text mode, which produces CRLF on
+native Windows. The saved owner evidence shows only
+`injected transaction rollback: begin`; the pre-write stage is the expected
+boundary, but its platform-native line ending did not satisfy the byte check.
+No database access or operation occurred in this retry attempt. The failed
+attempt, read-only inspection, fixture, backups and prior checkpoints are
+unchanged.
+
+The gate now accepts exactly the expected marker with LF or CRLF and does not
+rewrite or normalize the evidence. Backup checksums, the exact expected
+pre-write boundary, absence of post-write outputs, the read-only inspection
+checksums and semantic row equality remain independently required. Stop
+messages now identify missing evidence, backup checksum mismatches, unexpected
+progress content and post-write artifacts separately.
+
+Focused offline verification after this correction:
+
+```text
+python3 -m py_compile scripts/phase14/StageEValidation.py tests/Phase14StageEValidationPackageTests.py  PASS
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (21 tests; includes LF and CRLF boundary fixtures and altered-row rejection)
+git diff --check  PASS
+```
+
+No native database operation was executed by the agent. The exact Step 7
+command remains the approved retry on the existing isolated Windows port 34142
+fixture. It rebuilds the current probe and must pass the evidence gate before
+any database access:
+
+```sh
+./scripts/phase14/stage-e/07-windows-native-fixture.sh --retry-after-verified-no-write-inspection
+```
+
+If the evidence gate reports another mismatch, stop and preserve its exact
+diagnostic and artifacts; do not edit or normalize the existing checkpoint.
+Any unexpected outcome after SQL starts must be inspected read-only and must
+not be replayed or cleaned up. Stage E remains unaccepted; accepted Milestone
+1.4 progress remains **35%**.

@@ -186,6 +186,9 @@ class StageEValidationPackageTests(unittest.TestCase):
                   "fullBackupSha256": RUNNER.sha256(full)}
          with patch.object(RUNNER, "BASE", base):
             RUNNER.verify_no_write_inspection(prior)
+            (failed / "lifecycle-progress.log").write_bytes(
+               b"injected transaction rollback: begin\r\n")
+            RUNNER.verify_no_write_inspection(prior)
             current.write_bytes(current.read_bytes() + b"INSERT INTO `Task` VALUES ('unexpected');\n")
             (inspection / "inspection.sha256").write_text(
                f"{RUNNER.sha256(current)}  {current.name}\n"
