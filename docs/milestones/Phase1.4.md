@@ -5446,6 +5446,58 @@ test fixture on native UCRT64; Steps 1–5 and both failed Step 6 evidence
 directories remain preserved. Do not run Step 7 until Step 6 records PASS.
 Stage E remains unaccepted; accepted Milestone 1.4 progress remains **35%**.
 
+### Stage E Windows Step 6 passed; Step 7 evidence-redaction crash — 2026-12-11
+
+The owner reports that the corrected Windows Step 6 completed all four checks
+and recorded PASS at
+`build-phase14-native-windows/stage-e/evidence/06-20261211T020830Z-5640/`.
+Windows Step 7 was then explicitly started on the existing isolated fixture
+port 34142. Automatic fixture readiness and credential preflight completed;
+the native lifecycle child process began and emitted
+`Lifecycle: injected transaction rollback: begin`.
+
+The Python runner then crashed while handling the completed child result:
+
+```text
+AttributeError: module 'phase13_db' has no attribute 'redact_output'
+```
+
+The runner called an output-redaction helper that the shared Phase 13 database
+adapter does not provide. Since the C++ probe may have completed writes before
+the Python evidence handler crashed, this is a possible-write failure. The
+fixture and Step 7 evidence must be preserved. Do not rerun `--execute-native`,
+restore, clean up, or otherwise change the fixture. Read-only inspection is
+required first. The recorded progress line alone does not establish how far
+the child proceeded; use its durable checkpoint and a current row-only dump.
+
+The runner now uses a local byte-safe redaction function consistent with the
+existing Windows `redact_bytes` policy. A focused regression covers replacing
+owner-selected secrets in captured byte output. Local offline checks:
+
+```text
+python3 -m py_compile scripts/phase14/StageEValidation.py tests/Phase14StageEValidationPackageTests.py  PASS
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (18 tests)
+git diff --check  PASS
+```
+
+No database operation was performed for this correction. The Step 7 RUNNING/FAIL
+checkpoint is expected to have `possibleWriteStarted=true` and should retain
+`probeExit` if the child returned before the evidence-handler exception. Run
+only the read-only inspection mode with the corrected runner:
+
+```sh
+./scripts/phase14/stage-e/07-windows-native-fixture.sh --inspect-native
+```
+
+Inspection requires current Step 1–6 PASS checkpoints and existing protected
+credentials, authenticates with the read-only account, captures the current
+fixture rows, and leaves the original Step 7 checkpoint and fixture contents
+unchanged. It does not mark Step 7 PASS or authorize replay. Preserve its output
+and evidence for reconciliation. If the exact expected row additions and
+`probeExit=0` are both confirmed, report them for review; if either is missing
+or differs, stop and await a scoped recovery decision. Stage E remains
+unaccepted and accepted Milestone 1.4 progress remains **35%**.
+
 ### Stage E Windows package final readiness review — 2026-12-10
 
 The Windows execution path was reviewed end to end for a **fresh** Stage E

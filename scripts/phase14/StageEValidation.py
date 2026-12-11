@@ -44,6 +44,16 @@ def sha256(path: Path) -> str:
    return digest.hexdigest()
 
 
+def redact_output(value: bytes, secrets) -> bytes:
+   """Redact owner-selected credential bytes before output/evidence handling."""
+   output = value if isinstance(value, bytes) else str(value).encode("utf-8")
+   for secret in secrets:
+      if secret:
+         encoded = secret if isinstance(secret, bytes) else str(secret).encode("utf-8")
+         output = output.replace(encoded, b"<redacted>")
+   return output
+
+
 def load_state() -> dict:
    if not STATE.exists():
       return {"milestone": "1.4", "stage": "E", "steps": {}}
@@ -250,13 +260,15 @@ def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None
             flush=True)
       result = run_probe_with_progress(probe, evidence, environment)
       probe_exit = result.returncode
-      (evidence / "probe.stdout").write_bytes(rehearsal.db.redact_output(result.stdout, secrets))
-      (evidence / "probe.stderr").write_bytes(rehearsal.db.redact_output(result.stderr, secrets))
+      safe_stdout = redact_output(result.stdout, secrets)
+      safe_stderr = redact_output(result.stderr, secrets)
+      (evidence / "probe.stdout").write_bytes(safe_stdout)
+      (evidence / "probe.stderr").write_bytes(safe_stderr)
       with (evidence / "probe.exit").open("w", encoding="ascii", newline="\n") as stream:
          stream.write(f"{probe_exit}\n")
       if verbose or probe_exit:
-         sys.stdout.write(rehearsal.db.redact_output(result.stdout, secrets).decode("utf-8", errors="replace"))
-         sys.stderr.write(rehearsal.db.redact_output(result.stderr, secrets).decode("utf-8", errors="replace"))
+         sys.stdout.write(safe_stdout.decode("utf-8", errors="replace"))
+         sys.stderr.write(safe_stderr.decode("utf-8", errors="replace"))
 
       # Always do read-only identity and row inspection after the single write
       # attempt. Never replay or clean up a partially applied operation.

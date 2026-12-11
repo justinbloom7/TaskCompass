@@ -18,6 +18,12 @@ SPEC.loader.exec_module(RUNNER)
 
 
 class StageEValidationPackageTests(unittest.TestCase):
+   def test_native_probe_output_redaction_is_available_and_byte_safe(self):
+      output = b"diagnostic secret-value secret-value"
+      self.assertEqual(RUNNER.redact_output(output, ("secret-value",)),
+                       b"diagnostic <redacted> <redacted>")
+      self.assertEqual(RUNNER.redact_output(b"unchanged", ()), b"unchanged")
+
    def test_lifecycle_probe_identity_guard_accepts_only_approved_linux_and_windows_ports(self):
       probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
       self.assertIn("expectedPort == 34142 || expectedPort == 34152", probe)
