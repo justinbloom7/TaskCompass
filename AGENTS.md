@@ -243,6 +243,42 @@ does not authorize database access, migration execution or dependency installati
   helper output, with secrets redacted. Do not lose unexpected failures inside
   command substitutions. Keep mocks isolated: a missing fake must fail closed,
   never fall back to a real database client, service or preserved database.
+
+### Validation checkpoint and oracle lessons
+
+- Resolve build and evidence roots from the active platform runner and recorded
+  configuration. Do not assume a generic `build/` directory exists on a native
+  Windows checkout. Print the exact selected path before using it.
+- Test numbered script wrappers end to end, including option forwarding,
+  preflight and continuation entry points. A helper accepting a flag does not
+  prove the operator-facing wrapper passes it through.
+- Keep successful checkpoints immutable. When an offline package changes,
+  preserve the earlier PASS evidence and create a clearly identified refreshed
+  checkpoint. When a native attempt may have written, never replay it merely
+  because a later build or oracle was corrected; first reconcile its preserved
+  journal, backups, row state and operation identities.
+- Distinguish no-write preflight failures from possible-write failures in the
+  checkpoint format. A narrowly scoped offline reconciliation may accept a
+  prior attempt only when its exact failure, raw integrity evidence, full
+  semantic state, prior-row preservation and expected deltas all match. Keep
+  the original FAIL and record reconciliation as a separate checkpoint; do not
+  rewrite sealed evidence or imply the native process exited successfully.
+- Derive row-count expectations from all persisted effects, including
+  append-only audit/outbox/work history produced by undo and redo. Check
+  semantic links, states, revisions and operation identities as well as counts.
+  Account for native identifier casing in semantic comparisons, while retaining
+  separate raw checksum checks for sealed SQL backups.
+- Test evidence parsers against the actual producer formats and platform
+  boundaries: manifest record syntax, whitespace, LF/CRLF, UTF-8, and native
+  path conventions. Do not weaken evidence checks or normalize sealed artifacts
+  to make a comparison pass.
+- Give long-running lifecycle probes flushed begin/completion progress for each
+  operation. On failure, report the operation, exit status, redacted diagnostics,
+  observed row deltas and the precise preserved evidence path.
+- Before requesting native execution, review the complete fresh and recovery
+  paths, test offline checkpoint copies using representative preserved formats,
+  and verify credential lookup/readiness behavior. Offline mocks do not prove
+  native platform behavior; retain the platform-specific execution gate.
 - Review these boundaries whenever adding/changing scripts, generators or tests.
   Add a focused regression for a confirmed portability defect where practical.
   Run relevant offline checks on available platforms and require native Windows

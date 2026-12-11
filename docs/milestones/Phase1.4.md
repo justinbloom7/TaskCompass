@@ -10,11 +10,13 @@ checkpoints and command names retain their original spelling.
 
 ## Current status
 
-**Stages A–D formally accepted; accepted weighted progress is 35%.**
-Stage E Steps 1–7 have owner-reported PASS evidence from Linux and Windows,
-including saved-evidence reconciliation of the Windows count-only false
-negative. The corrected Windows lifecycle probe also rebuilt successfully.
-Formal Stage E acceptance is pending; accepted weighted progress remains 35%.
+**Stages A–E formally accepted; accepted weighted progress is 52%.**
+Stage E Steps 1–7 are COMPLETE / ACCEPTED. Linux native validation passed;
+Windows validation passed 7/7, with Step 7 accepted by documented offline
+reconciliation of the original native probe attempt. Its separate PASS
+checkpoint and original failed evidence are both preserved. Stage F is planned
+below and awaits separate owner authorization; Stage H and later stages remain
+pending and unauthorized.
 Linux and Windows Stage C Steps 1–8 passed; the supplemental Linux Step 7
 reader DDL denial probe also passed. The formal acceptance and all earlier
 failures/recovery history are recorded at the end of this document. Step 5 completed the
@@ -74,15 +76,15 @@ absent. Protected operations require their own explicit approval.
 | B | 9% | R01–R02, R03.3–R03.4. Shared calendar, deadline and effective date/time calculations | Deterministic T01/T02/T03 | Accepted |
 | C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Accepted 2026-12-09; Linux and Windows Steps 1–8 PASS; supplemental Linux Step 7 DDL probe PASS |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03 and approved native Linux adapter probe; formal owner acceptance | COMPLETE / ACCEPTED 2026-12-09 |
-| E | 17% | R02.3, R04–R06 on D. Allocation lifecycle, rescheduling, Done for Now, completion/reopening, Missed, undo/redo and transaction safety. Historical labels E1–E7 are mapped to Stage E Steps 1–7 in the plan below. | Focused Linux development checks and consolidated automated native Linux/Windows validation | IN PROGRESS; native validation pending separate approval |
-| F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | NOT RUN |
+| E | 17% | R02.3, R04–R06 on D. Allocation lifecycle, rescheduling, Done for Now, completion/reopening, Missed, undo/redo and transaction safety. Historical labels E1–E7 are mapped to Stage E Steps 1–7 in the plan below. | Focused Linux development checks and consolidated automated native Linux/Windows validation | COMPLETE / ACCEPTED 2026-12-11; Linux PASS; Windows PASS 7/7; Step 7 offline reconciliation PASS |
+| F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | PLANNED; awaits separate implementation approval |
 | G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | NOT RUN |
 | H | 10% | R01–R05, R07, R09 on core and preferences. Unified model, editors and actions | Desktop automation, Linux H-01–H-10, core desktop acceptance | NOT RUN |
 | I | 8% | R10 on H. Date and other filters, typed/grouped sort and manual movement | Focused T10; manual at J | NOT RUN |
 | J | 7% | R07, R08, R11 on G/H/I. Layout, appearance and workload summary | Desktop regression T07–T11 and J-01–J-12 on Linux and Windows, desktop acceptance | NOT RUN |
 | K | 7% | All requirements, including native integrated checks, cross-device preferences, isolated migration and recovery | Full applicable native regression, K-01–K-10 both platforms, recovery, formal acceptance | NOT RUN |
 | L | 3% | R12.6 and applicable preservation/persistence after K | Per-target protected approvals, verified migration/restore/smoke, L-01–L-06 both platforms, final acceptance | NOT RUN |
-| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **35% accepted** |
+| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **52% accepted** |
 
 ## Decision register
 
@@ -6879,3 +6881,82 @@ owner's Windows checkout. The command stopped with CMake's “build is not a
 directory” message and made no changes. The Stage E runner and Step 7 build
 use `build-phase14-native-windows/build`; the command above has been corrected
 to target that directory. No database operation was involved.
+
+### Stage E formal acceptance and closure — 2026-12-11
+
+The owner formally accepted Milestone 1.4, Stage E, Steps 1–7. Stage E is
+recorded COMPLETE / ACCEPTED. Accepted Milestone 1.4 progress is **52%**
+(Stages A–E). No Stage E tests were repeated for this closure.
+
+| Validation record | Accepted result | Evidence boundary |
+| --- | --- | --- |
+| Linux Stage E | PASS | Focused Linux validation and the approved native lifecycle probe; prior records and probe continuation evidence are preserved. |
+| Windows Stage E | PASS, 7/7 | Owner-reported numbered Steps 1–7; Step 7 PASS is the separate offline reconciliation checkpoint, not a rerun of the native probe. |
+| Windows Step 7 original attempt | Historical FAIL retained | `stage-e/evidence/07-20261211T172005Z-6652/`; exact appended WorkEntry history was 4, while the original test oracle expected 2. |
+| Windows Step 7 reconciliation | PASS | `stage-e/evidence/07-reconciliation-20261211T180026Z-11632/`; offline row/evidence reconciliation. |
+| Corrected Windows probe build | PASS | Owner-reported `cmake --build build-phase14-native-windows/build --parallel 2 --target TaskCompassPhase14LifecycleProbe`; linked successfully. This did not replay the native probe. |
+
+The accepted WorkEntry total of four reflects append-only history: completion,
+closure, and correction receipts from Done for Now undo and redo. Existing
+database records, fixtures, backups, protected credentials, successful and
+failed evidence, checkpoints, and synthetic probe rows remain preserved. No
+restore, cleanup, account/grant/password change, or development/user database
+operation was authorized or performed for acceptance.
+
+Stage E requirements reconciliation is complete for allocation lifecycle
+semantics, D-08 Unallocated reuse, reschedule/cancel, Done for Now, completion
+and reopening, undo/redo compensation, transaction rollback, integrity and
+receipt persistence, and Linux/Windows automated validation. No interactive
+Stage E test was required or performed. The following remain deferred and are
+not Stage E blockers:
+
+- Desktop integration and interactive GUI acceptance remain at Stage H.
+- Production startup/resume/calendar orchestration for Missed reconciliation
+  remains deferred to its later approved stage.
+- D-09 historical workload classification remains open; no absent date is to
+  be inferred.
+
+### Stage F proposed implementation and validation plan — 2026-12-11
+
+Stage F is **not started**. The following plan is submitted for review and does
+not authorize implementation or database operations. Scope remains R07 on the
+accepted schema 4 foundation: stable application-user identity and preference
+scopes; dataset planning values; typed/versioned preference persistence,
+validation and revisions; and explicit authoritative import behavior. It does
+not add full authentication, authorization, or user management, and does not
+change the accepted Stage E behavior.
+
+1. **Step 1 — Identity and scope contracts:** map R07.1–R07.2 to stable default
+   user identity, user/dataset/application scopes, inheritance, defaults and
+   separation of dataset planning from personal presentation. Define conflict
+   and unknown-value behavior against the schema 4 contract.
+2. **Step 2 — Preference repository and codecs:** implement focused
+   versioned-key/value codecs and repository operations with validation,
+   stable IDs, preservation of compatible unknown values, revision checks and
+   no coupling to task undo. Add focused unit tests as each contract lands.
+3. **Step 3 — Planning persistence:** implement dataset calendar zone, first
+   weekday, working-day mask and optional capacity, plus context capacity,
+   enforcing the accepted defaults, null semantics and schema constraints.
+4. **Step 4 — Authoritative import and conflict handling:** implement explicit
+   opt-in import, preserving local settings and refusing silent second-device
+   overwrite; cover unavailable datasets, conflicting values and recovery
+   evidence in focused tests.
+5. **Step 5 — Focused Linux validation and reconciliation:** run only relevant
+   T07 tests and builds during implementation; reconcile R07/T07 coverage and
+   document actual results, limits and required protected operations.
+6. **Step 6 — Consolidated native validation plan:** prepare automated Linux
+   and Windows numbered validation, protected reusable owner-selected
+   credentials, readiness checks, backups, checkpoints, recovery and
+   evidence-preservation boundaries. Present any database-backed execution
+   plan for separate approval before use.
+
+Carry forward the permanent lessons in [AGENTS.md](../../AGENTS.md) and the
+Stage E validation procedure in [Verification.md](../phase1.4/Verification.md).
+Native database work, account/grant/password changes, migration, fixture
+replacement/restoration, desktop GUI work, and Stage H remain outside this
+plan unless separately authorized.
+
+**Approval Requested — Stage F implementation:** approve the six proposed
+steps above before implementation begins. This request covers source changes
+and the stated focused validation only; any native database-backed execution
+will have a separate isolated fixture approval checkpoint.

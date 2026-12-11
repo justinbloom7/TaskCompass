@@ -39,6 +39,23 @@ approval, impact and follow-up, including minor cosmetic deferrals.
 
 ## Stage E validation execution package
 
+**Acceptance record (2026-12-11):** Stage E Steps 1–7 are COMPLETE / ACCEPTED.
+Linux Stage E validation passed. Windows validation passed 7/7; Windows Step
+7 is accepted by the preserved offline reconciliation checkpoint
+`stage-e/evidence/07-reconciliation-20261211T180026Z-11632/`. The original
+native attempt `stage-e/evidence/07-20261211T172005Z-6652/` remains a historical
+FAIL and is preserved. Its four WorkEntry additions are accepted as
+append-only completion, closure, and Done for Now undo/redo correction
+receipts. See the formal acceptance record in
+[Milestone 1.4](../milestones/Phase1.4.md#stage-e-formal-acceptance-and-closure--2026-12-11).
+
+This is an owner acceptance and evidence reconciliation, not a new test run.
+The reconciliation is valid only for the specific preserved attempt, when raw
+backup hashes match, all lifecycle progress markers and semantic row links and
+states are present, pre-existing rows are unchanged, exact total deltas match,
+and the sole native diagnostic is the known stale WorkEntry count assertion.
+It does not authorize replay, cleanup, restore, or database access.
+
 Stage E validation has seven numbered Windows scripts under
 `scripts/phase14/stage-e/`; Steps 1–6 are offline build/focused-test and
 validation-infrastructure checks. Step 7 is the single native schema 4
