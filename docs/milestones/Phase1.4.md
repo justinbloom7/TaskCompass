@@ -5366,6 +5366,55 @@ operations, reset accounts, change grants, restore or clean up. Stage E Linux
 Step 7 remains pending until a PASS result. Windows Steps 1–7 remain pending;
 accepted Milestone 1.4 progress remains **35%**.
 
+### Stage E owner Windows Steps 1–5 passed; Step 6 portability correction — 2026-12-11
+
+The owner reports Windows Stage E Steps 1–5 PASS with preserved checkpoints:
+
+```text
+01  build  PASS
+02  task/calendar  PASS
+03  allocation lifecycle  PASS
+04  daily work/completion  PASS
+05  workspace codecs  PASS
+```
+
+Windows Step 6 stopped during check 3, the offline Linux fixture safety tests.
+The exact failure was `OSError: [WinError 1314] A required privilege is not
+held by the client` when the test attempted to create a symlink representing
+Linux `/proc/<pid>/cwd`. No database readiness or native database operation was
+run by the failing test; Step 6 check 4 did not run. The Step 6 failure and
+diagnostics are preserved in the owner checkpoint
+`build-phase14-native-windows/stage-e/evidence/06-20261211T015351Z-6600/`.
+Steps 1–5 remain PASS and are not to be repeated.
+
+The test now represents the kernel `/proc` symlink through a mocked `readlink`
+result, so Windows offline validation does not require Developer Mode or
+elevated symlink privileges. The production readiness code's exact path
+identity check remains intact. A second portability issue surfaced while
+rerunning locally: two historic-evidence tests assumed `results.json` would
+still point to failed attempt `20261210T175307Z-9432`, although Linux Step 7
+has since advanced the active checkpoint to PASS. Those historic failure tests
+now run only while that exact failure remains active; otherwise they skip
+without altering historical evidence.
+
+Focused checks after both corrections:
+
+```text
+python3 -m py_compile scripts/phase14/CredentialStore.py scripts/phase14/StageEValidation.py scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14CredentialStoreTests.py tests/Phase14StageEValidationPackageTests.py tests/Phase14StageELinuxValidationTests.py  PASS
+python3 tests/Phase14CredentialStoreTests.py  PASS (12 tests)
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (17 tests)
+python3 tests/Phase14StageELinuxValidationTests.py  PASS (15 tests, 2 historic-checkpoint tests skipped because the active checkpoint has advanced)
+git diff --check  PASS
+```
+
+These were local offline checks, not native Windows confirmation. Rerun only
+the failed Windows Step 6 to record its corrected native Windows result; do not
+repeat Steps 1–5. Keep Steps 1–5 checkpoints and failed Step 6 evidence intact.
+After Step 6 passes, Windows Step 7 remains conditional and must be invoked
+once with `--execute-native`; the prior review's native identity, credential,
+backup and stop conditions still apply. Stage E remains unaccepted and accepted
+Milestone 1.4 progress remains **35%**.
+
 ### Stage E Windows package final readiness review — 2026-12-10
 
 The Windows execution path was reviewed end to end for a **fresh** Stage E

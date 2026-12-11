@@ -27,6 +27,9 @@ class StageELinuxValidationTests(unittest.TestCase):
       saved_state = saved_root / "results.json"
       if not saved_state.is_file():
          self.skipTest("Preserved owner execution checkpoint is unavailable in this checkout")
+      recorded = json.loads(saved_state.read_text(encoding="utf-8")).get("steps", {}).get("7", {})
+      if recorded.get("runId") != "20261210T175307Z-9432" or recorded.get("status") != "FAIL":
+         self.skipTest("The active checkpoint has advanced beyond the historical undo-conflict failure")
       with tempfile.TemporaryDirectory() as directory:
          copied_root = Path(directory) / "evidence"
          shutil.copytree(saved_root, copied_root)
@@ -55,6 +58,10 @@ class StageELinuxValidationTests(unittest.TestCase):
       saved_root = RUNNER.EVIDENCE_ROOT
       if not (saved_root / "results.json").is_file():
          self.skipTest("Preserved owner execution checkpoint is unavailable in this checkout")
+      recorded = json.loads((saved_root / "results.json").read_text(encoding="utf-8")) \
+         .get("steps", {}).get("7", {})
+      if recorded.get("runId") != "20261210T175307Z-9432" or recorded.get("status") != "FAIL":
+         self.skipTest("The active checkpoint has advanced beyond the historical undo-conflict failure")
       with tempfile.TemporaryDirectory() as directory:
          copied_root = Path(directory) / "evidence"
          shutil.copytree(saved_root, copied_root)
@@ -410,21 +417,27 @@ class StageELinuxValidationTests(unittest.TestCase):
          process.mkdir(parents=True)
          (process / "cmdline").write_bytes(
             os.fsencode(server) + b"\0" + os.fsencode(f"--defaults-file={config}") + b"\0")
-         (process / "cwd").symlink_to(data, target_is_directory=True)
+         # /proc/<pid>/cwd is a Linux kernel symlink. Mock readlink so this
+         # offline fixture exercises the identity comparison on Windows
+         # without requiring Developer Mode or elevated symlink privileges.
+         (process / "cwd").write_text("mock proc cwd", encoding="utf-8")
          rows = (f"LISTEN 0 80 127.0.0.1:34152 0.0.0.0:* "
                  f"users:((\"mariadbd\",pid={pid},fd=24))")
-         with patch.object(adapter.stat, "S_ISSOCK", return_value=True):
+         with patch.object(adapter.os, "readlink", return_value=str(data)), \
+              patch.object(adapter.stat, "S_ISSOCK", return_value=True):
             adopted = adapter.verified_stale_listener(
                root, rows, config=config, data=data, server=str(server), process_root=process_root)
          self.assertIsNotNone(adopted)
          self.assertEqual(adopted["pid"], pid)
          self.assertEqual((root / "server.pid.stale-run").read_text(encoding="utf-8"), pid + "\n")
-         with patch.object(adapter.stat, "S_ISSOCK", return_value=True):
+         with patch.object(adapter.os, "readlink", return_value=str(data)), \
+              patch.object(adapter.stat, "S_ISSOCK", return_value=True):
             self.assertIsNone(adapter.verified_stale_listener(
                root, rows.replace(f"pid={pid}", "pid=51976"), config=config, data=data,
                server=str(server), process_root=process_root))
          (process / "cmdline").write_bytes(b"/unrelated/server\0--defaults-file=other\0")
-         with patch.object(adapter.stat, "S_ISSOCK", return_value=True):
+         with patch.object(adapter.os, "readlink", return_value=str(data)), \
+              patch.object(adapter.stat, "S_ISSOCK", return_value=True):
             self.assertIsNone(adapter.verified_stale_listener(
                root, rows, config=config, data=data, server=str(server), process_root=process_root))
 
