@@ -10,7 +10,8 @@ for option in "$@"; do
       --execute-native) [[ -z $nativeApproved ]] || { printf 'Duplicate option: %s\n' "$option" >&2; exit 2; }; nativeApproved=--execute-native ;;
       --inspect-native) [[ -z $inspectNative ]] || { printf 'Duplicate option: %s\n' "$option" >&2; exit 2; }; inspectNative=--inspect-native ;;
       --retry-after-verified-no-write-inspection) [[ -z $nativeApproved ]] || { printf 'Duplicate or conflicting option: %s\n' "$option" >&2; exit 2; }; nativeApproved=--retry-after-verified-no-write-inspection ;;
-      *) printf 'Usage: %s [--verbose] [--execute-native|--inspect-native|--retry-after-verified-no-write-inspection]\n' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+      --reconcile-observed-workentry-correction-count) [[ -z $nativeApproved ]] || { printf 'Duplicate or conflicting option: %s\n' "$option" >&2; exit 2; }; nativeApproved=--reconcile-observed-workentry-correction-count ;;
+      *) printf 'Usage: %s [--verbose] [--execute-native|--inspect-native|--retry-after-verified-no-write-inspection|--reconcile-observed-workentry-correction-count]\n' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
    esac
 done
 if [[ -n $nativeApproved && -n $inspectNative ]]; then

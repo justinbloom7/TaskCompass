@@ -85,6 +85,143 @@ class StageEValidationPackageTests(unittest.TestCase):
       self.assertIn("stream.flush()", probe)
       self.assertIn("Lifecycle: {line}", (ROOT / "scripts/phase14/StageEValidation.py").read_text(encoding="utf-8"))
 
+   def test_fresh_lifecycle_probe_counts_done_for_now_undo_redo_corrections(self):
+      probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
+      runner = (ROOT / "scripts/phase14/StageEValidation.py").read_text(encoding="utf-8")
+      self.assertIn('count(database, "WorkEntry") == workBefore + 4', probe)
+      self.assertIn('entry.kind == WorkKind::CORRECTION', probe)
+      self.assertIn('entry.correctsEntryId == repeatableClosure->id', probe)
+      self.assertIn('"expectedAddedRows": {"Task": 2, "Allocation": 6, "WorkEntry": 4,', runner)
+
+   def test_windows_lowercase_dump_table_names_are_compared_canonically(self):
+      with tempfile.TemporaryDirectory() as directory:
+         dump = Path(directory) / "rows.sql"
+         dump.write_bytes(
+            b"INSERT INTO `task` VALUES ('id','dataset','title',NULL,'active',1,1,NULL,NULL,1,NULL,NULL,'consumable',NULL,NULL,NULL,NULL);\r\n"
+            b"INSERT INTO `workentry` VALUES ('id','dataset','task','command','2026-12-11','UTC',1,'closure',NULL,NULL,NULL,NULL,1,NULL,'allocation');\r\n")
+         rows = RUNNER.inserted_rows(dump)
+         self.assertEqual({table for table, _line in rows}, {"Task", "WorkEntry"})
+         self.assertEqual(sum(rows.values()), 2)
+
+   def test_saved_windows_lifecycle_rows_prove_completion_closure_and_corrections(self):
+      with tempfile.TemporaryDirectory() as directory:
+         before = Path(directory) / "before.sql"
+         after = Path(directory) / "after.sql"
+         before.write_bytes(b"")
+         consumable = "11111111-1111-4111-8111-111111111111"
+         repeatable = "22222222-2222-4222-8222-222222222222"
+         completed_allocation = "33333333-3333-4333-8333-333333333331"
+         closure_allocation = "33333333-3333-4333-8333-333333333332"
+         closure = "44444444-4444-4444-8444-444444444444"
+         rows = [
+            f"INSERT INTO `task` VALUES ('{consumable}','dataset','Stage E lifecycle probe run',NULL,'active',1,1,NULL,NULL,1,NULL,NULL,'consumable',NULL,NULL,NULL,NULL);",
+            f"INSERT INTO `task` VALUES ('{repeatable}','dataset','Stage E lifecycle probe run repeatable',NULL,'active',1,1,NULL,NULL,1,NULL,NULL,'repeatable',NULL,NULL,NULL,NULL);",
+         ]
+         for index in range(6):
+            identifier = completed_allocation if index == 0 else closure_allocation if index == 1 else f"allocation-{index}"
+            task_id = consumable if index == 0 else repeatable if index == 1 else consumable
+            status = "satisfied" if index < 2 else "unallocated"
+            rows.append(
+               f"INSERT INTO `allocation` VALUES ('{identifier}','dataset','{task_id}',NULL,5,0x31,NULL,'{status}',1,NULL,'unknown',NULL,1,1,NULL,1,NULL,NULL,0);")
+         rows.extend([
+            f"INSERT INTO `workentry` VALUES ('work-completion','dataset','{consumable}','cmd','2026-12-11','UTC',1,'completion',NULL,NULL,NULL,NULL,1,NULL,'{completed_allocation}');",
+            f"INSERT INTO `workentry` VALUES ('{closure}','dataset','{repeatable}','cmd','2026-12-11','UTC',1,'closure',NULL,NULL,NULL,NULL,1,NULL,'{closure_allocation}');",
+            f"INSERT INTO `workentry` VALUES ('work-void','dataset','{repeatable}','cmd','2026-12-11','UTC',1,'correction','Voided','{closure}',NULL,NULL,1,NULL,NULL);",
+            f"INSERT INTO `workentry` VALUES ('work-restore','dataset','{repeatable}','cmd','2026-12-11','UTC',1,'correction','Restored','{closure}',NULL,NULL,1,NULL,NULL);",
+         ])
+         after.write_text("\n".join(rows) + "\n", encoding="utf-8")
+         result = RUNNER.verify_reconciled_lifecycle_rows(before, after, "run")
+         self.assertEqual(result["workEntries"], 4)
+         self.assertEqual(result["closureCorrections"], 2)
+
+   def test_saved_attempt_reconciliation_is_offline_and_preserves_failed_evidence(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "stage-e"
+         run_id = "20261211T172005Z-6652"
+         evidence = base / "evidence" / f"07-{run_id}"
+         evidence.mkdir(parents=True)
+         consumable = "11111111-1111-4111-8111-111111111111"
+         repeatable = "22222222-2222-4222-8222-222222222222"
+         completed_allocation = "33333333-3333-4333-8333-333333333331"
+         closure_allocation = "33333333-3333-4333-8333-333333333332"
+         closure = "44444444-4444-4444-8444-444444444444"
+         rows = [
+            f"INSERT INTO `task` VALUES ('{consumable}','dataset','Stage E lifecycle probe {run_id}',NULL,'active',1,1,NULL,NULL,1,NULL,NULL,'consumable',NULL,NULL,NULL,NULL);",
+            f"INSERT INTO `task` VALUES ('{repeatable}','dataset','Stage E lifecycle probe {run_id} repeatable',NULL,'active',1,1,NULL,NULL,1,NULL,NULL,'repeatable',NULL,NULL,NULL,NULL);",
+         ]
+         for index in range(6):
+            identifier = completed_allocation if index == 0 else closure_allocation if index == 1 else f"allocation-{index}"
+            task_id = consumable if index == 0 else repeatable if index == 1 else consumable
+            status = "satisfied" if index < 2 else "unallocated"
+            rows.append(
+               f"INSERT INTO `allocation` VALUES ('{identifier}','dataset','{task_id}',NULL,5,0x31,NULL,'{status}',1,NULL,'unknown',NULL,1,1,NULL,1,NULL,NULL,0);")
+         rows.extend([
+            f"INSERT INTO `workentry` VALUES ('work-completion','dataset','{consumable}','cmd','2026-12-11','UTC',1,'completion',NULL,NULL,NULL,NULL,1,NULL,'{completed_allocation}');",
+            f"INSERT INTO `workentry` VALUES ('{closure}','dataset','{repeatable}','cmd','2026-12-11','UTC',1,'closure',NULL,NULL,NULL,NULL,1,NULL,'{closure_allocation}');",
+            f"INSERT INTO `workentry` VALUES ('work-void','dataset','{repeatable}','cmd','2026-12-11','UTC',1,'correction','Voided','{closure}',NULL,NULL,1,NULL,NULL);",
+            f"INSERT INTO `workentry` VALUES ('work-restore','dataset','{repeatable}','cmd','2026-12-11','UTC',1,'correction','Restored','{closure}',NULL,NULL,1,NULL,NULL);",
+         ])
+         for index in range(16):
+            rows.append(f"INSERT INTO `commandrecord` VALUES ('command-{index}');")
+            rows.append(f"INSERT INTO `localchange` VALUES ('change-{index}');")
+         (evidence / "schema4-before.sql").write_bytes(b"full backup\n")
+         (evidence / "schema4-rows-before.sql").write_bytes(b"")
+         (evidence / "schema4-rows-after.sql").write_text("\n".join(rows) + "\n", encoding="utf-8")
+         (evidence / "operation-plan.json").write_text(json.dumps({
+            "attemptId": run_id, "operationId": run_id, "continuation": "fresh", "port": 34142,
+            "schema": "taskcompass_phase14_test",
+            "expectedAddedRows": {"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                                   "CommandRecord": 16, "LocalChange": 16}}), encoding="utf-8")
+         (evidence / "row-comparison.json").write_text(json.dumps({
+            "result": "FAIL", "runId": run_id, "probeExit": 1, "port": 34142,
+            "preexistingRowsPreserved": True,
+            "expectedAddedRows": {"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                                   "CommandRecord": 16, "LocalChange": 16},
+            "actualAddedRows": {"task": 2, "allocation": 6, "workentry": 4,
+                                "commandrecord": 16, "localchange": 16}}), encoding="utf-8")
+         operations = (
+            "injected transaction rollback", "consumable task creation", "consumable schedule",
+            "consumable reschedule", "reschedule undo", "reschedule redo", "consumable cancellation",
+            "consumable completion", "completion undo", "completion redo", "consumable reopen",
+            "reopen undo", "reopen redo", "repeatable task creation", "repeatable Done for Now",
+            "Done for Now undo", "Done for Now redo")
+         progress = [f"{name}: {state}" for name in operations for state in ("begin", "complete")]
+         (evidence / "lifecycle-progress.log").write_text("\n".join(progress) + "\n", encoding="utf-8")
+         (evidence / "probe.stdout").write_bytes(b"")
+         (evidence / "probe.stderr").write_text(
+            "STOP: Stage E lifecycle probe created an unexpected WorkEntry/audit/outbox count.\n",
+            encoding="utf-8")
+         (evidence / "probe.exit").write_bytes(b"1\n")
+         prior = {"status": "FAIL", "runId": run_id, "possibleWriteStarted": True,
+                  "probeExit": 1,
+                  "reason": "Stage E probe exit, preexisting-row preservation or exact added-row counts differ; preserve fixture and evidence; do not replay or clean up.",
+                  "startedAt": run_id, "evidenceDirectory": f"evidence/07-{run_id}",
+                  "fullBackupSha256": RUNNER.sha256(evidence / "schema4-before.sql"),
+                  "rowBackupSha256": RUNNER.sha256(evidence / "schema4-rows-before.sql"),
+                  "priorAttempts": []}
+         state = {"milestone": "1.4", "stage": "E", "steps": {"7": prior}}
+         state_path = base / "results.json"
+         state_path.write_text(json.dumps(state), encoding="utf-8")
+         with patch.object(RUNNER, "BASE", base), patch.object(RUNNER, "STATE", state_path), \
+              patch.object(RUNNER, "windows_fixture_preflight", side_effect=AssertionError("database access")):
+            RUNNER.reconcile_saved_native_attempt()
+            updated = RUNNER.load_state()
+            checkpoint = updated["steps"]["7"]
+            self.assertEqual(checkpoint["status"], "PASS")
+            self.assertEqual(checkpoint["probeExit"], 1)
+            self.assertEqual(checkpoint["priorAttempts"], [prior])
+            RUNNER.verified_checkpoint(7, updated)
+
+   def test_windows_lowercase_dump_table_names_are_compared_canonically(self):
+      with tempfile.TemporaryDirectory() as directory:
+         dump = Path(directory) / "rows.sql"
+         dump.write_bytes(
+            b"INSERT INTO `task` VALUES ('id','dataset','title',NULL,'active',1,1,NULL,NULL,1,NULL,NULL,'consumable',NULL,NULL,NULL,NULL);\r\n"
+            b"INSERT INTO `workentry` VALUES ('id','dataset','task','command','2026-12-11','UTC',1,'closure',NULL,NULL,NULL,NULL,1,NULL,'allocation');\r\n")
+         rows = RUNNER.inserted_rows(dump)
+         self.assertEqual({table for table, _line in rows}, {"Task", "WorkEntry"})
+         self.assertEqual(sum(rows.values()), 2)
+
    def test_windows_progress_runner_drains_child_output_while_polling_progress(self):
       runner = (ROOT / "scripts/phase14/StageEValidation.py").read_text(encoding="utf-8")
       self.assertIn("threading.Thread(target=drain", runner)
@@ -102,6 +239,7 @@ class StageEValidationPackageTests(unittest.TestCase):
          self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", errors="replace"))
       native_wrapper = (ROOT / "scripts/phase14/stage-e/07-windows-native-fixture.sh").read_text(encoding="utf-8")
       self.assertIn("--retry-after-verified-no-write-inspection", native_wrapper)
+      self.assertIn("--reconcile-observed-workentry-correction-count", native_wrapper)
 
    def test_shared_launcher_controls_msys_conversion_and_native_python(self):
       text = (ROOT / "scripts/phase14/stage-e/windows-execution.sh").read_text(encoding="utf-8")

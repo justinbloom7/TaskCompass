@@ -6678,3 +6678,105 @@ are accessed. On any further mismatch, stop and retain the diagnostic. If the
 probe begins, it remains a single additive operation: preserve all existing
 rows/fixtures and every outcome; do not automatically replay or clean up.
 Stage E remains unaccepted and accepted Milestone 1.4 progress remains **35%**.
+
+### Stage E Windows native probe possible-write count failure — 2026-12-11
+
+The owner ran the guarded Windows Step 7 command after the evidence gate
+corrections. The current probe built successfully, fixture readiness checks
+passed, and every lifecycle operation through repeatable Done for Now redo
+reported `complete`. The probe then stopped at its final aggregate assertion:
+
+```text
+STOP: Stage E lifecycle probe created an unexpected WorkEntry/audit/outbox count.
+Stage E, Step 7 stopped: Stage E probe exit, preexisting-row preservation or exact added-row counts differ; preserve fixture and evidence; do not replay or clean up.
+```
+
+This is a possible-write failure. Do not rerun the probe, restore, clean up or
+change fixture state. The runner is designed to persist the probe output and
+progress, take a read-only post-run row snapshot, and record the exact delta in
+`row-comparison.json`; the owner's console excerpt did not include that JSON or
+the resulting attempt ID. Until those saved artifacts are inspected, it is
+unknown whether the aggregate expectation is wrong (for example, append-only
+undo/redo work history) or actual rows violate the lifecycle invariants.
+
+The owner should inspect only the saved files and state checkpoint, without
+connecting to the database. Read these fields from the current Stage E
+`results.json`: `status`, `runId`, `probeExit`, `possibleWriteStarted`,
+`reason`, and `evidenceDirectory`. Then provide the contents of that evidence
+directory's `row-comparison.json`, `lifecycle-progress.log`, `probe.stdout`,
+and `probe.stderr`, with any sensitive values omitted. This is needed before
+any source correction or continuation can be designed. All database and
+evidence artifacts must remain preserved. Stage E remains unaccepted and
+accepted Milestone 1.4 progress remains **35%**.
+
+### Stage E Windows WorkEntry expectation reconciliation — 2026-12-11
+
+The owner provided the requested read-only checkpoint and evidence output for
+attempt `20261211T172005Z-6652` at
+`evidence/07-20261211T172005Z-6652/`. The row comparison establishes:
+
+```text
+preexistingRowsPreserved: true
+Task=2 Allocation=6 CommandRecord=16 LocalChange=16 WorkEntry=4
+```
+
+Every lifecycle operation, including Done for Now undo and redo, reported
+`complete`. Probe stderr contains only the final aggregate count assertion.
+Thus the fourth WorkEntry is not an unexpected application write: completion
+adds one completion receipt; repeatable Done for Now adds one closure receipt;
+undo and redo each add a correction receipt (`Voided` and `Restored`) that
+references that closure. This matches `DailyWork.cpp::changeVoid` and the
+focused `CommandServiceTests` assertion that Done for Now plus undo/redo leaves
+three work rows. The Stage E fresh-probe oracle incorrectly expected only two.
+Windows also lowercases table identifiers in row-only dumps, while the Python
+comparison expected title-case names; the observed counts are otherwise exact.
+
+Corrections made:
+
+- The native probe now expects four WorkEntry rows and verifies one active,
+  allocation-linked completion, one active allocation-linked closure, and its
+  two linked correction rows.
+- The saved-row comparator canonicalizes known table names so Windows dump
+  casing does not create a false mismatch.
+- Added an offline-only reconciliation mode restricted to this exact failed
+  attempt. It checks the pre-probe backup hashes, raw before/after row dumps,
+  exact deltas, byte-preservation of prior rows, all lifecycle progress lines,
+  the count-only probe diagnostic, and Task/Allocation/WorkEntry linkage and
+  states. It creates a separate reconciliation artifact and superseding PASS
+  checkpoint while retaining the original FAIL attempt under `priorAttempts`.
+  It makes no database connection and does not modify original evidence or
+  fixture rows. It is not a replay or cleanup path.
+
+Focused validation after these changes:
+
+```text
+python3 -m py_compile scripts/phase14/StageEValidation.py tests/Phase14StageEValidationPackageTests.py  PASS
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (25 tests; synthetic copy of the Windows failed-attempt evidence reconciles offline)
+cmake --build build --target CommandServiceTests TaskCompassPhase14LifecycleProbe --parallel 2  PASS
+build/CommandServiceTests  PASS
+bash -n scripts/phase14/stage-e/07-windows-native-fixture.sh  PASS
+git diff --check  PASS
+```
+
+No native database access or operation was performed by the agent. The owner
+does not need to repeat the lifecycle probe. Because the Step 6 package tests
+changed, run the following offline refresh first; it preserves all existing
+Step 6 checkpoints:
+
+```sh
+./scripts/phase14/stage-e/06-windows-validation-infrastructure.sh --refresh-checkpoint
+```
+
+After that records PASS, the following command performs saved-file
+reconciliation only. It does not call fixture readiness, prompt for a
+credential, connect to MariaDB, or execute SQL:
+
+```sh
+./scripts/phase14/stage-e/07-windows-native-fixture.sh --reconcile-observed-workentry-correction-count
+```
+
+If either command reports a mismatch, preserve its output and artifacts and
+stop. The raw Windows attempt remains recorded as FAIL; the new checkpoint
+will explicitly identify its PASS as an offline reconciliation of that
+attempt. Stage E remains pending formal acceptance; accepted Milestone 1.4
+progress remains **35%**.

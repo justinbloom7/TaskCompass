@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import csv
 import hashlib
 import json
 import os
@@ -29,6 +30,8 @@ STEPS = {
    6: ("Credential and Windows package offline checks", "offline"),
    7: ("Native schema 4 fixture validation", "native"),
 }
+TABLE_NAMES = {name.casefold(): name for name in
+               ("Task", "Allocation", "WorkEntry", "CommandRecord", "LocalChange")}
 
 
 def require(condition: bool, message: str) -> None:
@@ -142,8 +145,72 @@ def inserted_rows(path: Path):
    for line in path.read_bytes().splitlines():
       match = re.match(rb"INSERT INTO `([^`]+)` VALUES ", line)
       if match:
-         rows[(match.group(1).decode("ascii"), line)] += 1
+         raw_name = match.group(1).decode("ascii")
+         table_name = TABLE_NAMES.get(raw_name.casefold(), raw_name)
+         rows[(table_name, line)] += 1
    return rows
+
+
+def table_rows(path: Path, wanted: str):
+   """Read simple --skip-extended-insert rows from a preserved SQL dump."""
+   result = []
+   with path.open("r", encoding="utf-8", newline="") as stream:
+      for line in stream:
+         match = re.match(r"INSERT INTO `([^`]+)` VALUES ", line)
+         if not match or match.group(1).casefold() != wanted.casefold():
+            continue
+         values = line[match.end():].rstrip("\r\n")
+         require(values.startswith("(") and values.endswith(");"),
+                 f"Unexpected single-row SQL dump format for {wanted}; preserve evidence.")
+         parsed = next(csv.reader([values[1:-2]], delimiter=",", quotechar="'",
+                                  escapechar="\\", strict=True))
+         result.append([None if value == "NULL" else value for value in parsed])
+   return result
+
+
+def verify_reconciled_lifecycle_rows(before: Path, after: Path, run_id: str) -> dict:
+   before_tasks = {row[0]: row for row in table_rows(before, "Task")}
+   after_tasks = {row[0]: row for row in table_rows(after, "Task")}
+   new_tasks = [row for key, row in after_tasks.items() if key not in before_tasks]
+   title = f"Stage E lifecycle probe {run_id}"
+   tasks_by_title = {row[2]: row for row in new_tasks}
+   require(len(new_tasks) == 2 and set(tasks_by_title) == {title, title + " repeatable"},
+           "Saved Task rows do not match the two lifecycle probe Tasks.")
+   consumable = tasks_by_title[title]
+   repeatable = tasks_by_title[title + " repeatable"]
+   require(consumable[4] == "active" and consumable[12] == "consumable"
+           and repeatable[4] == "active" and repeatable[12] == "repeatable",
+           "Saved lifecycle Tasks do not have their expected final reopened/active states.")
+
+   before_allocations = {row[0]: row for row in table_rows(before, "Allocation")}
+   after_allocations = {row[0]: row for row in table_rows(after, "Allocation")}
+   new_allocations = [row for key, row in after_allocations.items() if key not in before_allocations]
+   require(len(new_allocations) == 6, "Saved Allocation rows do not match the six expected additions.")
+   satisfied_by_task = {
+      task_id: {row[0] for row in new_allocations
+                if row[2] == task_id and row[7] == "satisfied" and row[14] is None}
+      for task_id in (consumable[0], repeatable[0])
+   }
+
+   before_work = {row[0]: row for row in table_rows(before, "WorkEntry")}
+   after_work = {row[0]: row for row in table_rows(after, "WorkEntry")}
+   new_work = [row for key, row in after_work.items() if key not in before_work]
+   require(len(new_work) == 4, "Saved WorkEntry rows do not match the four expected additions.")
+   completion = [row for row in new_work if row[2] == consumable[0] and row[7] == "completion"]
+   closures = [row for row in new_work if row[2] == repeatable[0] and row[7] == "closure"]
+   corrections = [row for row in new_work if row[2] == repeatable[0] and row[7] == "correction"]
+   require(len(completion) == 1 and completion[0][10] is None
+           and completion[0][14] in satisfied_by_task[consumable[0]],
+           "Saved completion receipt is missing, voided or linked to the wrong allocation.")
+   require(len(closures) == 1 and closures[0][10] is None
+           and closures[0][14] in satisfied_by_task[repeatable[0]],
+           "Saved Done for Now closure is missing, voided or linked to the wrong allocation.")
+   require(len(corrections) == 2
+           and {row[8] for row in corrections} == {"Voided", "Restored"}
+           and all(row[9] == closures[0][0] and row[10] is None for row in corrections),
+           "Saved Done for Now undo/redo correction receipts are incomplete or mislinked.")
+   return {"tasks": 2, "allocations": 6, "workEntries": 4,
+           "completionReceipts": 1, "closureReceipts": 1, "closureCorrections": 2}
 
 
 def run_probe_with_progress(probe: Path, evidence: Path, environment: dict) -> subprocess.CompletedProcess:
@@ -206,7 +273,7 @@ def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None
    evidence.mkdir(exist_ok=False)
    with (evidence / "operation-plan.json").open("x", encoding="utf-8", newline="\n") as stream:
       json.dump({"attemptId": stamp, "operationId": stamp, "continuation": "fresh",
-                 "expectedAddedRows": {"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                 "expectedAddedRows": {"Task": 2, "Allocation": 6, "WorkEntry": 4,
                                         "CommandRecord": 16, "LocalChange": 16},
                  "port": 34142, "schema": "taskcompass_phase14_test"},
                 stream, indent=2, sort_keys=True)
@@ -297,7 +364,7 @@ def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None
       delta = collections.Counter()
       for (table, _row), amount in (after_rows - before_rows).items():
          delta[table] += amount
-      expected = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
+      expected = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 4,
                                       "CommandRecord": 16, "LocalChange": 16})
       summary = {"result": "PASS" if probe_exit == 0 and preserved and delta == expected else "FAIL",
                  "milestone": "1.4", "stage": "E", "step": 7, "port": 34142,
@@ -368,7 +435,7 @@ def inspect_native_step(*, state: dict, prior: dict):
    delta = collections.Counter()
    for (table, _row), count in (current_rows - prior_rows).items():
       delta[table] += count
-   expected = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 2,
+   expected = collections.Counter({"Task": 2, "Allocation": 6, "WorkEntry": 4,
                                    "CommandRecord": 16, "LocalChange": 16})
    report = {"mode": "READ_ONLY_INSPECTION", "checkpointStatusUnchanged": prior.get("status"),
              "port": 34142, "preexistingRowsPreserved": preserved,
@@ -450,9 +517,111 @@ def verify_no_write_inspection(prior: dict) -> None:
            "Inspection row snapshot differs from the failed attempt baseline.")
 
 
+def reconcile_saved_native_attempt() -> None:
+   """Reconcile the completed native attempt from sealed files only; never connect to MariaDB."""
+   state = load_state()
+   prior = state["steps"].get("7")
+   run_id = "20261211T172005Z-6652"
+   require(prior is not None and prior.get("status") == "FAIL"
+           and prior.get("runId") == run_id and prior.get("possibleWriteStarted") is True
+           and prior.get("probeExit") == 1
+           and prior.get("reason") == "Stage E probe exit, preexisting-row preservation or exact added-row counts differ; preserve fixture and evidence; do not replay or clean up.",
+           "Reconciliation is limited to the preserved Windows lifecycle count failure.")
+   relative = Path(prior.get("evidenceDirectory", ""))
+   require(not relative.is_absolute() and not relative.drive and relative.parts
+           and ".." not in relative.parts, "Failed Step 7 evidence path is unsafe.")
+   evidence = BASE / relative
+   require(evidence.is_dir() and not evidence.is_symlink(),
+           "Failed native attempt evidence is missing or unsafe.")
+   names = ("schema4-before.sql", "schema4-rows-before.sql", "schema4-rows-after.sql",
+            "operation-plan.json", "row-comparison.json", "lifecycle-progress.log",
+            "probe.stdout", "probe.stderr", "probe.exit")
+   inputs = {name: evidence / name for name in names}
+   require(all(path.is_file() and not path.is_symlink() for path in inputs.values()),
+           "Saved native attempt evidence is incomplete; preserve it and stop.")
+   require(sha256(inputs["schema4-before.sql"]) == prior.get("fullBackupSha256")
+           and sha256(inputs["schema4-rows-before.sql"]) == prior.get("rowBackupSha256"),
+           "Saved pre-probe backup differs from its checkpoint.")
+   plan = json.loads(inputs["operation-plan.json"].read_text(encoding="utf-8"))
+   comparison = json.loads(inputs["row-comparison.json"].read_text(encoding="utf-8"))
+   expected_old = {"Task": 2, "Allocation": 6, "WorkEntry": 2,
+                   "CommandRecord": 16, "LocalChange": 16}
+   expected = {"Task": 2, "Allocation": 6, "WorkEntry": 4,
+               "CommandRecord": 16, "LocalChange": 16}
+   canonical = lambda values: {TABLE_NAMES.get(str(key).casefold(), str(key)): value
+                               for key, value in values.items()}
+   require(plan.get("operationId") == run_id and plan.get("attemptId") == run_id
+           and plan.get("continuation") == "fresh"
+           and canonical(plan.get("expectedAddedRows", {})) == expected_old
+           and plan.get("port") == 34142 and plan.get("schema") == "taskcompass_phase14_test",
+           "Saved operation plan does not match the approved isolated Windows probe.")
+   require(comparison.get("result") == "FAIL" and comparison.get("runId") == run_id
+           and comparison.get("probeExit") == 1 and comparison.get("port") == 34142
+           and comparison.get("preexistingRowsPreserved") is True
+           and canonical(comparison.get("expectedAddedRows", {})) == expected_old,
+           "Saved row comparison does not match the known count-only false negative.")
+   before_rows = inserted_rows(inputs["schema4-rows-before.sql"])
+   after_rows = inserted_rows(inputs["schema4-rows-after.sql"])
+   require(all(after_rows[row] >= count for row, count in before_rows.items()),
+           "Saved post-probe snapshot does not preserve every pre-existing row.")
+   delta = collections.Counter()
+   for (table, _line), count in (after_rows - before_rows).items():
+      delta[table] += count
+   require(dict(sorted(delta.items())) == expected
+           and canonical(comparison.get("actualAddedRows", {})) == expected,
+           "Saved row snapshots do not match the corrected exact addition counts.")
+   lifecycle = (
+      "injected transaction rollback", "consumable task creation", "consumable schedule",
+      "consumable reschedule", "reschedule undo", "reschedule redo", "consumable cancellation",
+      "consumable completion", "completion undo", "completion redo", "consumable reopen",
+      "reopen undo", "reopen redo", "repeatable task creation", "repeatable Done for Now",
+      "Done for Now undo", "Done for Now redo")
+   expected_progress = [f"{operation}: {state_name}" for operation in lifecycle
+                        for state_name in ("begin", "complete")]
+   progress = inputs["lifecycle-progress.log"].read_text(encoding="utf-8").splitlines()
+   require(progress == expected_progress,
+           "Saved progress does not show every expected lifecycle operation completed.")
+   require(inputs["probe.stdout"].read_bytes() == b""
+           and inputs["probe.exit"].read_bytes().strip() == b"1"
+           and inputs["probe.stderr"].read_text(encoding="utf-8").splitlines()
+              == ["STOP: Stage E lifecycle probe created an unexpected WorkEntry/audit/outbox count."],
+           "Probe output differs from the preserved expected-count assertion failure.")
+   semantic_rows = verify_reconciled_lifecycle_rows(
+      inputs["schema4-rows-before.sql"], inputs["schema4-rows-after.sql"], run_id)
+
+   stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+   evidence_root = BASE / "evidence"
+   require(not evidence_root.is_symlink(), "Stage E evidence root is unsafe.")
+   destination = evidence_root / f"07-reconciliation-{stamp}"
+   destination.mkdir(parents=True, exist_ok=False)
+   report = {"result": "PASS_AFTER_SAVED_EVIDENCE_RECONCILIATION",
+             "mode": "OFFLINE_ONLY_NO_DATABASE_CONNECTION", "milestone": "1.4",
+             "stage": "E", "step": 7, "port": 34142, "runId": run_id,
+             "originalProbeExit": 1, "originalFailure": comparison["result"],
+             "expectedAddedRows": expected, "observedAddedRows": dict(sorted(delta.items())),
+             "preexistingRowsPreserved": True, "verifiedLifecycleRows": semantic_rows,
+             "sourceEvidenceDirectory": relative.as_posix(),
+             "sourceEvidenceSha256": {name: sha256(path) for name, path in inputs.items()}}
+   with (destination / "reconciliation.json").open("x", encoding="utf-8", newline="\n") as stream:
+      json.dump(report, stream, indent=2, sort_keys=True)
+      stream.write("\n")
+   hashes = {"reconciliation.json": sha256(destination / "reconciliation.json")}
+   state["steps"]["7"] = {
+      "status": "PASS", "startedAt": prior.get("startedAt"), "finishedAt": stamp,
+      "runId": run_id, "probeExit": 1, "possibleWriteStarted": True,
+      "evidenceDirectory": destination.relative_to(BASE).as_posix(),
+      "evidenceSha256": hashes, "reconciliationMode": "OFFLINE_SAVED_EVIDENCE",
+      "reconciledFromRunId": run_id,
+      "priorAttempts": list(prior.get("priorAttempts", [])) + [prior]}
+   save_state(state)
+   print(f"PASS: Windows Step 7 reconciled from preserved row evidence without database access; {destination}.",
+         flush=True)
+
+
 def run_step(number: int, *, verbose: bool, execute_native: bool = False,
              inspect_native: bool = False, retry_after_verified_no_write: bool = False,
-             refresh_checkpoint: bool = False) -> None:
+             refresh_checkpoint: bool = False,
+             reconcile_observed_correction_count: bool = False) -> None:
    require(1 <= number <= 7, "Choose a Stage E validation Step from 1 through 7.")
    require(sys.platform == "win32" and os.environ.get("MSYSTEM") == "UCRT64",
            "Use native Windows Python from an MSYS2 UCRT64 terminal.")
@@ -462,8 +631,9 @@ def run_step(number: int, *, verbose: bool, execute_native: bool = False,
    print(f"Milestone 1.4, Stage E, Step {number}: {name}.", flush=True)
    state = load_state()
    old = state["steps"].get(str(number))
-   require(sum((execute_native, inspect_native, retry_after_verified_no_write)) <= 1,
-           "Choose only one of --execute-native, --inspect-native, or --retry-after-verified-no-write-inspection.")
+   require(sum((execute_native, inspect_native, retry_after_verified_no_write,
+                reconcile_observed_correction_count)) <= 1,
+           "Choose only one Step 7 execution, inspection, retry or offline reconciliation mode.")
    require(not refresh_checkpoint or number < 7,
            "--refresh-checkpoint is available only for offline Steps 1–6.")
    if inspect_native:
@@ -472,6 +642,12 @@ def run_step(number: int, *, verbose: bool, execute_native: bool = False,
          verified_checkpoint(prerequisite, state)
       require(old is not None, "No prior Step 7 RUNNING/FAIL checkpoint is available for inspection.")
       inspect_native_step(state=state, prior=old)
+      return
+   if reconcile_observed_correction_count:
+      require(number == 7, "Saved-evidence reconciliation is valid only for Stage E Step 7.")
+      for prerequisite in range(1, 7):
+         verified_checkpoint(prerequisite, state)
+      reconcile_saved_native_attempt()
       return
    if old and old.get("status") == "PASS":
       evidence = verified_checkpoint(number, state)
@@ -588,6 +764,8 @@ def main() -> int:
                        help="perform read-only inspection of a prior Step 7 RUNNING/FAIL attempt")
    parser.add_argument("--retry-after-verified-no-write-inspection", action="store_true",
                        help="start a new probe only after verifying the exact preserved no-write inspection")
+   parser.add_argument("--reconcile-observed-workentry-correction-count", action="store_true",
+                       help="reconcile the exact completed Windows attempt from saved files without database access")
    parser.add_argument("--refresh-checkpoint", action="store_true",
                        help="rerun offline checks while preserving the prior PASS evidence")
    args = parser.parse_args()
@@ -595,7 +773,8 @@ def main() -> int:
       run_step(args.step, verbose=args.verbose, execute_native=args.execute_native,
                inspect_native=args.inspect_native,
                retry_after_verified_no_write=args.retry_after_verified_no_write_inspection,
-               refresh_checkpoint=args.refresh_checkpoint)
+               refresh_checkpoint=args.refresh_checkpoint,
+               reconcile_observed_correction_count=args.reconcile_observed_workentry_correction_count)
       return 0
    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
       print(f"Stage E, Step {args.step} stopped: {error}", file=sys.stderr, flush=True)

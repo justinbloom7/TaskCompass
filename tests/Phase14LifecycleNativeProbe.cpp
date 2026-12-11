@@ -515,20 +515,31 @@ int main(int argc, char **argv) {
               "Stage E lifecycle probe created an unexpected Task count.");
       require(count(database, "Allocation") == allocationsBefore + 6,
               "Stage E lifecycle probe created an unexpected Allocation count.");
-      require(count(database, "WorkEntry") == workBefore + 2
+      require(count(database, "WorkEntry") == workBefore + 4
               && count(database, "CommandRecord") == commandsBefore + 16
               && count(database, "LocalChange") == changesBefore + 16,
               "Stage E lifecycle probe created an unexpected WorkEntry/audit/outbox count.");
-      require(finalSnapshot.workEntries.size() >= static_cast<std::size_t>(workBefore + 2),
-              "Done for Now/completion did not persist linked work history.");
-      require(std::ranges::any_of(finalSnapshot.workEntries, [&](const WorkEntry &entry) {
-         return entry.taskId == repeatable.id && entry.kind == WorkKind::CLOSURE && entry.allocationId.has_value();
-      }) && std::ranges::any_of(finalSnapshot.workEntries, [&](const WorkEntry &entry) {
-         return entry.taskId == consumable.id && entry.kind == WorkKind::COMPLETION && entry.allocationId.has_value();
-      }), "Lifecycle work entries are not linked to their source allocations.");
+      const auto repeatableClosure = std::ranges::find_if(finalSnapshot.workEntries, [&](const WorkEntry &entry) {
+         return entry.taskId == repeatable.id && entry.kind == WorkKind::CLOSURE
+                && entry.allocationId.has_value() && !entry.voidedAt;
+      });
+      require(repeatableClosure != finalSnapshot.workEntries.end()
+              && std::ranges::count_if(finalSnapshot.workEntries, [&](const WorkEntry &entry) {
+                 return entry.taskId == repeatable.id && entry.kind == WorkKind::CORRECTION
+                        && entry.correctsEntryId == repeatableClosure->id;
+              }) == 2
+              && std::ranges::count_if(finalSnapshot.workEntries, [&](const WorkEntry &entry) {
+                 return entry.taskId == repeatable.id && entry.kind == WorkKind::CLOSURE
+                        && entry.allocationId.has_value() && !entry.voidedAt;
+              }) == 1
+              && std::ranges::count_if(finalSnapshot.workEntries, [&](const WorkEntry &entry) {
+                 return entry.taskId == consumable.id && entry.kind == WorkKind::COMPLETION
+                        && entry.allocationId.has_value() && !entry.voidedAt;
+              }) == 1,
+              "Lifecycle work/correction rows are missing, duplicated or unlinked after undo/redo.");
       std::cout << "PASS: schema 4 lifecycle probe; rollback, repeatable Done for Now, reschedule, "
                    "cancellation, completion, reopen and undo/redo. runId=" << runId
-                << " Tasks=2 Allocations=6 WorkEntry=2 CommandRecord=16 LocalChange=16.\n";
+                << " Tasks=2 Allocations=6 WorkEntry=4 CommandRecord=16 LocalChange=16.\n";
       return 0;
    } catch (const std::exception &error) {
       std::cerr << "STOP: " << error.what() << '\n';
