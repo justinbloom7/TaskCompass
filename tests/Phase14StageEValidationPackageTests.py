@@ -177,7 +177,7 @@ class StageEValidationPackageTests(unittest.TestCase):
             encoding="utf-8")
          (inspection / "inspection.sha256").write_text(
             f"{RUNNER.sha256(current)}  {current.name}\n"
-            f"{RUNNER.sha256(report)}  inspection.json\n", encoding="ascii")
+            f"{RUNNER.sha256(report)}  inspection.json\n\n", encoding="ascii")
          prior = {"status": "FAIL", "possibleWriteStarted": True,
                   "runId": "20261211T020910Z-200",
                   "evidenceDirectory": "evidence/07-20261211T020910Z-200",
@@ -185,6 +185,10 @@ class StageEValidationPackageTests(unittest.TestCase):
                   "rowBackupSha256": RUNNER.sha256(before),
                   "fullBackupSha256": RUNNER.sha256(full)}
          with patch.object(RUNNER, "BASE", base):
+            RUNNER.verify_no_write_inspection(prior)
+            (inspection / "inspection.sha256").write_text(
+               f"{RUNNER.sha256(current)}  {current.name}\n"
+               f"{RUNNER.sha256(report)}  inspection.json\n", encoding="ascii")
             RUNNER.verify_no_write_inspection(prior)
             (failed / "lifecycle-progress.log").write_bytes(
                b"injected transaction rollback: begin\r\n")

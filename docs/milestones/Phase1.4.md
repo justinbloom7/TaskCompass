@@ -6638,3 +6638,43 @@ diagnostic and artifacts; do not edit or normalize the existing checkpoint.
 Any unexpected outcome after SQL starts must be inspected read-only and must
 not be replayed or cleaned up. Stage E remains unaccepted; accepted Milestone
 1.4 progress remains **35%**.
+
+### Stage E Windows inspection checksum-format stop and correction — 2026-12-11
+
+The owner reran the guarded Step 7 command after the line-ending correction.
+It stopped at the read-only evidence gate, before fixture access or SQL:
+
+```text
+Stage E, Step 7 stopped: Read-only inspection checksums differ; preserve evidence and stop.
+```
+
+The inspection writer had emitted two valid SHA-256 records followed by an
+extra blank line. The verifier converted all lines to a set, so the blank line
+was treated as an unexpected checksum record. The verifier now checks the
+ordered two-record manifest and accepts either that format or the historical
+format with exactly one trailing blank line. New inspection manifests omit
+the extra blank line. Existing evidence was not changed. The backup checksums,
+inspection content, exact no-write comparison, and all other safeguards remain
+in force. No database access or operation occurred in this retry attempt.
+
+Focused offline verification:
+
+```text
+python3 -m py_compile scripts/phase14/StageEValidation.py tests/Phase14StageEValidationPackageTests.py  PASS
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (21 tests; checks both historical and current checksum manifest formats)
+git diff --check  PASS
+```
+
+The already authorized single Windows additive lifecycle probe has still not
+reached fixture/database access. After updating the Windows checkout with this
+verifier correction, the exact command is:
+
+```sh
+./scripts/phase14/stage-e/07-windows-native-fixture.sh --retry-after-verified-no-write-inspection
+```
+
+The current evidence gate must pass before fixture readiness or credentials
+are accessed. On any further mismatch, stop and retain the diagnostic. If the
+probe begins, it remains a single additive operation: preserve all existing
+rows/fixtures and every outcome; do not automatically replay or clean up.
+Stage E remains unaccepted and accepted Milestone 1.4 progress remains **35%**.

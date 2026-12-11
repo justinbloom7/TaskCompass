@@ -382,7 +382,6 @@ def inspect_native_step(*, state: dict, prior: dict):
    with (evidence / "inspection.sha256").open("x", encoding="ascii", newline="\n") as stream:
       stream.write(f"{sha256(after)}  {after.name}\n")
       stream.write(f"{sha256(evidence / 'inspection.json')}  inspection.json\n")
-      stream.write("\n")
    print("Stage E, Step 7: inspection-only row comparison complete; checkpoint unchanged.", flush=True)
    print(json.dumps(report, indent=2, sort_keys=True), flush=True)
 
@@ -441,9 +440,11 @@ def verify_no_write_inspection(prior: dict) -> None:
            and report.get("evidenceDirectory") == inspection.relative_to(BASE).as_posix(),
            "Inspection does not prove an unchanged isolated fixture.")
    checksum_lines = checksum_path.read_text(encoding="ascii").splitlines()
-   expected_checksums = {f"{sha256(rows_path)}  {rows_path.name}",
-                         f"{sha256(report_path)}  inspection.json"}
-   require(set(checksum_lines) == expected_checksums,
+   expected_checksums = [f"{sha256(rows_path)}  {rows_path.name}",
+                         f"{sha256(report_path)}  inspection.json"]
+   # The original inspection writer emitted one extra blank line. Accept that
+   # preserved format, while the writer now emits only the two records.
+   require(checksum_lines in (expected_checksums, expected_checksums + [""]),
            "Read-only inspection checksums differ; preserve evidence and stop.")
    require(inserted_rows(before) == inserted_rows(rows_path),
            "Inspection row snapshot differs from the failed attempt baseline.")
