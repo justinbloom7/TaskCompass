@@ -383,14 +383,14 @@ int main(int argc, char **argv) {
       try {
          progress("injected transaction rollback", "begin");
          MariaDbWorkspaceRepository interrupted(database, dataset, [](int step) {
-            if (step == 0) { throw std::runtime_error("Expected Stage E injected interruption after Task write."); }
+            if (step == 1) { throw std::runtime_error("Expected Stage E injected interruption after Task and CommandRecord writes."); }
          });
          CommandService interruptedCommands(interrupted, dataset, clock, uuid);
          interruptedCommands.execute(TaskCommand{TaskOperation::CREATE, {}, 0,
                                                   "Stage E rollback " + runId, {}});
       } catch (const std::runtime_error &error) {
          rollbackCaught = std::string_view(error.what()) ==
-            "Expected Stage E injected interruption after Task write.";
+            "Expected Stage E injected interruption after Task and CommandRecord writes.";
       }
       require(rollbackCaught && count(database, "Task") == tasksBefore
               && count(database, "Allocation") == allocationsBefore

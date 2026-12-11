@@ -185,11 +185,15 @@ def run_probe_with_progress(probe: Path, evidence: Path, environment: dict) -> s
    return subprocess.CompletedProcess([str(probe)], process.returncode, stdout, stderr)
 
 
-def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None):
+def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None,
+                    verified_no_write_retry: bool = False):
    if old is None:
       prior_attempts = []
    else:
-      require(old.get("status") == "FAIL" and old.get("possibleWriteStarted") is False,
+      safe_prewrite_failure = old.get("status") == "FAIL" and old.get("possibleWriteStarted") is False
+      safe_inspected_failure = verified_no_write_retry and old.get("status") == "FAIL" \
+         and old.get("possibleWriteStarted") is True
+      require(safe_prewrite_failure or safe_inspected_failure,
               "Step 7 has a prior RUNNING or possibly written attempt. Inspect its evidence with "
               "--inspect-native; do not replay the lifecycle probe.")
       prior_attempts = list(old.get("priorAttempts", [])) + [old]
@@ -211,6 +215,20 @@ def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None
    secrets = ()
    probe_exit = None
    try:
+      print("Stage E, Step 7: building the current lifecycle probe before database access.", flush=True)
+      build = REPO / "build-phase14-native-windows" / "build"
+      build_result = subprocess.run(
+         ["cmake", "--build", str(build), "--parallel", "2", "--target",
+          "TaskCompassPhase14LifecycleProbe"], cwd=REPO, env=os.environ.copy(),
+         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+      (evidence / "probe-build.stdout").write_bytes(build_result.stdout)
+      (evidence / "probe-build.stderr").write_bytes(build_result.stderr)
+      with (evidence / "probe-build.exit").open("w", encoding="ascii", newline="\n") as stream:
+         stream.write(f"{build_result.returncode}\n")
+      require(build_result.returncode == 0,
+              f"Current lifecycle probe build failed with exit {build_result.returncode}; "
+              f"preserve build diagnostics at {evidence}.")
+      print("Stage E, Step 7: current lifecycle probe build passed.", flush=True)
       rehearsal, writer, reader = windows_fixture_preflight(evidence=evidence)
       rehearsal.adapter.DIAGNOSTIC_SECRETS = rehearsal.secret_values()
       secrets = rehearsal.secret_values()
@@ -240,7 +258,6 @@ def run_native_step(number: int, *, verbose: bool, state: dict, old: dict | None
                               "priorAttempts": prior_attempts}
       save_state(state)
 
-      build = REPO / "build-phase14-native-windows" / "build"
       probe = build / "TaskCompassPhase14LifecycleProbe.exe"
       require(probe.is_file() and not probe.is_symlink(), f"Stage E lifecycle probe is missing: {probe}")
       environment = rehearsal.db.CLIENT_ENV.copy()
@@ -370,8 +387,62 @@ def inspect_native_step(*, state: dict, prior: dict):
    print(json.dumps(report, indent=2, sort_keys=True), flush=True)
 
 
+def verify_no_write_inspection(prior: dict) -> None:
+   """Allow a fresh probe only after the exact failed attempt was inspected unchanged."""
+   require(prior.get("status") == "FAIL" and prior.get("possibleWriteStarted") is True
+           and prior.get("runId") == "20261211T020910Z-200"
+           and prior.get("evidenceDirectory") == "evidence/07-20261211T020910Z-200"
+           and prior.get("probeExit") == 1
+           and prior.get("reason") == "module 'phase13_db' has no attribute 'redact_output'",
+           "Retry is limited to the preserved Windows evidence-redaction failure.")
+   relative = Path(prior.get("evidenceDirectory", ""))
+   require(not relative.is_absolute() and not relative.drive and relative.parts
+           and ".." not in relative.parts, "Failed Step 7 evidence path is unsafe.")
+   failed = BASE / relative
+   require(failed.is_dir() and not failed.is_symlink(), "Failed Step 7 evidence is missing or unsafe.")
+   before = failed / "schema4-rows-before.sql"
+   full = failed / "schema4-before.sql"
+   progress = failed / "lifecycle-progress.log"
+   require(before.is_file() and not before.is_symlink() and full.is_file() and not full.is_symlink()
+           and progress.is_file() and not progress.is_symlink()
+           and sha256(before) == prior.get("rowBackupSha256")
+           and sha256(full) == prior.get("fullBackupSha256")
+           and progress.read_bytes() == b"injected transaction rollback: begin\n"
+           and not (failed / "probe.stdout").exists() and not (failed / "probe.stderr").exists()
+           and not (failed / "schema4-rows-after.sql").exists(),
+           "Failed probe boundary or its backup evidence differs; preserve it and stop.")
+   inspection_roots = sorted((BASE / "evidence").glob("07-inspection-*"),
+                             key=lambda path: path.name, reverse=True)
+   require(inspection_roots, "No preserved read-only Step 7 inspection exists.")
+   inspection = inspection_roots[0]
+   require(inspection.name == "07-inspection-20261211T051604Z-14964"
+           and inspection.is_dir() and not inspection.is_symlink(),
+           "Inspection evidence path is not the preserved owner inspection.")
+   report_path = inspection / "inspection.json"
+   rows_path = inspection / "schema4-rows-current.sql"
+   checksum_path = inspection / "inspection.sha256"
+   require(report_path.is_file() and not report_path.is_symlink()
+           and rows_path.is_file() and not rows_path.is_symlink()
+           and checksum_path.is_file() and not checksum_path.is_symlink(),
+           "Read-only inspection evidence is incomplete.")
+   report = json.loads(report_path.read_text(encoding="utf-8"))
+   require(report.get("mode") == "READ_ONLY_INSPECTION"
+           and report.get("checkpointStatusUnchanged") == "FAIL"
+           and report.get("port") == 34142 and report.get("preexistingRowsPreserved") is True
+           and report.get("observedAddedRows") == {}
+           and report.get("evidenceDirectory") == inspection.relative_to(BASE).as_posix(),
+           "Inspection does not prove an unchanged isolated fixture.")
+   checksum_lines = checksum_path.read_text(encoding="ascii").splitlines()
+   expected_checksums = {f"{sha256(rows_path)}  {rows_path.name}",
+                         f"{sha256(report_path)}  inspection.json"}
+   require(set(checksum_lines) == expected_checksums,
+           "Read-only inspection checksums differ; preserve evidence and stop.")
+   require(inserted_rows(before) == inserted_rows(rows_path),
+           "Inspection row snapshot differs from the failed attempt baseline.")
+
+
 def run_step(number: int, *, verbose: bool, execute_native: bool = False,
-             inspect_native: bool = False) -> None:
+             inspect_native: bool = False, retry_after_verified_no_write: bool = False) -> None:
    require(1 <= number <= 7, "Choose a Stage E validation Step from 1 through 7.")
    require(sys.platform == "win32" and os.environ.get("MSYSTEM") == "UCRT64",
            "Use native Windows Python from an MSYS2 UCRT64 terminal.")
@@ -381,8 +452,8 @@ def run_step(number: int, *, verbose: bool, execute_native: bool = False,
    print(f"Milestone 1.4, Stage E, Step {number}: {name}.", flush=True)
    state = load_state()
    old = state["steps"].get(str(number))
-   require(not (execute_native and inspect_native),
-           "Choose either --execute-native or --inspect-native, not both.")
+   require(sum((execute_native, inspect_native, retry_after_verified_no_write)) <= 1,
+           "Choose only one of --execute-native, --inspect-native, or --retry-after-verified-no-write-inspection.")
    if inspect_native:
       require(number == 7, "--inspect-native is valid only for Stage E Step 7.")
       for prerequisite in range(1, 7):
@@ -395,11 +466,16 @@ def run_step(number: int, *, verbose: bool, execute_native: bool = False,
       print(f"PASS checkpoint already verified: {evidence}", flush=True)
       return
    if number == 7:
-      require(execute_native, "Native Step 7 requires explicit --execute-native after separate owner "
-              "approval of the isolated fixture execution plan; no database access was attempted.")
+      require(execute_native or retry_after_verified_no_write,
+              "Native Step 7 requires explicit --execute-native or a verified no-write retry; "
+              "no database access was attempted.")
       for prerequisite in range(1, 7):
          verified_checkpoint(prerequisite, state)
-      run_native_step(number, verbose=verbose, state=state, old=old)
+      if retry_after_verified_no_write:
+         require(old is not None, "No failed Step 7 checkpoint is available for guarded retry.")
+         verify_no_write_inspection(old)
+      run_native_step(number, verbose=verbose, state=state, old=old,
+                      verified_no_write_retry=retry_after_verified_no_write)
       return
    require(not execute_native, "--execute-native is valid only for Stage E Step 7.")
    for prerequisite in range(1, number):
@@ -495,10 +571,13 @@ def main() -> int:
                        help="run Step 7 against the approved isolated Windows fixture")
    parser.add_argument("--inspect-native", action="store_true",
                        help="perform read-only inspection of a prior Step 7 RUNNING/FAIL attempt")
+   parser.add_argument("--retry-after-verified-no-write-inspection", action="store_true",
+                       help="start a new probe only after verifying the exact preserved no-write inspection")
    args = parser.parse_args()
    try:
       run_step(args.step, verbose=args.verbose, execute_native=args.execute_native,
-               inspect_native=args.inspect_native)
+               inspect_native=args.inspect_native,
+               retry_after_verified_no_write=args.retry_after_verified_no_write_inspection)
       return 0
    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
       print(f"Stage E, Step {args.step} stopped: {error}", file=sys.stderr, flush=True)

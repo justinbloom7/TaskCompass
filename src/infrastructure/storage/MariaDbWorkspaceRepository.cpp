@@ -314,24 +314,7 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
    const QString allocationColumn = version == 4 ? ",allocationId" : "";
    const QString contextBind = version >= 3 ? ",?" : "";
    const QString allocationBind = version == 4 ? ",?" : "";
-   query.prepare("INSERT INTO CommandRecord (id,operationId,datasetId,taskId,pillarId,projectId,objectiveId" + contextColumn
-                 + allocationColumn + ",commandType,payloadVersion,recordedAt,beforeSnapshot,afterSnapshot,resultingRevision,compensatesCommandId,reappliesCommandId)"
-                   " VALUES (?,?,?,?,?,?,?" + contextBind + allocationBind + ",?,?,?,?,?,?,?,?)");
-   query.addBindValue(QString::fromStdString(receipt.id));
-   query.addBindValue(QString::fromStdString(receipt.operationId));
-   query.addBindValue(QString::fromStdString(datasetId));
-   bindTargets(query);
-   query.addBindValue(commandTypeName(receipt.operation));
-   query.addBindValue(version);
-   query.addBindValue(recordedAt);
-   query.addBindValue(beforeJson);
-   query.addBindValue(afterJson);
-   query.addBindValue(QVariant::fromValue<qlonglong>(entityRevision(receipt.after)));
-   query.addBindValue(receipt.compensatesCommandId ? QVariant(QString::fromStdString(*receipt.compensatesCommandId)) : QVariant(QMetaType::fromType<QString>()));
-   query.addBindValue(receipt.reappliesCommandId ? QVariant(QString::fromStdString(*receipt.reappliesCommandId)) : QVariant(QMetaType::fromType<QString>()));
-   require(query.exec(), "Receipt insert failed; transaction rolled back.");
-   if (afterWrite) { afterWrite(0); }
-   int step = 1;
+   int step = 0;
    auto patches = receipt.patches;
    const auto order = [](const auto &patch) {
       const auto *link = std::get_if<TaskContext>(&patch.after);
@@ -356,6 +339,26 @@ void MariaDbWorkspaceRepository::write(const WorkspaceReceipt &receipt, const Wo
       }
    }
    writePatch({receipt.before, receipt.after, receipt.changedFields}, current);
+   if (afterWrite) { afterWrite(step++); }
+   // CommandRecord's target foreign key requires the root entity to exist.
+   // Insert the audit row after the root, before related patches or daily
+   // history that reference the command ID.
+   query.prepare("INSERT INTO CommandRecord (id,operationId,datasetId,taskId,pillarId,projectId,objectiveId" + contextColumn
+                 + allocationColumn + ",commandType,payloadVersion,recordedAt,beforeSnapshot,afterSnapshot,resultingRevision,compensatesCommandId,reappliesCommandId)"
+                   " VALUES (?,?,?,?,?,?,?" + contextBind + allocationBind + ",?,?,?,?,?,?,?,?)");
+   query.addBindValue(QString::fromStdString(receipt.id));
+   query.addBindValue(QString::fromStdString(receipt.operationId));
+   query.addBindValue(QString::fromStdString(datasetId));
+   bindTargets(query);
+   query.addBindValue(commandTypeName(receipt.operation));
+   query.addBindValue(version);
+   query.addBindValue(recordedAt);
+   query.addBindValue(beforeJson);
+   query.addBindValue(afterJson);
+   query.addBindValue(QVariant::fromValue<qlonglong>(entityRevision(receipt.after)));
+   query.addBindValue(receipt.compensatesCommandId ? QVariant(QString::fromStdString(*receipt.compensatesCommandId)) : QVariant(QMetaType::fromType<QString>()));
+   query.addBindValue(receipt.reappliesCommandId ? QVariant(QString::fromStdString(*receipt.reappliesCommandId)) : QVariant(QMetaType::fromType<QString>()));
+   require(query.exec(), "Receipt insert failed; transaction rolled back.");
    if (afterWrite) { afterWrite(step++); }
    for (const auto &patch : patches) {
       if (freeUniqueSlotFirst && releasesOngoing(patch)) { continue; }

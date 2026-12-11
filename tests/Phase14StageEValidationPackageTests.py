@@ -3,6 +3,7 @@
 """Offline checks for the numbered Stage E Windows validation package."""
 
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -51,8 +52,16 @@ class StageEValidationPackageTests(unittest.TestCase):
       start = repository.index("const bool freeUniqueSlotFirst = rootBecomesOngoing")
       release = repository.index("writePatch(patch, current);", start)
       root = repository.index("writePatch({receipt.before, receipt.after, receipt.changedFields}, current);", start)
+      audit = repository.index('query.prepare("INSERT INTO CommandRecord', root)
       self.assertLess(release, root)
+      self.assertLess(root, audit)
       self.assertIn("if (freeUniqueSlotFirst && releasesOngoing(patch)) { continue; }", repository[start:])
+
+   def test_injected_rollback_occurs_after_task_and_audit_writes(self):
+      probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
+      self.assertIn("if (step == 1) { throw std::runtime_error(\"Expected Stage E injected interruption after Task and CommandRecord writes.\")",
+                    probe)
+      self.assertIn("Expected Stage E injected interruption after Task and CommandRecord writes.", probe)
 
    def test_partial_daily_receipt_recovery_continues_without_replaying_prior_commands(self):
       probe = (ROOT / "tests/Phase14LifecycleNativeProbe.cpp").read_text(encoding="utf-8")
@@ -91,6 +100,8 @@ class StageEValidationPackageTests(unittest.TestCase):
          self.assertIn(f"stageEWindowsStep {number}", text)
          result = subprocess.run(["bash", "-n", str(path)], capture_output=True, check=False)
          self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", errors="replace"))
+      native_wrapper = (ROOT / "scripts/phase14/stage-e/07-windows-native-fixture.sh").read_text(encoding="utf-8")
+      self.assertIn("--retry-after-verified-no-write-inspection", native_wrapper)
 
    def test_shared_launcher_controls_msys_conversion_and_native_python(self):
       text = (ROOT / "scripts/phase14/stage-e/windows-execution.sh").read_text(encoding="utf-8")
@@ -105,7 +116,7 @@ class StageEValidationPackageTests(unittest.TestCase):
            patch.object(RUNNER.sys, "platform", "win32"), \
            patch.dict(RUNNER.os.environ, {"MSYSTEM": "UCRT64", "MSYS2_ARG_CONV_EXCL": "*"}), \
            patch.object(RUNNER.subprocess, "run") as run:
-         with self.assertRaisesRegex(RuntimeError, "fixture execution plan"):
+         with self.assertRaisesRegex(RuntimeError, "explicit --execute-native"):
             RUNNER.run_step(7, verbose=False)
          run.assert_not_called()
 
@@ -116,6 +127,44 @@ class StageEValidationPackageTests(unittest.TestCase):
             RUNNER.run_native_step(7, verbose=False, state={}, old=old)
          preflight.assert_not_called()
 
+   def test_no_write_retry_requires_the_exact_failed_probe_and_readonly_inspection(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "stage-e"
+         failed = base / "evidence/07-20261211T020910Z-200"
+         failed.mkdir(parents=True)
+         before = failed / "schema4-rows-before.sql"
+         before.write_bytes(b"INSERT INTO `Task` VALUES ('existing');\n")
+         full = failed / "schema4-before.sql"
+         full.write_bytes(b"-- schema backup\n")
+         (failed / "lifecycle-progress.log").write_bytes(b"injected transaction rollback: begin\n")
+         inspection = base / "evidence/07-inspection-20261211T051604Z-14964"
+         inspection.mkdir()
+         current = inspection / "schema4-rows-current.sql"
+         current.write_bytes(before.read_bytes())
+         report = inspection / "inspection.json"
+         report.write_text(json.dumps({
+            "mode": "READ_ONLY_INSPECTION", "checkpointStatusUnchanged": "FAIL",
+            "port": 34142, "preexistingRowsPreserved": True, "observedAddedRows": {},
+            "evidenceDirectory": "evidence/07-inspection-20261211T051604Z-14964"}),
+            encoding="utf-8")
+         (inspection / "inspection.sha256").write_text(
+            f"{RUNNER.sha256(current)}  {current.name}\n"
+            f"{RUNNER.sha256(report)}  inspection.json\n", encoding="ascii")
+         prior = {"status": "FAIL", "possibleWriteStarted": True,
+                  "runId": "20261211T020910Z-200",
+                  "evidenceDirectory": "evidence/07-20261211T020910Z-200",
+                  "probeExit": 1, "reason": "module 'phase13_db' has no attribute 'redact_output'",
+                  "rowBackupSha256": RUNNER.sha256(before),
+                  "fullBackupSha256": RUNNER.sha256(full)}
+         with patch.object(RUNNER, "BASE", base):
+            RUNNER.verify_no_write_inspection(prior)
+            current.write_bytes(current.read_bytes() + b"INSERT INTO `Task` VALUES ('unexpected');\n")
+            (inspection / "inspection.sha256").write_text(
+               f"{RUNNER.sha256(current)}  {current.name}\n"
+               f"{RUNNER.sha256(report)}  inspection.json\n", encoding="ascii")
+            with self.assertRaisesRegex(RuntimeError, "row snapshot differs"):
+               RUNNER.verify_no_write_inspection(prior)
+
    def test_prewrite_preflight_failure_is_preserved_and_safe_to_retry(self):
       with tempfile.TemporaryDirectory() as directory:
          base = Path(directory) / "stage-e"
@@ -123,7 +172,9 @@ class StageEValidationPackageTests(unittest.TestCase):
          old = {"status": "FAIL", "possibleWriteStarted": False,
                 "evidenceDirectory": "evidence/07-preflight-failure"}
          with patch.object(RUNNER, "BASE", base), patch.object(RUNNER, "STATE", state_path), \
-              patch.object(RUNNER, "windows_fixture_preflight", side_effect=RuntimeError("offline mock")):
+              patch.object(RUNNER, "windows_fixture_preflight", side_effect=RuntimeError("offline mock")), \
+              patch.object(RUNNER.subprocess, "run",
+                           return_value=subprocess.CompletedProcess([], 0, b"build out", b"")):
             with self.assertRaisesRegex(RuntimeError, "offline mock"):
                RUNNER.run_native_step(7, verbose=False, state={}, old=old)
             state = RUNNER.load_state()

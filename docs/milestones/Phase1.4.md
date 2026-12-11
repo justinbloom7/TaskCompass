@@ -5415,6 +5415,124 @@ once with `--execute-native`; the prior review's native identity, credential,
 backup and stop conditions still apply. Stage E remains unaccepted and accepted
 Milestone 1.4 progress remains **35%**.
 
+### Stage E Windows Step 7 read-only inspection — 2026-12-11
+
+After the evidence-redaction crash, the owner ran only
+`./scripts/phase14/stage-e/07-windows-native-fixture.sh --inspect-native`.
+Automatic fixture identity and credential preflight passed. The inspection
+report states:
+
+```text
+checkpointStatusUnchanged: FAIL
+observedAddedRows: {}
+preexistingRowsPreserved: true
+interpretation: Inspection does not mark Step 7 PASS or authorize replay/cleanup.
+```
+
+The read-only row comparison therefore observed no committed row additions or
+changed pre-existing rows relative to the pre-write backup. This does not make
+Step 7 PASS: the native probe result and full lifecycle requirements remain
+unverified. The report omitted the stored `probeExit` and lifecycle-progress
+tail, which are needed to distinguish a no-write probe failure from a completed
+probe with a runner-handling failure. No native execution or database write
+occurred during inspection. Preserve the Step 7 FAIL checkpoint, its evidence,
+the inspection evidence at
+`build-phase14-native-windows/stage-e/evidence/07-inspection-20261211T051604Z-14964/`,
+the fixture and prior backups. Do not rerun Step 7 or perform cleanup.
+
+The remaining diagnostic is local file inspection only: read `probeExit`,
+`reason`, `evidenceDirectory`, and the `lifecycle-progress.log` from the
+original Step 7 record. Do not query the database again for this information.
+Until these saved fields are reconciled, no continuation or fresh execution is
+proposed. Stage E remains unaccepted and accepted Milestone 1.4 progress remains
+**35%**.
+
+### Stage E Windows no-write rollback boundary diagnosed — 2026-12-11
+
+The owner supplied the saved Step 7 record after the read-only inspection:
+
+```text
+runId=20261211T020910Z-200
+status=FAIL
+probeExit=1
+possibleWriteStarted=true
+reason=module 'phase13_db' has no attribute 'redact_output'
+lifecycle-progress.log: injected transaction rollback: begin
+inspection: observedAddedRows={}, preexistingRowsPreserved=true
+```
+
+The redaction exception hid the child's stderr, so the exact MariaDB diagnostic
+cannot be recovered from this evidence. The probe exited during its first
+injected rollback test and did not report that test complete. The read-only row
+inspection proves the fixture remains identical to the row backup. Review of
+the SQL and write sequence found the likely immediate defect: the previous
+uniqueness-order correction inserted `CommandRecord` before writing a newly
+created Task root, while schema 4 retains the CommandRecord target foreign key
+to Task. The existing Linux continuation did not create a Task and could not
+exercise that ordering. This source-level cause is established; the Windows
+server error text itself was not captured.
+
+The repository writer now preserves both required orderings: release an
+existing ongoing Allocation key first when a receipt's root will reactivate a
+conflicting allocation; then write the root entity so its target FK exists;
+then insert CommandRecord before patches and daily history that reference its
+command ID. The injected rollback test now fails after both the Task root and
+CommandRecord have been written, so the transaction rollback check covers both
+rows. The Windows Step 7 runner now rebuilds the current lifecycle probe before
+database access and saves build output in the new attempt evidence. A guarded
+`--retry-after-verified-no-write-inspection` path accepts only this exact
+failed attempt after verifying its backup hashes, progress boundary, saved
+probe exit, inspection evidence hashes and byte-level row equivalence. Any
+mismatch stops without a write. This creates a new operation ID and never
+replays the failed operation.
+
+Focused offline checks after these corrections:
+
+```text
+python3 -m py_compile scripts/phase14/StageEValidation.py tests/Phase14StageEValidationPackageTests.py  PASS
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (20 tests; includes root/CommandRecord ordering, rollback injection boundary, redaction and verified no-write retry gate)
+cmake --build build --target CommandServiceTests TaskCompassPhase14LifecycleProbe --parallel 2  PASS
+build/CommandServiceTests  PASS
+git diff --check  PASS
+```
+
+No native database execution or fixture change was performed for this
+correction. The failed attempt and inspection evidence remain preserved. A
+second Windows native execution requires explicit approval because the initial
+native invocation failed before the lifecycle operations and the corrected
+runner creates a new operation ID. If approved, the exact command is:
+
+```sh
+./scripts/phase14/stage-e/07-windows-native-fixture.sh --retry-after-verified-no-write-inspection
+```
+
+Because this correction also changed the Step 6 offline package tests and the
+Step 7 runner after the owner's Step 6 PASS, rerun only the offline Step 6
+script before the approved native retry:
+
+```sh
+./scripts/phase14/stage-e/06-windows-validation-infrastructure.sh
+```
+
+Steps 1–5 are unchanged and remain PASS; do not repeat them.
+
+**Owner decision — 2026-12-11:** The owner approved one new native Windows
+Step 7 lifecycle probe on isolated port 34142 using
+`--retry-after-verified-no-write-inspection`, conditional on the updated
+Windows Step 6 offline validation passing first. This approval does not
+authorize restore, cleanup, account/grant/password changes, migration, or
+development/user database access. Await the Step 6 PASS result before invoking
+the approved Step 7 command.
+
+It first validates the preserved no-write evidence, rebuilds the probe, verifies
+the existing port 34142 fixture and protected credentials, and saves a fresh
+full and row-only backup before its single additive probe. It performs no
+restore, cleanup, migration, account/grant/password change or development/user
+database access. Any unexpected result stops and preserves the new evidence;
+do not automatically replay it. Windows Step 7 remains FAIL until this
+approved run and exact row comparison pass. Stage E remains unaccepted and
+accepted Milestone 1.4 progress remains **35%**.
+
 ### Stage E Windows Step 6 second offline portability failure — 2026-12-11
 
 The owner reran only Windows Step 6 after the `/proc/<pid>/cwd` symlink fix.
