@@ -108,6 +108,34 @@ class StageEValidationPackageTests(unittest.TestCase):
       self.assertIn("MSYS2_ARG_CONV_EXCL='*'", text)
       self.assertIn("/ucrt64/bin/python.exe", text)
       self.assertIn("cygpath -am", text)
+      self.assertIn('options+=("$nativeApproved")', text)
+
+   def test_refresh_checkpoint_reruns_offline_checks_and_preserves_old_pass(self):
+      with tempfile.TemporaryDirectory() as directory:
+         base = Path(directory) / "stage-e"
+         state = {"milestone": "1.4", "stage": "E", "steps": {}}
+         for number in range(1, 7):
+            evidence = base / "evidence" / f"{number:02d}-old"
+            evidence.mkdir(parents=True)
+            artifact = evidence / "result.txt"
+            artifact.write_text(f"old step {number}\n", encoding="utf-8")
+            state["steps"][str(number)] = {
+               "status": "PASS", "evidenceDirectory": f"evidence/{number:02d}-old",
+               "evidenceSha256": {"result.txt": RUNNER.sha256(artifact)}}
+         state_path = base / "results.json"
+         state_path.parent.mkdir(parents=True, exist_ok=True)
+         state_path.write_text(json.dumps(state), encoding="utf-8")
+         with patch.object(RUNNER, "BASE", base), patch.object(RUNNER, "STATE", state_path), \
+              patch.object(RUNNER.sys, "platform", "win32"), \
+              patch.dict(RUNNER.os.environ, {"MSYSTEM": "UCRT64", "MSYS2_ARG_CONV_EXCL": "*"}), \
+              patch.object(RUNNER.subprocess, "run",
+                           return_value=subprocess.CompletedProcess([], 0, b"ok", b"")) as run:
+            RUNNER.run_step(6, verbose=False, refresh_checkpoint=True)
+            updated = RUNNER.load_state()["steps"]["6"]
+         self.assertEqual(run.call_count, 4)
+         self.assertEqual(updated["status"], "PASS")
+         self.assertEqual(updated["priorAttempts"][0]["evidenceDirectory"], "evidence/06-old")
+         self.assertTrue((base / "evidence/06-old/result.txt").is_file())
 
    def test_native_step_fails_before_any_database_or_process_call_without_approval(self):
       with tempfile.TemporaryDirectory() as directory, \

@@ -7,6 +7,7 @@ stageEWindowsStep() {
    local verbose=${2:-}
    local nativeApproved=${3:-}
    local inspectNative=${4:-}
+   local refreshCheckpoint=${5:-}
    local directory
    directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
    if [[ ${MSYSTEM:-} != UCRT64 || $(uname -s) != *_NT-* || ! -x /ucrt64/bin/python.exe ]]; then
@@ -20,7 +21,8 @@ stageEWindowsStep() {
    MSYS2_ENV_CONV_EXCL='TASKCOMPASS_WINDOWS_MARIADB_BIN;TASKCOMPASS_PHASE14_STAGE_E_PROGRESS_FILE;CMAKE_PREFIX_PATH'
    local -a options=("$number")
    [[ -z $verbose ]] || options+=(--verbose)
-   [[ -z $nativeApproved ]] || options+=(--execute-native)
+   [[ -z $nativeApproved ]] || options+=("$nativeApproved")
    [[ -z $inspectNative ]] || options+=(--inspect-native)
+   [[ -z $refreshCheckpoint ]] || options+=(--refresh-checkpoint)
    MSYS2_ARG_CONV_EXCL='*' /ucrt64/bin/python.exe "$(cygpath -am "$directory/../StageEValidation.py")" "${options[@]}"
 }

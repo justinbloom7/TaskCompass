@@ -5524,6 +5524,52 @@ authorize restore, cleanup, account/grant/password changes, migration, or
 development/user database access. Await the Step 6 PASS result before invoking
 the approved Step 7 command.
 
+### Stage E guarded retry option-forwarding correction — 2026-12-11
+
+The owner ran Step 6 and then the approved guarded Step 7 retry. Step 6 printed
+`PASS checkpoint already verified` and did not rerun its checks. Step 7 stopped
+before database access with:
+
+```text
+Step 7 has a prior RUNNING or possibly written attempt. Inspect its evidence with --inspect-native; do not replay the lifecycle probe.
+```
+
+Offline inspection found the verified no-write evidence check had succeeded,
+but `stage-e/windows-execution.sh` converted every nonempty native option into
+`--execute-native`. Thus `--retry-after-verified-no-write-inspection` never
+reached Python and the correct interrupted-attempt guard rejected it. No new
+database operation occurred; the prior inspection still reports unchanged
+fixture rows.
+
+The launcher now forwards the selected native option unchanged. Step 6 accepts
+`--refresh-checkpoint` to rerun its offline checks while preserving the old
+PASS evidence in `priorAttempts`; the default remains a verified PASS
+short-circuit. Focused tests cover option forwarding and Step 6 refresh
+checkpoint preservation. Results:
+
+```text
+python3 -m py_compile scripts/phase14/StageEValidation.py tests/Phase14StageEValidationPackageTests.py  PASS
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (21 tests)
+bash -n scripts/phase14/stage-e/windows-execution.sh scripts/phase14/stage-e/06-windows-validation-infrastructure.sh scripts/phase14/stage-e/07-windows-native-fixture.sh  PASS
+git diff --check  PASS
+```
+
+The next owner command is the refreshed offline Step 6 only:
+
+```sh
+./scripts/phase14/stage-e/06-windows-validation-infrastructure.sh --refresh-checkpoint
+```
+
+After it records PASS, the already approved guarded native retry remains:
+
+```sh
+./scripts/phase14/stage-e/07-windows-native-fixture.sh --retry-after-verified-no-write-inspection
+```
+
+The retry approval is unchanged and conditional on Step 6 PASS. Preserve the
+old Step 6 and Step 7 evidence; no Stage F/H work or additional native attempt
+is authorized beyond this one guarded retry.
+
 It first validates the preserved no-write evidence, rebuilds the probe, verifies
 the existing port 34142 fixture and protected credentials, and saves a fresh
 full and row-only backup before its single additive probe. It performs no
@@ -6485,3 +6531,60 @@ Steps 1–7 remain pending owner execution; Stage H remains the scheduled manual
 GUI checkpoint. Stage E acceptance and any accepted-progress change remain
 pending the required Windows results and formal acceptance. Accepted Milestone
 1.4 progress remains **35%**.
+
+### Stage E Windows retry option-forwarding stop and correction — 2026-12-11
+
+The owner ran the approved Windows Step 7 retry command after a read-only
+inspection had verified that attempt `20261211T020910Z-200` made no writes.
+The command stopped before fixture access with:
+
+```text
+Stage E, Step 7 stopped: Step 7 has a prior RUNNING or possibly written attempt. Inspect its evidence with --inspect-native; do not replay the lifecycle probe.
+```
+
+This attempt did not connect to the database or execute SQL. The retry evidence
+gate had been implemented, but `windows-execution.sh` replaced any supplied
+native option with `--execute-native`; therefore the Python runner never
+received `--retry-after-verified-no-write-inspection`. The earlier Step 6
+invocation also only reported its existing PASS checkpoint and skipped the
+updated offline checks.
+
+The launcher now forwards the selected native option unchanged. Offline Step 6
+accepts `--refresh-checkpoint`, reruns its checks despite the existing PASS, and
+preserves the earlier checkpoint in `priorAttempts`. Step 7 still rebuilds the
+native probe before fixture/database access. Its retry gate remains restricted
+to the exact inspected no-write failure and checks the original backup,
+inspection evidence, row equality, and checkpoint identity before permitting
+the one approved retry. All prior Step 7 evidence and fixtures remain intact.
+
+Focused checks after this correction:
+
+```text
+python3 -m py_compile scripts/phase14/StageEValidation.py tests/Phase14StageEValidationPackageTests.py  PASS
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (21 tests)
+cmake --build build --target CommandServiceTests TaskCompassPhase14LifecycleProbe --parallel 2  PASS
+build/CommandServiceTests  PASS
+bash -n scripts/phase14/stage-e/windows-execution.sh scripts/phase14/stage-e/06-windows-validation-infrastructure.sh scripts/phase14/stage-e/07-windows-native-fixture.sh  PASS
+git diff --check  PASS
+```
+
+No native Linux or Windows database operation was executed by the agent for
+this correction. The next operator command is offline only and must complete
+with a newly recorded Step 6 PASS:
+
+```sh
+./scripts/phase14/stage-e/06-windows-validation-infrastructure.sh --refresh-checkpoint
+```
+
+After that PASS, the already approved one-time Windows retry command is:
+
+```sh
+./scripts/phase14/stage-e/07-windows-native-fixture.sh --retry-after-verified-no-write-inspection
+```
+
+This authorization covers only the exact isolated Windows fixture and retry
+gated by the fresh Step 6 PASS. The retry must stop and preserve evidence on
+any identity, backup, row, checkpoint, build or operation mismatch. It must not
+replay a prior possibly committed operation or restore, clean up, migrate, or
+change accounts, grants or credentials. Stage E remains unaccepted and
+accepted Milestone 1.4 progress remains **35%**.

@@ -442,7 +442,8 @@ def verify_no_write_inspection(prior: dict) -> None:
 
 
 def run_step(number: int, *, verbose: bool, execute_native: bool = False,
-             inspect_native: bool = False, retry_after_verified_no_write: bool = False) -> None:
+             inspect_native: bool = False, retry_after_verified_no_write: bool = False,
+             refresh_checkpoint: bool = False) -> None:
    require(1 <= number <= 7, "Choose a Stage E validation Step from 1 through 7.")
    require(sys.platform == "win32" and os.environ.get("MSYSTEM") == "UCRT64",
            "Use native Windows Python from an MSYS2 UCRT64 terminal.")
@@ -454,6 +455,8 @@ def run_step(number: int, *, verbose: bool, execute_native: bool = False,
    old = state["steps"].get(str(number))
    require(sum((execute_native, inspect_native, retry_after_verified_no_write)) <= 1,
            "Choose only one of --execute-native, --inspect-native, or --retry-after-verified-no-write-inspection.")
+   require(not refresh_checkpoint or number < 7,
+           "--refresh-checkpoint is available only for offline Steps 1–6.")
    if inspect_native:
       require(number == 7, "--inspect-native is valid only for Stage E Step 7.")
       for prerequisite in range(1, 7):
@@ -463,8 +466,11 @@ def run_step(number: int, *, verbose: bool, execute_native: bool = False,
       return
    if old and old.get("status") == "PASS":
       evidence = verified_checkpoint(number, state)
-      print(f"PASS checkpoint already verified: {evidence}", flush=True)
-      return
+      if not refresh_checkpoint:
+         print(f"PASS checkpoint already verified: {evidence}", flush=True)
+         return
+      print(f"Refreshing Step {number} offline checks; prior PASS evidence remains preserved: {evidence}",
+            flush=True)
    if number == 7:
       require(execute_native or retry_after_verified_no_write,
               "Native Step 7 requires explicit --execute-native or a verified no-write retry; "
@@ -573,11 +579,14 @@ def main() -> int:
                        help="perform read-only inspection of a prior Step 7 RUNNING/FAIL attempt")
    parser.add_argument("--retry-after-verified-no-write-inspection", action="store_true",
                        help="start a new probe only after verifying the exact preserved no-write inspection")
+   parser.add_argument("--refresh-checkpoint", action="store_true",
+                       help="rerun offline checks while preserving the prior PASS evidence")
    args = parser.parse_args()
    try:
       run_step(args.step, verbose=args.verbose, execute_native=args.execute_native,
                inspect_native=args.inspect_native,
-               retry_after_verified_no_write=args.retry_after_verified_no_write_inspection)
+               retry_after_verified_no_write=args.retry_after_verified_no_write_inspection,
+               refresh_checkpoint=args.refresh_checkpoint)
       return 0
    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
       print(f"Stage E, Step {args.step} stopped: {error}", file=sys.stderr, flush=True)
