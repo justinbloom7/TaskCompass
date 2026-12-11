@@ -5415,6 +5415,37 @@ once with `--execute-native`; the prior review's native identity, credential,
 backup and stop conditions still apply. Stage E remains unaccepted and accepted
 Milestone 1.4 progress remains **35%**.
 
+### Stage E Windows Step 6 second offline portability failure — 2026-12-11
+
+The owner reran only Windows Step 6 after the `/proc/<pid>/cwd` symlink fix.
+The same offline test advanced past symlink creation and failed because its
+Linux helper called `os.getuid()`, which native Windows Python does not provide:
+
+```text
+AttributeError: module 'os' has no attribute 'getuid'. Did you mean: 'getpid'?
+```
+
+Evidence is preserved at
+`build-phase14-native-windows/stage-e/evidence/06-20261211T020224Z-5244/`.
+No native database operation occurred. The test fixture now mocks the
+Linux-only UID primitive consistently with the already mocked `/proc` readlink
+and socket type. Production readiness code is unchanged.
+
+Focused local checks after this correction:
+
+```text
+python3 -m py_compile scripts/phase14/CredentialStore.py scripts/phase14/StageEValidation.py scripts/phase14/linux-stage-e-native-fixture.py tests/Phase14CredentialStoreTests.py tests/Phase14StageEValidationPackageTests.py tests/Phase14StageELinuxValidationTests.py  PASS
+python3 tests/Phase14CredentialStoreTests.py  PASS (12 tests)
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (17 tests)
+python3 tests/Phase14StageELinuxValidationTests.py  PASS (15 tests, 2 historical-checkpoint tests skipped)
+git diff --check  PASS
+```
+
+These remain offline Linux results. Rerun only Windows Step 6 to verify the
+test fixture on native UCRT64; Steps 1–5 and both failed Step 6 evidence
+directories remain preserved. Do not run Step 7 until Step 6 records PASS.
+Stage E remains unaccepted; accepted Milestone 1.4 progress remains **35%**.
+
 ### Stage E Windows package final readiness review — 2026-12-10
 
 The Windows execution path was reviewed end to end for a **fresh** Stage E

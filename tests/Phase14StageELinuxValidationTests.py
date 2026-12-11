@@ -423,7 +423,9 @@ class StageELinuxValidationTests(unittest.TestCase):
          (process / "cwd").write_text("mock proc cwd", encoding="utf-8")
          rows = (f"LISTEN 0 80 127.0.0.1:34152 0.0.0.0:* "
                  f"users:((\"mariadbd\",pid={pid},fd=24))")
+         owner_uid = getattr(process.stat(), "st_uid", 0)
          with patch.object(adapter.os, "readlink", return_value=str(data)), \
+              patch.object(adapter.os, "getuid", create=True, return_value=owner_uid), \
               patch.object(adapter.stat, "S_ISSOCK", return_value=True):
             adopted = adapter.verified_stale_listener(
                root, rows, config=config, data=data, server=str(server), process_root=process_root)
@@ -431,12 +433,14 @@ class StageELinuxValidationTests(unittest.TestCase):
          self.assertEqual(adopted["pid"], pid)
          self.assertEqual((root / "server.pid.stale-run").read_text(encoding="utf-8"), pid + "\n")
          with patch.object(adapter.os, "readlink", return_value=str(data)), \
+              patch.object(adapter.os, "getuid", create=True, return_value=owner_uid), \
               patch.object(adapter.stat, "S_ISSOCK", return_value=True):
             self.assertIsNone(adapter.verified_stale_listener(
                root, rows.replace(f"pid={pid}", "pid=51976"), config=config, data=data,
                server=str(server), process_root=process_root))
          (process / "cmdline").write_bytes(b"/unrelated/server\0--defaults-file=other\0")
          with patch.object(adapter.os, "readlink", return_value=str(data)), \
+              patch.object(adapter.os, "getuid", create=True, return_value=owner_uid), \
               patch.object(adapter.stat, "S_ISSOCK", return_value=True):
             self.assertIsNone(adapter.verified_stale_listener(
                root, rows, config=config, data=data, server=str(server), process_root=process_root))
