@@ -11,6 +11,10 @@ checkpoints and command names retain their original spelling.
 ## Current status
 
 **Stages A–D formally accepted; accepted weighted progress is 35%.**
+Stage E Steps 1–7 have owner-reported PASS evidence from Linux and Windows,
+including saved-evidence reconciliation of the Windows count-only false
+negative. The corrected Windows lifecycle probe also rebuilt successfully.
+Formal Stage E acceptance is pending; accepted weighted progress remains 35%.
 Linux and Windows Stage C Steps 1–8 passed; the supplemental Linux Step 7
 reader DDL denial probe also passed. The formal acceptance and all earlier
 failures/recovery history are recorded at the end of this document. Step 5 completed the
@@ -18,7 +22,8 @@ two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
 duplicate-entry probes returned the expected MariaDB 1062 errors for the
 named unique indexes, and the gate accepted them. Prior failed attempts and
 their evidence remain preserved below. The owner authorized Stage D Steps 1–4
-on 2026-12-09. Stage E implementation is authorized and underway; Stages F–L remain pending and unauthorized.
+on 2026-12-09. Stage E implementation and validation Steps 1–7 are complete
+pending formal acceptance; Stages F–L remain pending and unauthorized.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -6780,3 +6785,97 @@ stop. The raw Windows attempt remains recorded as FAIL; the new checkpoint
 will explicitly identify its PASS as an offline reconciliation of that
 attempt. Stage E remains pending formal acceptance; accepted Milestone 1.4
 progress remains **35%**.
+
+### Stage E final validation reconciliation — 2026-12-11
+
+**Implementation status:** Steps 1–7 are implemented. No Stage F or Stage H
+implementation has begun. Stage H remains the next scheduled manual GUI
+acceptance checkpoint; no Stage E interactive test was required or performed.
+
+**Owner-reported Windows checkpoints:**
+
+| Step | Result | Preserved evidence |
+| --- | --- | --- |
+| 1 — Build and focused test binaries | PASS | `stage-e/evidence/01-20261211T014842Z-13892/` |
+| 2 — Task and calendar contracts | PASS | `stage-e/evidence/02-20261211T015137Z-13492/` |
+| 3 — Allocation lifecycle and rescheduling | PASS | `stage-e/evidence/03-20261211T015212Z-3592/` |
+| 4 — Daily work, completion and reopening | PASS | `stage-e/evidence/04-20261211T015235Z-15228/` |
+| 5 — Workspace persistence and schema codecs | PASS | `stage-e/evidence/05-20261211T015312Z-14344/` |
+| 6 — Credential and validation infrastructure | PASS, refreshed after final Python/package changes | `stage-e/evidence/06-20261211T180004Z-14144/` |
+| 7 — Native schema 4 lifecycle | PASS by offline reconciliation; original probe failure remains preserved | `stage-e/evidence/07-reconciliation-20261211T180026Z-11632/` |
+
+The Windows native attempt `20261211T172005Z-6652` completed every listed
+lifecycle operation. Its row comparison reported all pre-existing rows
+preserved and additions of Task=2, Allocation=6, CommandRecord=16,
+LocalChange=16 and WorkEntry=4. The native probe exited 1 only because its
+stale assertion expected WorkEntry=2. The fourth WorkEntry is required:
+Done for Now undo and redo each append a correction receipt in addition to the
+closure receipt; completion contributes the fourth row. Windows also emitted
+lowercase table identifiers, which the old comparator did not canonicalize.
+The offline-only reconciler verified raw backup hashes and before/after rows,
+all lifecycle progress markers, exact additions, Task/Allocation/WorkEntry
+links and states, and the sole expected count assertion diagnostic. It
+recorded a separate PASS checkpoint without database access, replay, cleanup,
+restore or rewriting the original failed evidence. The new checkpoint retains
+the original failed run under `priorAttempts`.
+
+**Linux validation:** Focused lifecycle tests and the schema 4 adapter
+implementation were validated on Linux. The owner-approved single native
+probe on port 34152 passed with rollback and lifecycle coverage. Its final
+continuation evidence is
+`build-phase14-native-resume.H0VIHFwa/step-e-evidence/native-lifecycle-20261210T201519Z-13364/`;
+the comparison has `probeExit=0`, pre-existing rows preserved, and exact
+continuation additions Allocation=1, WorkEntry=3, CommandRecord=3 and
+LocalChange=3. Cumulative additions from its original baseline are Task=2,
+Allocation=7, WorkEntry=5, CommandRecord=17 and LocalChange=17. The probe was
+not repeated.
+
+**Requirements reconciliation:** Implementation and focused tests cover
+consumable/repeatable behavior, deterministic Unallocated reuse under D-08,
+schedule/reschedule/cancellation, Done for Now and linked closure history,
+completion/reopening, Missed transition planning, undo/redo compensation,
+stale-revision/conflict rejection, transactional rollback, allocation/audit/
+outbox integrity and prior-row preservation. Linux and Windows used the
+existing isolated databases and scoped credentials. No development/user
+database, migration, restore, fixture replacement, account/grant/password
+change or cleanup occurred. All successful and failed evidence, backups,
+fixtures, checkpoints and added test rows remain preserved.
+
+**Focused agent-executed verification after the WorkEntry correction:**
+
+```text
+python3 -m py_compile scripts/phase14/StageEValidation.py tests/Phase14StageEValidationPackageTests.py  PASS
+python3 tests/Phase14StageEValidationPackageTests.py  PASS (25 tests, including copied Windows checkpoint/evidence reconciliation)
+cmake --build build --target CommandServiceTests TaskCompassPhase14LifecycleProbe --parallel 2  PASS
+build/CommandServiceTests  PASS
+bash -n scripts/phase14/stage-e/07-windows-native-fixture.sh  PASS
+git diff --check  PASS
+```
+
+**Final Windows build verification:** The owner ran the corrected probe build
+from the repository root in MSYS2 UCRT64:
+
+```sh
+cmake --build build-phase14-native-windows/build --parallel 2 --target TaskCompassPhase14LifecycleProbe
+[3/3] Linking CXX executable TaskCompassPhase14LifecycleProbe.exe
+```
+
+This closes the remaining platform check. No native database execution or
+broad/regression suite was repeated. Stage H desktop integration, production
+startup/resume/calendar orchestration for Missed reconciliation, and D-09
+historical workload classification remain deferred to their approved later
+stages; they are not Stage E blockers.
+
+**Approval Requested — Stage E formal acceptance:** Accept Milestone 1.4 Stage
+E Steps 1–7 as complete based on the Linux and Windows evidence reconciled
+here. Upon acceptance, record Stage E as COMPLETE / ACCEPTED and update
+accepted Milestone 1.4 progress from 35% to 52%. This acceptance does not
+authorize Stage F or Stage H implementation.
+
+### Stage E corrected Windows build directory — 2026-12-11
+
+The first focused-build instruction used `build`, which does not exist in the
+owner's Windows checkout. The command stopped with CMake's “build is not a
+directory” message and made no changes. The Stage E runner and Step 7 build
+use `build-phase14-native-windows/build`; the command above has been corrected
+to target that directory. No database operation was involved.

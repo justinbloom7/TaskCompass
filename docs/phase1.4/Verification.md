@@ -55,10 +55,13 @@ accounts, after verifying every Stage C checkpoint. Each probe validates the
 saved fixture identity and exact grants, uses shared automatic readiness, takes
 full schema and row-only backups with checksums, injects and verifies complete
 transaction rollback, and makes one additive lifecycle run. Expected additions
-are Task=2, Allocation=6, WorkEntry=2, CommandRecord=16 and LocalChange=16;
-every pre-existing row must remain byte-identical. The new synthetic rows are
-preserved. No cleanup, restore, migration, account/grant change or development
-database access is part of this procedure.
+are Task=2, Allocation=6, WorkEntry=4, CommandRecord=16 and LocalChange=16;
+every pre-existing row must remain byte-identical. WorkEntry includes one
+completion receipt, one closure receipt, and the two correction receipts
+created by Done for Now undo/redo. The new synthetic rows are preserved. No
+cleanup, restore, migration, account/grant change or development database
+access is part of this procedure. The Windows row comparator canonicalizes
+table identifier casing from native dumps.
 
 Linux uses the OS Secret Service when an authorized value exists and otherwise
 prompts without echo. `--remember-credentials` is an optional explicit choice
