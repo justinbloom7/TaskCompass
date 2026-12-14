@@ -7,20 +7,19 @@ accepted primary Stage F database validation on both. The
 [Milestone 1.3 record](milestones/Phase1.3.md#2026-12-04--formal-phase-13-acceptance)
 preserves the original failed runs, recovery evidence and seven deferred
 database scenarios. Milestone 1.4 Stages A–E are formally accepted; accepted
-progress is **52%**. Stage C Steps 1–8 passed on Linux and Windows, including
+progress is **60%**. Stage C Steps 1–8 passed on Linux and Windows, including
 the targeted Linux Step 7 reader DDL denial probe. Stage D Steps 1–4 passed
 focused Linux validation and the approved schema 4 adapter probe. Stage E
 Steps 1–7 are COMPLETE / ACCEPTED: Linux validation passed and Windows passed
 7/7, with Step 7 accepted by offline reconciliation of the preserved native
 attempt. Preserve its original FAIL and separate reconciliation PASS
-evidence. Stage F is in progress under owner approval for Steps 1–6. R07
-identity, preference scopes, planning, capacity and import implementation is
-under focused Linux validation; native Linux database validation requires a
-separate approval. Stage H remains the next scheduled manual GUI acceptance
-checkpoint. Stage F Steps 1–5 are implemented with focused Linux checks
-passing; Step 6 has a consolidated native Linux runner and passing offline
-execution-path tests. Its approved Linux native attempt stopped at a receipt
-assertion after writes; the FAIL evidence is preserved and awaits review. See the
+evidence. Stage F Steps 1–6 are COMPLETE / ACCEPTED WITH DOCUMENTED
+VALIDATION DEFERRALS. Its original Linux native FAIL, all sealed evidence and
+backups, and the separate accepted offline reconciliation PASS are preserved.
+The outstanding R07/T07 checks are assigned to Stage H/J/K and Milestone 5 in
+the verification matrix. Stage G is the next implementation stage, but only
+planning is authorized; its proposed R08 workload plan awaits owner approval.
+Stage H remains the later manual GUI acceptance checkpoint. See the
 [Milestone 1.4 record](milestones/Phase1.4.md).
 
 ## Progression terminology
@@ -115,7 +114,7 @@ overview and requirements/architecture as the shared design baseline.
 | 1.1 (accepted 2026-11-14) | Persistent task foundation with undo from its first edits | Owner accepted Linux/Windows validation, GUI restart/persistence, transaction/history and backup/restore evidence. |
 | 1.2 (source review / validation pending) | Organizational management | B1–B5 source/B6 offline tools delivered; Linux 10.5 isolated integration passed (owner-reported). Windows 13 isolated integration also passed (owner-reported); development migration, narrow privilege validation, GUI and backup/restore remain separate pending gates. |
 | 1.3 | Everyday progress, contexts, numeric priority and drag ordering | 1.1/1.2; context order first, then grouped insertion/atomic moves and undo. |
-| 1.4 (52% accepted) | Dates, scheduling, filtering and task presentation | Stages A–E accepted. Stage F Steps 1–6 are implemented with focused Linux checks. The one approved Linux native attempt remains recorded as FAIL; a separate file-only reconciliation PASS verifies sealed persisted-state evidence and exact expected changes. Stage F awaits formal acceptance review with remaining T07 coverage gaps documented. Windows native validation remains deferred; Stage H remains the later manual GUI acceptance checkpoint. |
+| 1.4 (60% accepted) | Dates, scheduling, filtering and task presentation | Stages A–F accepted. Stage F Steps 1–6 accepted with documented R07/T07 validation deferrals; original Linux native FAIL and separate offline reconciliation PASS both preserved. Stage G R08 plan awaits approval; Stage H remains the next manual GUI acceptance checkpoint. Windows validation remains on the previously approved J/K/L schedule. |
 | 2 | Recurrence, dependencies, related/next actions | 1.x; stable occurrence identity and preserved instance history. |
 | 3 | Quarter/sprint/week/day planning and period filters | 1.4/2; persisted period ranges and independent objective selections. |
 | 3.1 | Custom task fields | 3 and shared commands/typed filtering; no Task column per custom field. |

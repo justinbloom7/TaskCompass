@@ -2,6 +2,22 @@
 
 # Milestone 1.4 manual acceptance
 
+## Stage F acceptance record — 2026-12-14
+
+Stage F Steps 1–6 are COMPLETE and ACCEPTED WITH DOCUMENTED VALIDATION
+DEFERRALS. Focused Linux validation passed. Native Linux validation was
+accepted by separate offline reconciliation of the preserved database evidence;
+the original native process FAIL and exit code remain unchanged. Accepted
+Milestone 1.4 progress is 60%. This acceptance does not waive R07/T07. The
+exact open IDs, present evidence, remaining gaps and future checkpoint
+assignments are recorded in the [verification matrix](Verification.md#stage-f-acceptance-and-deferred-t07-coverage-assignment).
+
+Stage H remains the next manual GUI acceptance checkpoint for desktop
+preference integration and applicable interactions. Desktop geometry and
+local-setting separation remain scheduled for Stages J/K. Native Windows
+validation remains on its previously approved later schedule. Do not interpret
+this Stage F acceptance as permission to access, restore or alter any database.
+
 Use the checklist for the named native platform. Each is self-contained and includes
 a copyable report. All checkpoints are **NOT RUN** at Stage A.
 
