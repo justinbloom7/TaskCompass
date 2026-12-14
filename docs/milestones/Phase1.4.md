@@ -15,12 +15,13 @@ Steps 1–6 are COMPLETE / ACCEPTED WITH DOCUMENTED VALIDATION DEFERRALS. Focuse
 Linux validation passed. The approved native Linux attempt remains an original
 FAIL (exit 1), and a separate offline reconciliation PASS was formally
 accepted from sealed evidence. Preserve both records and all fixture data.
-Stage G planning is recorded below; implementation is not authorized.**
+Stage G Steps 1–5 implementation and focused Linux validation are complete;
+formal Stage G acceptance is pending.**
 Stage E Steps 1–7 are COMPLETE / ACCEPTED. Linux native validation passed;
 Windows validation passed 7/7, with Step 7 accepted by documented offline
 reconciliation of the original native probe attempt. Its separate PASS
 checkpoint and original failed evidence are both preserved. Stage H and later
-stages remain pending; only Stage G planning is currently authorized.
+stages remain pending; Stage G acceptance is requested below.
 Linux and Windows Stage C Steps 1–8 passed; the supplemental Linux Step 7
 reader DDL denial probe also passed. The formal acceptance and all earlier
 failures/recovery history are recorded at the end of this document. Stage E is
@@ -84,7 +85,7 @@ absent. Protected operations require their own explicit approval.
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03 and approved native Linux adapter probe; formal owner acceptance | COMPLETE / ACCEPTED 2026-12-09 |
 | E | 17% | R02.3, R04–R06 on D. Allocation lifecycle, rescheduling, Done for Now, completion/reopening, Missed, undo/redo and transaction safety. Historical labels E1–E7 are mapped to Stage E Steps 1–7 in the plan below. | Focused Linux development checks and consolidated automated native Linux/Windows validation | COMPLETE / ACCEPTED 2026-12-11; Linux PASS; Windows PASS 7/7; Step 7 offline reconciliation PASS |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | COMPLETE / ACCEPTED 2026-12-14 with documented validation deferrals; native attempt FAIL preserved and separate offline reconciliation PASS accepted |
-| G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | NOT RUN |
+| G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | Steps 1–5 COMPLETE; focused Linux PASS; awaiting formal acceptance |
 | H | 10% | R01–R05, R07, R09 on core and preferences. Unified model, editors and actions | Desktop automation, Linux H-01–H-10, core desktop acceptance | NOT RUN |
 | I | 8% | R10 on H. Date and other filters, typed/grouped sort and manual movement | Focused T10; manual at J | NOT RUN |
 | J | 7% | R07, R08, R11 on G/H/I. Layout, appearance and workload summary | Desktop regression T07–T11 and J-01–J-12 on Linux and Windows, desktop acceptance | NOT RUN |
@@ -104,7 +105,7 @@ absent. Protected operations require their own explicit approval.
 | D-06 | Missed history edge cases lack a schema 3 precedent, including whether previously resolved or later removed commitments qualify during offline catch-up and how command-induced transitions interact with newer automatic revisions. | Stage E Steps 5 and 6 must review exact historical transition/undo preconditions before coding. Ask for clarification if the approved lifecycle and evidence leave an ambiguous outcome. Never reverse resolved history automatically. |
 | D-07 | Existing storage has no completed allocation source or frozen planning dates for legacy rows. The current work model also reserves one live quick marker per task/day. | C must design a deterministic representative using available evidence, allow unknown dates without inventing events and preserve legacy records. E must support work per selected allocation without treating a legacy quick-marker rule as a limit on distinct allocation actions. |
 | D-08 | Replacement eligibility versus duplicate commitments and phantom Unallocated work. | **Resolved by owner clarification on 2026-12-09.** Reuse eligible same-Task Unallocated rows across prior Contexts with the deterministic preference order below; preserve other commitments and reject conflicts. |
-| D-09 | How historical explicit/implicit workload classification survives when a planned date is absent. | Open for the relevant Stage E/G behavior. Do not infer a date; preserve resolved history and request clarification if an implementation requires a choice. |
+| D-09 | How historical explicit/implicit workload classification survives when a planned date is absent. | **Resolved in Stage G, 2026-12-14:** schema 4 persists `resolvedDateSource` (`explicit`, `implicit`, `none`, `unknown`) alongside `resolvedEffectiveDate`. Use the stored source for Satisfied/Missed history; only rows with a matching frozen date and explicit/implicit source enter a selected-day workload. `none`/`unknown` rows have no frozen date and are excluded. Ongoing Allocated rows use `scheduledDate` for explicit source, otherwise implicit source, with Effective Date rules determining whether they belong to the selected day. No dates or source values are inferred for date-less history; no schema change is needed. |
 
 These items identify superseded behavior and later-stage decisions. Stage A
 makes no schema, lifecycle or architecture deviation. The dated acceptance entry below authorizes Stage B. Remaining lifecycle edges are review gates for their dependent stages.
@@ -7452,6 +7453,10 @@ did not add a Windows run.
 
 ### Stage G proposed implementation and validation plan — 2026-12-14
 
+**Historical status:** This was the plan awaiting authorization when recorded.
+It was superseded by the owner’s subsequent approval of Stage G Steps 1–5;
+implementation results and the current acceptance request follow below.
+
 Stage G is the next implementation stage in Milestone 1.4 and carries 5% of
 weighted acceptance progress (target 65%). Stage G implements R08.1–R08.2's
 shared advisory workload calculation and focused T08 validation. Stage J owns
@@ -7496,6 +7501,71 @@ Stage H, Stage I, Stage J or Stage K implementation is included. Stage G
 acceptance would require focused T08 results and owner review; progress would
 advance from 60% to 65% only after formal acceptance.
 
-**Approval Requested — Stage G implementation:** approve Steps 1–5 above for
+**Historical approval request (superseded):** approve Steps 1–5 above for
 R08.1–R08.2 shared advisory workload calculation and focused Linux validation.
-No implementation begins until explicit approval is received.
+The owner later approved this scope; see the implementation entry below.
+
+### Stage G Steps 1–5 implementation and focused validation — 2026-12-14
+
+**Authorization and status:** The owner approved Stage G Steps 1–5 for R08.1–
+R08.2 shared advisory workload calculation and focused Linux automated
+validation, with the explicit allocation-count, deduplication, Effective Date,
+historical date/source, exclusion, capacity and nonmutation semantics. Stage G
+implementation is complete and its focused tests pass. Accepted Milestone 1.4
+progress remains **60%** pending formal Stage G acceptance. No native database,
+Windows, broad regression, GUI or Stage H work was performed.
+
+**D-09 resolution (Steps 1–2):** Existing schema 4 is sufficient. Allocation
+persists `scheduledDate`, `resolvedEffectiveDate` and `resolvedDateSource`.
+Ongoing Allocated rows with `scheduledDate` are explicit; those without it are
+implicit, while existing Effective Date rules determine whether an implicit
+row has a selected-day date. Resolved Satisfied/Missed rows use their stored
+`resolvedDateSource` and frozen `resolvedEffectiveDate`. `none`/`unknown`
+date-less records remain unclassified and excluded. No date/source is
+fabricated, and no schema migration is required. This resolves D-09 without
+changing approved scope.
+
+**Implementation:** Added `calculateWorkload` in the application layer. It
+projects a consistent WorkspaceSnapshot, DatasetPlanning and explicit planning
+date into committed/remaining allocation counts, committed/remaining distinct
+Task counts, explicit/implicit source counts, overall and per-Context optional
+capacity advisories, nonworking-day advisory and deduplicated overdue Task
+count. Each eligible Allocation row counts independently. Context summaries
+are ordered by stable Context ID. It excludes Unallocated, earlier-day
+unfinished, Cancelled and Rescheduled rows; Satisfied/Missed rows count only on
+their frozen date. It does not accept WorkEntry or presentation filters and
+does not write workspace rows, create receipts or modify priority/order/state.
+Current-day selection remains the caller's responsibility using the persisted
+dataset calendar zone through the shared calendar path; the calculator takes
+an explicit selected date.
+
+**Focused Linux validation:**
+
+```text
+cmake --build build --parallel 2 --target WorkloadTests  PASS
+./build/WorkloadTests  PASS (committed/remaining, multiple allocations, distinct Task and overdue deduplication, explicit/implicit classification, ongoing Effective Date, historical Satisfied/Missed dates, all specified exclusions, calendar boundary, overall/Context capacities, NULL capacity, nonworking advisory, actual-work independence, read-only snapshot, invalid date/mask rejection)
+```
+
+The test uses deterministic synthetic workspaces only. It verifies the
+calculation leaves the input snapshot equal to its before-state. The approved
+T08.01–T08.16 and T08.18–T08.19 checks pass. T08.17 accessible summary and
+T08.20 optional status-bar integration remain deferred to Stage J. Native
+Linux/Windows validation remains on the existing later schedule; no Stage C–F
+tests or broad suite was repeated.
+
+**Files added or modified:** `src/application/Workload.h`,
+`src/application/Workload.cpp`, `tests/WorkloadTests.cpp`, `CMakeLists.txt`,
+`docs/phase1.4/Specification.md`, `docs/phase1.4/Verification.md`,
+`docs/Requirements.md`, `docs/Roadmap.md`, and this milestone record.
+
+**Remaining work and limitations:** Stage J must connect the projection to an
+optional status-bar summary and accessible detail (T08.17, T08.20); Stage G
+does not add GUI behavior. Native database-backed validation, Windows
+validation and desktop integration have not run. No schema change is included.
+
+**Approval Requested — Stage G formal acceptance:** Accept Milestone 1.4 Stage
+G Steps 1–5 as COMPLETE based on the focused Linux T08 evidence above and the
+D-09 resolution. Upon acceptance, accepted Milestone 1.4 progress advances
+from 60% to 65%. T08.17 and T08.20 remain explicitly deferred to Stage J. This
+request does not authorize Stage H, J, K, native database operations or
+Windows testing.

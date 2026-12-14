@@ -136,7 +136,7 @@ endif()
 add_library(TaskCore STATIC src/domain/Task.cpp src/domain/Allocation.cpp src/domain/OrganizationRules.cpp src/domain/FractionalRank.cpp src/domain/Context.cpp
             src/domain/Calendar.cpp src/domain/Deadline.cpp src/domain/AllocationDates.cpp src/domain/UserPreferences.cpp
             src/application/CommandService.cpp src/application/ContextCommands.cpp src/application/DailyWork.cpp src/application/TaskService.cpp
-            src/application/PreferenceService.cpp)
+            src/application/PreferenceService.cpp src/application/Workload.cpp)
 set_target_properties(TaskCore PROPERTIES AUTOMOC OFF)
 target_include_directories(TaskCore PUBLIC src)
 
@@ -196,6 +196,10 @@ if(BUILD_TESTING)
    set_target_properties(UserPreferencesTests PROPERTIES AUTOMOC OFF)
    target_link_libraries(UserPreferencesTests PRIVATE TaskStorage)
    add_test(NAME UserPreferencesTests COMMAND UserPreferencesTests)
+   add_executable(WorkloadTests tests/WorkloadTests.cpp)
+   set_target_properties(WorkloadTests PROPERTIES AUTOMOC OFF)
+   target_link_libraries(WorkloadTests PRIVATE TaskCore)
+   add_test(NAME WorkloadTests COMMAND WorkloadTests)
    add_executable(OrganizationRulesTests tests/OrganizationRulesTests.cpp)
    set_target_properties(OrganizationRulesTests PROPERTIES AUTOMOC OFF)
    target_link_libraries(OrganizationRulesTests PRIVATE TaskCore)

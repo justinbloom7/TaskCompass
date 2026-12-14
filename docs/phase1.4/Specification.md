@@ -199,6 +199,20 @@ coverage IDs to individual behaviors.
   never blocks, confirms, reprioritizes, redistributes or removes. Optional
   status-bar summary with accessible detail, no required permanent pane.
 
+Stage G workload calculation rules: each eligible Allocation row counts
+independently toward allocation totals and capacity, even when several rows
+share one Task. Distinct Task and overdue Task totals deduplicate by Task ID.
+Ongoing Allocated rows use Effective Date; explicit/implicit classification is
+retained separately. Satisfied/Missed rows use their frozen
+`resolvedEffectiveDate` and persisted `resolvedDateSource`. Rows with no
+reliable date/source (`none`/`unknown`) do not enter selected-day workload and
+are never reclassified from current Task fields. Unallocated, earlier-day
+unfinished, Cancelled and Rescheduled-away rows do not contribute. Overdue
+means an active, nondeleted Task with a valid due date earlier than the
+selected planning date; it is counted once regardless of allocations. The
+calculation is a read-only projection and accepts neither actual-work nor
+presentation-filter state.
+
 ## R09 — Unified desktop (H)
 
 - **R09.1** One traditional Qt task/allocation model with repeated Task IDs

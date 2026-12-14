@@ -17,8 +17,9 @@ evidence. Stage F Steps 1–6 are COMPLETE / ACCEPTED WITH DOCUMENTED
 VALIDATION DEFERRALS. Its original Linux native FAIL, all sealed evidence and
 backups, and the separate accepted offline reconciliation PASS are preserved.
 The outstanding R07/T07 checks are assigned to Stage H/J/K and Milestone 5 in
-the verification matrix. Stage G is the next implementation stage, but only
-planning is authorized; its proposed R08 workload plan awaits owner approval.
+the verification matrix. Stage G Steps 1–5 are implemented and focused Linux
+T08 validation passes; formal acceptance is pending at 60% accepted progress.
+D-09 is resolved using persisted source/date fields without a schema change.
 Stage H remains the later manual GUI acceptance checkpoint. See the
 [Milestone 1.4 record](milestones/Phase1.4.md).
 
@@ -114,7 +115,7 @@ overview and requirements/architecture as the shared design baseline.
 | 1.1 (accepted 2026-11-14) | Persistent task foundation with undo from its first edits | Owner accepted Linux/Windows validation, GUI restart/persistence, transaction/history and backup/restore evidence. |
 | 1.2 (source review / validation pending) | Organizational management | B1–B5 source/B6 offline tools delivered; Linux 10.5 isolated integration passed (owner-reported). Windows 13 isolated integration also passed (owner-reported); development migration, narrow privilege validation, GUI and backup/restore remain separate pending gates. |
 | 1.3 | Everyday progress, contexts, numeric priority and drag ordering | 1.1/1.2; context order first, then grouped insertion/atomic moves and undo. |
-| 1.4 (60% accepted) | Dates, scheduling, filtering and task presentation | Stages A–F accepted. Stage F Steps 1–6 accepted with documented R07/T07 validation deferrals; original Linux native FAIL and separate offline reconciliation PASS both preserved. Stage G R08 plan awaits approval; Stage H remains the next manual GUI acceptance checkpoint. Windows validation remains on the previously approved J/K/L schedule. |
+| 1.4 (60% accepted) | Dates, scheduling, filtering and task presentation | Stages A–F accepted. Stage G Steps 1–5 implemented with focused Linux T08 PASS; formal acceptance pending. D-09 resolved without migration. T08.17/.20 remain for Stage J. Stage H remains the next manual GUI acceptance checkpoint; Windows validation retains the approved J/K/L schedule. |
 | 2 | Recurrence, dependencies, related/next actions | 1.x; stable occurrence identity and preserved instance history. |
 | 3 | Quarter/sprint/week/day planning and period filters | 1.4/2; persisted period ranges and independent objective selections. |
 | 3.1 | Custom task fields | 3 and shared commands/typed filtering; no Task column per custom field. |

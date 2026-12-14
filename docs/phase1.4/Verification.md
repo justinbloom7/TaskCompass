@@ -406,6 +406,48 @@ Stage coverage: G; J summary. Existing regression anchors: New calculation fixtu
 | T08.19 | R08.2 | Capacity never confirms, blocks, moves or reprioritizes |
 | T08.20 | R08.2 | Summary optional in status bar without mandatory pane |
 
+### Stage G focused implementation results — 2026-12-14
+
+Stage G Steps 1–5 are implemented, with accepted milestone progress still 60%
+pending formal Stage G acceptance. The new `calculateWorkload` projection is
+UI-independent and read-only. It receives a consistent workspace, persisted
+DatasetPlanning and an explicit planning date; it does not accept WorkEntry or
+presentation-filter inputs. Effective Date for ongoing implicit allocations
+uses the existing `effectiveDate` rule and ongoing-allocation count. The caller
+provides the selected date; for a current-day selection the caller must derive
+that date using the persisted dataset calendar zone through the shared calendar
+path.
+
+D-09 is resolved without a schema change. The existing Allocation rows preserve
+`scheduledDate`, frozen `resolvedEffectiveDate`, and `resolvedDateSource`.
+Ongoing Allocated rows classify from their explicit scheduled date or as
+implicit; Satisfied/Missed history uses its stored source enum. `none` and
+`unknown` history without a frozen date is excluded and never reconstructed
+from current Task fields. Focused tests cover historical implicit Missed and
+date-less unknown/none cases.
+
+**Focused Linux result:**
+
+```text
+cmake --build build --parallel 2 --target WorkloadTests  PASS
+./build/WorkloadTests  PASS (allocation versus distinct-task counts; explicit/implicit sources; multiple allocations; Effective Date; earlier and frozen dates; Satisfied/Missed; Unallocated/Cancelled/Rescheduled exclusions; overall/Context capacities; disabled capacity; nonworking advisory; deduplicated overdue; actual-work independence; read-only snapshot; invalid date/mask rejection)
+```
+
+Coverage status:
+
+| Verification IDs | Result | Remaining checkpoint |
+| --- | --- | --- |
+| T08.01–T08.16, T08.18–T08.19 | PASS by focused deterministic Linux synthetic-workspace tests. These tests did not access a database or GUI. | T08.17 accessible summary and T08.20 optional status-bar integration remain Stage J. Native Linux/Windows cross-platform validation remains at the previously approved later checkpoints. |
+| T08.17 | DEFERRED | Stage J accessible summary/detail validation. |
+| T08.20 | DEFERRED | Stage J optional status-bar summary integration; no permanent pane required. |
+
+The test compares the workspace snapshot before and after calculation and
+checks repeat calculations; no records or command receipts are written. Capacity
+and nonworking indicators are output-only. GUI presentation, status-bar wiring,
+accessible details, native database integration and Windows validation were
+not run. No accepted Stage C–F tests, broad regressions, native fixtures or
+database operations were repeated.
+
 ## T09 — Desktop model
 
 Stage coverage: H. Existing regression anchors: PersistentDesktopTests, OrganizationDesktopTests, GuiStartup.
