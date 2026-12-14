@@ -326,21 +326,22 @@ against a database.
 
 | T07 coverage | Offline implementation evidence | Native database evidence |
 | --- | --- | --- |
-| T07.01, .04–.05, .17 | Focused preference service/domain tests cover stable identity, scopes and fallback, removal tombstones, multiple users, JSON values and separation from planning; local QSettings remain separate. | Preserved native attempt verified the stable default user, exact user/dataset/application preference rows and application > dataset > user resolution on a fresh read connection before the later receipt assertion stopped the probe. Override removal and multi-user isolation remain offline-only. |
+| T07.01, .04–.05, .17 | Focused preference service/domain tests cover stable identity, scopes and fallback, removal tombstones, multiple users, JSON values and separation from planning; local QSettings remain separate. | Preserved native attempt and separate offline reconciliation verify the stable default user, exact user/dataset/application preference rows and application > dataset > user resolution on a fresh read connection. Override removal and multi-user isolation remain offline-only. |
 | T07.02–.03, .08, .11, .13, .15, .19–.20 | Focused tests cover stable identity contract, user isolation, invalid/unknown JSON values, task-undo independence, import remapping/conflict choices and separation of local settings. | Not fully exercised by the native probe; cross-device identity behavior, invalid-value DB denial, import workflow and device-local geometry are not covered there. |
-| T07.06–.07, .09, .18 | Planning validation, Context capacity codec and command undo/redo are tested offline. | Preserved attempt verified durable planning update and stale-revision refusal through a fresh read connection. The Context update and revisioned receipt were committed and appear in the after-dump, but the probe stopped before its final fresh-connection and receipt assertions. Negative-capacity SQL denial and a simultaneous two-client race are not covered. |
-| T07.10 | Preference batch transaction failure is covered by offline injected failure. | Preserved attempt completed the duplicate active-scope rollback check and added exactly three preference rows; the row comparison reports no other additions or unexpected changes. |
+| T07.06–.07, .09, .18 | Planning validation, Context capacity codec and command undo/redo are tested offline. | Preserved attempt verified durable planning update and stale-revision refusal through a fresh read connection. The separate offline reconciliation verifies the Context capacity/revision/timestamp from the read-account after snapshot and the complete linked v4 receipt payload. Negative-capacity SQL denial and a simultaneous two-client race are not covered. |
+| T07.10 | Preference batch transaction failure is covered by offline injected failure. | Preserved attempt completed the duplicate active-scope rollback assertion and added exactly three preference rows; the separate reconciliation recomputed the exact semantic delta with no rollback-row residue or unrelated changes. |
 | T07.12 | Dataset identity validation and schema FK are implemented. | Missing-dataset FK denial is outside the proposed probe and remains unverified against native MariaDB. |
 | T07.14 | Explicit import conflict handling is covered offline. | Native preference import/second-device conflict is outside the proposed probe; native stale planning CAS is a separate check and does not prove preference sync conflict handling. |
 | T07.16 | No preference/planning restore or destructive test was performed. | The preserved native attempt contains hash-verified full-schema and row-only pre-write backups; it did not restore them. Backup/restore verification remains deferred to separately approved isolated work. |
 
 The first approved native attempt and its exact failure are recorded in the
-Stage F Step 6 execution entry in the milestone record. It remains a native
-FAIL, despite the matching expected row delta, because the probe exited before
-its final checks. Preserve that FAIL and the source correction; do not replay
-the probe on this fixture. Windows native validation remains deferred to the
-approved later cross-platform checkpoint, and no GUI testing is planned for
-Stage F.
+Stage F Step 6 execution entry in the milestone record. Its native process
+remains FAIL because it exited before the final C++ checks. A separate offline
+reconciliation PASS now verifies the sealed snapshots, exact row delta,
+Context/Planning fields, receipt linkage and payload semantics, and preserves
+the original FAIL. It does not claim the skipped C++ statements executed.
+Windows native validation remains deferred to the approved later
+cross-platform checkpoint, and no GUI testing is planned for Stage F.
 
 ## T08 — Workload
 

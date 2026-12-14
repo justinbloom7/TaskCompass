@@ -10,11 +10,15 @@ The [Milestone 1.4 specification](phase1.4/Specification.md) governs the approve
 changes to calendar, deadlines, allocations, workflow, preferences and desktop
 presentation. The [Milestone 1.4 record](milestones/Phase1.4.md) records delivery
 and acceptance: Stages A–E are accepted at 52%, and Stage F Steps 1–6 are
-authorized and in progress. Schema 4 is implemented for the accepted Stage C–E
-scope; R07 implementation has focused offline Linux coverage. The consolidated
-Linux runner and its offline execution-path checks are prepared. The approved
-Linux native attempt stopped at a receipt assertion after writes; its FAIL and
-evidence are preserved pending review. Historical proposals
+authorized and in progress pending formal acceptance. Schema 4 is implemented
+for the accepted Stage C–E scope; R07 implementation has focused offline Linux
+coverage. The consolidated Linux native runner is implemented. Its approved
+native attempt remains an original FAIL after writes due to an incorrect
+Context receipt-shape assertion; a separate offline reconciliation PASS now
+verifies all persisted-state assertions supported by sealed before/after
+snapshots, receipt payloads and operation checkpoints. Known R07/T07 coverage
+gaps and deferred native-only checks remain recorded in the milestone and
+verification matrix. Historical proposals
 and ordering decisions below describe their original phases. Sprint/quarter
 filters and guided planning remain future work.
 

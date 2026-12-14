@@ -7293,3 +7293,121 @@ not been run against a database. The existing fixture contains the preserved
 successful probe records; do not replay this probe, restore, clean up, or use a
 replacement fixture without separate owner authorization. No Stage G or H
 implementation is authorized.
+
+### Stage F Step 6 offline reconciliation of native evidence — 2026-12-14
+
+**Disposition:** The owner requested a full offline reconciliation of the
+preserved attempt. The exact original native checkpoint remains **FAIL**, with
+`probeExit=1` and `possibleWriteStarted=true`. A separate file-only
+reconciliation checkpoint now records **PASS** for the native assertions whose
+effects and data are recoverable from sealed evidence. This does not change the
+native process exit status or rewrite any original evidence. Accepted Milestone
+1.4 progress remains **52%**; Stage F is ready for formal acceptance review,
+subject to the explicitly listed R07/T07 coverage limitations below.
+
+**Reconciliation command and result:**
+
+```text
+python3 -m py_compile scripts/phase14/reconcile-stage-f-native-evidence.py tests/Phase14StageFNativeReconciliationTests.py  PASS
+python3 tests/Phase14StageFNativeReconciliationTests.py  PASS (4 tests using a copy of the actual preserved checkpoint: exact reconciliation, sealed-file tamper rejection, rehashed semantic Context mutation rejection, and wrong-run rejection)
+python3 scripts/phase14/reconcile-stage-f-native-evidence.py --run-id 20261214T163839Z-96044  PASS (offline only; no database client or fixture access)
+git diff --check  PASS
+```
+
+The separate reconciliation PASS is preserved at
+`build-phase14-native-resume.H0VIHFwa/stage-f/evidence/reconciliation-20261214T173906Z-5/`.
+It contains `reconciliation.json` and its SHA-256 sidecar. It records the
+original run ID, original `FAIL`, probe exit 1, all reconciliation checks,
+exact row deltas, and explicit `databaseAccessPerformed=false` and
+`replayRestoreCleanupPerformed=false`. The original `results.json`, native
+evidence directory, pre-write backups, and failed checkpoint were not changed.
+
+**Evidence established offline:**
+
+- Every file in the original evidence inventory matches its checkpoint
+  SHA-256. Full backup, before-row snapshot, and after-row snapshot match their
+  raw checksum sidecars; backup hashes match the nested and outer checkpoints.
+- The fixture marker and operation plan identify only port 34152,
+  `taskcompass_phase14_test`, the saved Stage E writer/reader accounts, and the
+  recorded isolated datadir. The operation journal and progress log have the
+  exact expected boundary: all preference, planning, and stale-revision checks
+  completed; the Context command began; its completion and later checks were
+  not journaled.
+- The probe was built (`probe-build.exit` is `0`). The native process output
+  and exit artifact identify exactly the old false receipt-shape assertion.
+  The `RUNNING` nested checkpoint, `FAIL` outcome, outer `FAIL`, run ID and
+  possible-write boundary agree.
+- Recomputed before/after row tuples show exactly 3 UserPreference inserts,
+  1 CommandRecord insert and 1 LocalChange insert. DatasetPlanning and Context
+  each existed before and have exactly one replaced row image (the runner's
+  legacy `actualAddedRows`/`expectedAddedRows` field counts new row images,
+  while `actualUpdatedRows` counts the corresponding old images). These are
+  two in-place updates, not inserts. The table delta agrees with the preserved
+  comparison artifact; there are no unrelated inserted or deleted rows. The
+  existing Task, Allocation and WorkEntry records are unchanged.
+- The three inserted preferences have the expected run-key, persistent default
+  user, values and user/dataset/application scopes. The pre-write preference
+  table was empty. The journal records the duplicate-scope rollback check as
+  completed; its atomicity assertion precedes that completion marker in the
+  probe. The final exact row delta contains none of its attempted rollback
+  rows.
+- DatasetPlanning is one existing dataset row with only first weekday,
+  capacity, update timestamp and revision changed as planned. The revision
+  advanced by one, timestamp advanced, and the stale attempt has no additional
+  row effect. The journal records its stale-revision rejection and fresh-reader
+  equality assertion as completed.
+- Context `43140000-0000-4000-8000-000000000002` is one existing row. Its
+  capacity changed NULL to 7,654,321, revision advanced from 1 to 2, timestamp
+  advanced, and all other stored columns match. The post-run row-only dump was
+  produced through the read-only account, so it independently establishes the
+  persisted Context state.
+- The new CommandRecord and LocalChange share receipt ID
+  `ecc895b6-4604-47b9-901c-ec7d57655d9e`, operation ID
+  `35d049f3-7cd7-446c-9031-e5d3bf201ecf`, dataset, Context target, edit kind,
+  schema version 4 and resulting revision 2. Their decoded after/immutable
+  payloads are semantically equal. The root before/after Context snapshots
+  encode the old/new capacity and revisions, the changed-field mask is 1024,
+  and secondary `patches` is empty. Receipt and stored Context timestamps
+  agree. (The C++ command operation UUID is correctly distinct from the
+  runner's run-derived preference key and operation-plan identity.)
+
+**Assertions that did not execute in the original process:** the probe stopped
+before its `persisted row and history verification` block, so the original
+process did not run the final workspace reread, read-account workspace decode,
+receipt SQL predicates, and final count assertions. The preserved read-account
+after snapshot and raw semantic checks above verify their persisted-state
+predicates and receipt contents. The operation itself cannot be retroactively
+claimed to have executed those C++ statements; the offline reconciliation is a
+separate oracle using the same expected stored values, exact identifiers,
+links, revision, payload, timestamps and row deltas. No remaining native
+database assertion in the approved probe requires a new query to establish the
+persisted result. The C++ in-memory receipt object itself is not preserved; its
+root/patch semantics are instead established by the durable v4 receipt payload
+and the corrected offline unit assertion.
+
+**R07/T07 coverage reconciliation:** the approved native run now establishes
+durable three-scope preferences and precedence on a fresh reader, atomic
+duplicate-scope rollback (as recorded by the completed assertion boundary),
+planning update and stale CAS rejection, Context capacity persistence and
+revisioned audit/outbox contents, and exact preservation of unrelated fixture
+rows. Existing focused Linux tests remain the evidence for domain/service
+validation, import policy, user isolation, override removal, unknown values,
+task-undo independence, and local-setting separation. The native probe does not
+establish cross-device synchronization or actual second-device import, native
+SQL rejection for invalid values/missing dataset/negative capacity, a
+concurrent revision race, preference/database backup restore, or desktop
+geometry behavior. These remain explicit coverage gaps or deferred procedures
+under T07.02–.03, .08, .11–.16, .18–.20; T07.16 restore is not authorized or
+performed. No GUI, Windows, Stage G/H or broader regression validation was
+performed. These gaps do not invalidate the bounded native Step 6 probe, but
+must remain visible in Stage F acceptance and later planning.
+
+**Files added for reconciliation:**
+`scripts/phase14/reconcile-stage-f-native-evidence.py` and
+`tests/Phase14StageFNativeReconciliationTests.py`. The reconciler is explicitly
+offline-only: it reads the fixed checkpoint/evidence, validates the exact
+attempt identity, checksums and semantic contents, and writes only a separate
+reconciliation directory. Its tests use a copy of the actual evidence and
+prove tampering and mismatched identities fail closed. No native test was
+repeated; no database connection, write, restore, cleanup, migration, account
+or credential operation was performed.
