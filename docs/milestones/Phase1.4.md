@@ -11,7 +11,11 @@ checkpoints and command names retain their original spelling.
 ## Current status
 
 **Stages A–E formally accepted; accepted weighted progress is 52%. Stage F
-implementation is in progress under owner approval.**
+Steps 1–5 are implemented and focused checks passed. Step 6 runner and offline
+path are prepared. The 2026-12-14 Linux native attempt is preserved as FAIL
+after an incorrect receipt assertion; its exact expected row deltas and audit /
+outbox content are confirmed from saved evidence. No replay is authorized or
+planned, and Stage F remains unaccepted.**
 Stage E Steps 1–7 are COMPLETE / ACCEPTED. Linux native validation passed;
 Windows validation passed 7/7, with Step 7 accepted by documented offline
 reconciliation of the original native probe attempt. Its separate PASS
@@ -80,7 +84,7 @@ absent. Protected operations require their own explicit approval.
 | C | 13% | R03, R06.3, R07 persistence, R12. Schema 4, 004, manifests, diagrams and isolated migration fixtures | T03/T12/T13, Linux and Windows native MariaDB, schema acceptance | Accepted 2026-12-09; Linux and Windows Steps 1–8 PASS; supplemental Linux Step 7 DDL probe PASS |
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03 and approved native Linux adapter probe; formal owner acceptance | COMPLETE / ACCEPTED 2026-12-09 |
 | E | 17% | R02.3, R04–R06 on D. Allocation lifecycle, rescheduling, Done for Now, completion/reopening, Missed, undo/redo and transaction safety. Historical labels E1–E7 are mapped to Stage E Steps 1–7 in the plan below. | Focused Linux development checks and consolidated automated native Linux/Windows validation | COMPLETE / ACCEPTED 2026-12-11; Linux PASS; Windows PASS 7/7; Step 7 offline reconciliation PASS |
-| F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | PLANNED; awaits separate implementation approval |
+| F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | IN PROGRESS; Steps 1–5 implemented; Step 6 native attempt FAIL preserved pending owner review |
 | G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | NOT RUN |
 | H | 10% | R01–R05, R07, R09 on core and preferences. Unified model, editors and actions | Desktop automation, Linux H-01–H-10, core desktop acceptance | NOT RUN |
 | I | 8% | R10 on H. Date and other filters, typed/grouped sort and manual movement | Focused T10; manual at J | NOT RUN |
@@ -7079,3 +7083,213 @@ backups, account/fixture identity, grant checks, an operation journal and
 before/after semantic comparison are required. On any unexpected result, retain
 all records/evidence and stop without replay, cleanup or restore. No Windows or
 GUI execution is part of this request.
+
+### Stage F Step 6 runner preparation checkpoint — 2026-12-14
+
+**Current status:** Stage F Steps 1–5 remain implemented with focused Linux
+validation recorded above. Step 6's consolidated Linux runner and offline
+execution-path tests are now implemented and reviewed. Accepted Milestone 1.4
+progress remains **52%**. No live fixture command, database write, migration,
+account/grant/password change, restore, cleanup, Windows test or GUI test was
+performed for this checkpoint. Native Linux execution is the only outstanding
+action in the prepared Step 6 procedure and requires the separate approval
+below.
+
+**Worktree reconciliation:** At the start of this checkpoint, the worktree had
+one intended CMake target change and the three untracked Step 6 deliverables
+listed below; the Stage F progress written previously in this record still
+said the runner was pending. That status is superseded by this entry. No other
+unpublished implementation or native evidence was found in the Stage F
+evidence root. Existing accepted Stage C–E evidence and fixtures were not
+opened or changed.
+
+**Step 6 implementation:**
+
+- Added `TaskCompassPhase14PreferencesProbe`, a separately built Linux native
+  executable. It verifies the writer and read-only connection identities
+  independently, requires schema 4 and the stable default user, stops before
+  writing unless the existing preference table is empty, and selects an
+  existing active Context with capacity disabled.
+- The probe injects a duplicate active-scope preference batch and checks that
+  no partial row remains; inserts exactly one preference in each of the three
+  scopes; verifies exact values and precedence through a fresh read connection;
+  updates DatasetPlanning with its captured revision; rejects a stale planning
+  revision without altering the committed planning row; and changes Context
+  capacity through the existing command/receipt path. It checks the exact
+  persisted Context state and the CommandRecord/LocalChange operation, target,
+  version and revision.
+- Expected net changes are exactly three inserted UserPreference rows, one
+  updated DatasetPlanning row, one updated Context row, one CommandRecord and
+  one LocalChange. Rollback and stale-revision attempts must have zero net
+  change. Task, Allocation and WorkEntry rows must remain unchanged. Exact
+  requested values and unchanged Context fields are checked in C++.
+- Added `scripts/phase14/linux-stage-f-native-fixture.py`. It verifies the
+  saved port 34152 fixture marker, saved and live server/schema/account/mode
+  identity, exact existing grants, readiness and both credentials before the
+  write phase. It reuses the protected Stage E credential namespace; the
+  optional `--remember-credentials` switch stores only owner-entered values in
+  Secret Service after successful authentication. Otherwise credentials
+  remain in memory and are requested locally without echo if needed. No account,
+  grant or password operation is part of the runner.
+- Before the write phase, the runner records the environment report, builds the
+  probe, takes full-schema and deterministic row-only backups using the
+  read-only account, stores their SHA-256 hashes and verifies there are no
+  preference rows. It records a RUNNING checkpoint before launching the probe.
+  C++ progress is flushed to the terminal and operation JSONL journal. Database
+  helper diagnostics, probe output and semantic comparison are retained with
+  secrets redacted.
+- Semantic reconciliation compares deterministic row records after
+  canonicalizing table-name case, keys changed planning/Context rows by
+  primary key, requires exact expected additions and removals, rejects other
+  changes, and reports unexpected additions by table. C++ independently checks
+  the requested field values, exact preference records and receipt semantics.
+- The runner blocks repeats after a possible write. `--inspect-native` validates
+  the recorded path and preserved checksums before read-only inspection, writes
+  to a separate inspection directory without changing the original checkpoint
+  or evidence, and cannot mark an attempt PASS or authorize replay. Pre-write
+  credential failures are recorded as PREFLIGHT with a redacted diagnostic;
+  they are distinct from possible-write failures. Uncaught errors after the
+  RUNNING checkpoint are recorded as non-replayable FAIL diagnostics, redacted
+  against both in-memory credentials and printed safely.
+
+**Files added or modified for Step 6:** `CMakeLists.txt`,
+`tests/Phase14PreferencesNativeProbe.cpp`,
+`scripts/phase14/linux-stage-f-native-fixture.py`,
+`tests/Phase14StageFNativeValidationTests.py`, this milestone record,
+`docs/phase1.4/Verification.md`, `docs/Requirements.md` and `docs/Roadmap.md`.
+
+**Agent-executed focused checks:**
+
+```text
+python3 -m py_compile scripts/phase14/linux-stage-f-native-fixture.py tests/Phase14StageFNativeValidationTests.py  PASS
+python3 tests/Phase14StageFNativeValidationTests.py  PASS (6 offline tests: success, unexpected delta/no replay/read-only inspect, credential and grant preflight stops, unsafe checkpoint path rejection, unexpected post-checkpoint diagnostic redaction)
+cmake --build build --parallel 2 --target TaskCompassPhase14PreferencesProbe  PASS
+git diff --check  PASS (rerun after the final documentation and test edits)
+```
+
+The Python runner tests use fake fixtures/subprocesses only and did not connect
+to MariaDB. No Stage C–E tests were repeated. The native C++ executable was
+compiled but not run against a database. Live duplicate-key rollback, actual
+grants and fixture contents, and Secret Service availability remain unverified
+until approved native preflight/probe execution.
+
+**Remaining R07/T07 coverage limits:** the proposed probe provides durable
+three-scope persistence and resolution, batch rollback, planning CAS/stale
+refusal, Context-capacity persistence and a receipt. It does not exercise
+T07.02–.03 multi-user/cross-device identity, T07.05 override removal, T07.08
+native invalid-value denial, T07.11 task-undo independence, T07.12 missing-
+dataset FK denial, T07.13/.14 actual import and second-device conflict, T07.15
+device-local setting preservation, T07.18 negative-capacity denial, T07.19
+unknown-version/geometry behavior, or T07.20 import conflict evidence. The
+already recorded offline checks cover some of these; others are not covered by
+this native run. T07.16 backup/restore is deferred: this procedure captures and
+checks pre-write backups but does not restore them. No GUI testing is planned;
+Stage H remains the later manual GUI acceptance checkpoint.
+
+**Approval Requested — one native Linux Stage F Step 6 execution:** authorize
+the owner to run exactly:
+
+```text
+python3 scripts/phase14/linux-stage-f-native-fixture.py --execute-native
+```
+
+Target: the existing identity-verified Linux fixture at `127.0.0.1:34152`,
+schema `taskcompass_phase14_test`, with data directory recorded in
+`build-phase14-native-resume.H0VIHFwa/r/phase14-provisioned.json`; existing
+accounts `taskcompass_phase14_migrate` and `taskcompass_phase14_read`, using
+the protected owner-selected credentials or local non-echoing prompts. The
+command does not request credential storage. Expected possible writes are
+exactly three UserPreference inserts, one DatasetPlanning update, one Context
+update, one CommandRecord insert and one LocalChange insert; rollback and stale
+attempts must leave zero delta. Full-schema and row-only backups are captured
+and checksummed before the RUNNING/possible-write checkpoint. Any post-checkpoint
+failure, identity/grant mismatch, unexpected delta or uncertain commit
+preserves the fixture and evidence and blocks replay. Only separate read-only
+inspection is available; restore, cleanup, repair, migration, credential or
+account/grant change, fixture replacement, development/user DB access, Windows,
+GUI, Stage G and Stage H work are outside this approval.
+
+Native execution requires explicit owner approval. This report does not claim
+Stage F Step 6 or Stage F acceptance.
+
+### Stage F Step 6 first native execution — 2026-12-14
+
+**Authorization and attempt history:** The owner approved the single additive
+Linux execution described above. The exact command was first run in the
+restricted environment; readiness attempted to start the existing server but
+MariaDB stopped with `Can't create IP socket: Operation not permitted`. This
+was before credentials and before database writes. The preflight checkpoint
+`native-20261214T163720Z-2` records `PREFLIGHT` and
+`possibleWriteStarted=false`, with startup diagnostics retained in the fixture
+logs. The same approved command was then invoked with the host permission
+needed for loopback binding. The existing fixture restarted and passed its
+identity, credential and exact-grant preflight. No account, grant or password
+was changed.
+
+**Native attempt:** The probe ran once, using operation `20261214T163839Z96044`.
+It completed preference rollback, the three-scope insert, fresh-reader
+preference verification, planning update and stale-revision rejection. The
+Context capacity command then committed but the executable returned 1 at:
+
+```text
+STOP: Context capacity operation did not produce one revisioned receipt patch.
+```
+
+The incorrect expectation was `receipt.patches.size() == 1`. In this receipt
+model the edited Context is the root entity in `before` / `after`; `patches`
+contains only secondary entities and should be empty for this operation. The
+probe source was corrected to require a Context root, the `DAILY_CAPACITY`
+change mask, and an empty secondary-patch list. The existing focused
+`UserPreferencesTests` assertion was strengthened to encode this receipt shape.
+
+**Preserved native evidence and offline review:** The post-run row dump was
+captured by the runner before it stopped. Its semantic row comparison records
+`preexistingRowsPreservedOutsideExpectedUpdates=true`, exact expected
+additions, exact expected in-place updates, and no unexpected additions or
+removals:
+
+| Table | Expected/observed inserts | Expected/observed updates |
+| --- | ---: | ---: |
+| UserPreference | 3 / 3 | 0 / 0 |
+| DatasetPlanning | 0 / 0 | 1 / 1 |
+| Context | 0 / 0 | 1 / 1 |
+| CommandRecord | 1 / 1 | 0 / 0 |
+| LocalChange | 1 / 1 | 0 / 0 |
+| Task, Allocation, WorkEntry | 0 / 0 | 0 / 0 |
+
+The preserved audit/outbox rows were parsed offline from the row-only after
+backup. Their operation IDs and record IDs match; the decoded CommandRecord
+`afterSnapshot` equals the LocalChange `immutablePayload`; its Context root has
+capacity `7654321`, resulting revision `2`, and zero secondary patches. This
+confirms the observed write matches the expected Context receipt semantics.
+It does not make the executable exit successful: its later in-process
+fresh-reader Context, receipt and final-count assertions did not run after the
+bad oracle stopped it. The original attempt therefore remains **FAIL**, not
+PASS, and the native probe must not be replayed on this fixture (the new
+UserPreference rows also make its first-run precondition false).
+
+Evidence is preserved at
+`build-phase14-native-resume.H0VIHFwa/stage-f/evidence/native-20261214T163839Z-96044/`;
+the earlier no-write readiness attempt is
+`build-phase14-native-resume.H0VIHFwa/stage-f/evidence/native-20261214T163720Z-2/`.
+The native attempt's full-schema backup SHA-256 is
+`aa34866b5542191aac5ab5041df1c6ca67df797da90f2131ea6fd60067a605b5`; its
+row-only before backup SHA-256 is
+`805f9a74f74a5238e7f5dd86656ed96c8784cec7b8e27f162bfec97721ca8afd`. No
+restore, cleanup, repair, replay or further fixture query was performed.
+
+**Focused source correction checks:** after the stopped native attempt,
+`UserPreferencesTests` and the corrected C++ probe target built successfully;
+`build/UserPreferencesTests` printed PASS. The six offline tests for the
+runner also passed after filtering duplicated progress lines from its terminal
+output. `py_compile` and `git diff --check` passed. These are focused source
+checks only and do not revise the preserved native exit code or status.
+
+**Current disposition:** Stage F remains unaccepted and accepted Milestone 1.4
+progress remains **52%**. The additive native operation and expected persisted
+rows are preserved, but the native executable's overall validation result is
+FAIL due to the false receipt-shape assertion. The corrected executable has
+not been run against a database. The existing fixture contains the preserved
+successful probe records; do not replay this probe, restore, clean up, or use a
+replacement fixture without separate owner authorization. No Stage G or H
+implementation is authorized.

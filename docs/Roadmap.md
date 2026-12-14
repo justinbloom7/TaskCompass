@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Current status (2026-12-11). **Milestone 1.3 was formally accepted by the owner on 2026-12-04 on Linux and native Windows MSYS2 UCRT64.**
+Current status (2026-12-14). **Milestone 1.3 was formally accepted by the owner on 2026-12-04 on Linux and native Windows MSYS2 UCRT64.**
 Stages A–G are complete, with combined offline results of 32/32 on Linux
 and 34/34 on Windows, four integrated GUI checkpoints per platform and
 accepted primary Stage F database validation on both. The
@@ -17,7 +17,10 @@ evidence. Stage F is in progress under owner approval for Steps 1–6. R07
 identity, preference scopes, planning, capacity and import implementation is
 under focused Linux validation; native Linux database validation requires a
 separate approval. Stage H remains the next scheduled manual GUI acceptance
-checkpoint. See the
+checkpoint. Stage F Steps 1–5 are implemented with focused Linux checks
+passing; Step 6 has a consolidated native Linux runner and passing offline
+execution-path tests. Its approved Linux native attempt stopped at a receipt
+assertion after writes; the FAIL evidence is preserved and awaits review. See the
 [Milestone 1.4 record](milestones/Phase1.4.md).
 
 ## Progression terminology

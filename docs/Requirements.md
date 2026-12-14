@@ -11,8 +11,10 @@ changes to calendar, deadlines, allocations, workflow, preferences and desktop
 presentation. The [Milestone 1.4 record](milestones/Phase1.4.md) records delivery
 and acceptance: Stages A–E are accepted at 52%, and Stage F Steps 1–6 are
 authorized and in progress. Schema 4 is implemented for the accepted Stage C–E
-scope; R07 implementation has focused offline Linux coverage, with native
-database validation pending separate approval. Historical proposals
+scope; R07 implementation has focused offline Linux coverage. The consolidated
+Linux runner and its offline execution-path checks are prepared. The approved
+Linux native attempt stopped at a receipt assertion after writes; its FAIL and
+evidence are preserved pending review. Historical proposals
 and ordering decisions below describe their original phases. Sprint/quarter
 filters and guided planning remain future work.
 

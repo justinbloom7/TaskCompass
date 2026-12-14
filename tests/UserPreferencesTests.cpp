@@ -241,7 +241,9 @@ void contextCapacityIsRevisionedAndUndoable() {
    set.expectedRevision = 1;
    set.dailyCapacity = 8;
    const auto saved = commands.execute(set);
-   check(saved.changedFields == DAILY_CAPACITY && repository.snapshot.contexts.front().dailyCapacity == 8
+   check(saved.changedFields == DAILY_CAPACITY && saved.before.has_value()
+         && std::get_if<Context>(&saved.after) && saved.patches.empty()
+         && repository.snapshot.contexts.front().dailyCapacity == 8
          && repository.snapshot.contexts.front().localRevision == 2, "Context capacity was not committed as a revisioned change.");
    commands.undo();
    check(!repository.snapshot.contexts.front().dailyCapacity && repository.snapshot.contexts.front().localRevision == 3,
