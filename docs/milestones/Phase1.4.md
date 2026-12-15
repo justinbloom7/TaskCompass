@@ -8005,3 +8005,168 @@ no automatic replay, rollback or cleanup. GUI execution and its application
 row writes are excluded from this approval and require a later separate
 request. Windows, migration, restore, fixture replacement, cleanup and
 development/user database access remain excluded.
+
+### Stage H runtime-account setup approval — 2026-12-15
+
+The owner approved one execution of
+`python3 scripts/phase14/stage-h/linux-acceptance.py --execute-account-setup --remember-credentials`
+restricted to Linux `127.0.0.1:34142`, schema
+`taskcompass_phase14_test`, datadir
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`,
+and new identity `taskcompass_phase14_app@127.0.0.1` with only the exact 13
+table-level grants in the reviewed offline plan. The approval requires fixture,
+schema, reader identity and grant verification before account changes; full
+schema and row-only backups with hashes; owner-entered password through a
+non-echoing local prompt; optional protected Secret Service storage; exact
+grant and runtime authentication verification; and preservation of the
+account journal and all evidence. Existing accounts must not be modified. Any
+uncertain or partial account/grant outcome must stop without replay, repair,
+restore or cleanup. GUI execution, application writes, migration, fixture
+replacement, Windows validation and Stage I remain outside this authorization.
+
+The assistant did not execute the command because it requires the owner to
+enter passwords locally through secure prompts. The owner subsequently made
+the attempts recorded below. Stage H GUI readiness remains pending successful
+account setup and its required verification; a separate GUI approval will be
+requested afterward. Accepted Milestone 1.4 progress remains 65%.
+
+**Owner-reported no-write attempts:** The owner ran the approved command twice
+and entered a password at the non-echoing prompt for the existing
+`taskcompass_phase14_read@127.0.0.1` account on fixture
+`TaskCompass-Milestone-1.4-Stage-H-port-34142`. Both attempts returned MariaDB
+1045 authentication failure. The runner stopped before creating the evidence
+backup set, querying whether the app account exists, prompting for the app
+password, or executing CREATE USER/GRANT. No account or password was changed.
+The exact attempt output is preserved in the conversation; no password was
+provided to or recorded by the assistant. The single retry approval is now
+consumed. At the time of this failure record, no reader reset was authorized;
+the owner later superseded that restriction as recorded below.
+
+### Stage H reader credential reset approval — 2026-12-15
+
+After the two owner-reported reader authentication failures, the owner
+authorized changing the password for only the existing
+`taskcompass_phase14_read@127.0.0.1` account on Linux fixture port 34142,
+schema `taskcompass_phase14_test`, datadir
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`.
+The owner will choose and enter the replacement locally through a non-echoing
+prompt. The approved one-time procedure verifies fixture identity and exact
+saved/live SELECT grants through the local socket administrator; records
+redacted identity and grants; issues one ALTER USER; authenticates the new
+credential; and verifies grants remain unchanged. It may store the owner-chosen
+credential in Linux Secret Service. No application rows, other accounts or
+grants will be changed. No schema backup, restore, automatic replay or rollback
+is included. The append-only journal is
+`build-phase14-native-resume.H0VIHFwa/stage-h/reader-password-reset.jsonl`;
+an uncertain reset is a stop condition.
+
+The reset has not been executed. The first owner-run attempt stopped before
+the password prompt with `NameError: name 'verify_reader_metadata' is not
+defined`. Local inspection confirmed no `reader-password-reset.jsonl` and no
+`RESET_STARTED` event; no ALTER USER or password change occurred. The missing
+metadata helper was added, and a focused test now verifies that reader
+identity/grants are inspected through the guarded local administrator without
+reader authentication. The updated offline suite passed 11 tests, targeted
+CTest passed 1/1, Python compilation passed and `git diff --check` passed.
+The owner may retry the already-authorized one-time reset using this command
+locally:
+
+```bash
+python3 scripts/phase14/stage-h/linux-acceptance.py --reset-reader-password --remember-credentials
+```
+
+The earlier Stage H runtime-account setup authorization covered one attempt and
+one explicitly approved retry; both stopped before backups or account changes.
+After the reader reset is verified, a fresh one-time approval is required for
+the app-account setup operation. GUI launch remains separately gated. Accepted
+Milestone 1.4 progress remains 65%.
+
+**Owner-reported reset success:** The owner subsequently ran
+`python3 scripts/phase14/stage-h/linux-acceptance.py --reset-reader-password --remember-credentials`.
+It completed on the authorized Linux port 34142 fixture. Read-only review of
+`stage-h/reader-password-reset.jsonl` confirms `RESET_STARTED`,
+`PROTECTED_CREDENTIAL_STORED`, then `COMPLETE` for
+`taskcompass_phase14_read@127.0.0.1`; the journal contains no password. The
+preserved evidence directory is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261215T095951Z-64830/`.
+It contains fixture identity, redacted reader grants before/after and expected
+grants, plus the authenticated reader identity after reset. The before/after
+grant files are the same size and the script reported successful
+authentication/grant verification. No application data or other account was
+changed. `git diff --check` passed after recording this result.
+
+**Approval Requested — one Stage H runtime-account setup execution:** Approve
+one run of
+`python3 scripts/phase14/stage-h/linux-acceptance.py --execute-account-setup --remember-credentials`
+against only Linux `127.0.0.1:34142`, schema `taskcompass_phase14_test`,
+datadir `/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`,
+creating only `taskcompass_phase14_app@127.0.0.1` with the exact 13 grants
+printed by `--offline-plan`. The runner will use the newly stored reader
+credential; reverify fixture/schema/reader/grants; capture and hash full-schema
+and row-only backups; stop unchanged with redacted grant evidence if the app
+account already exists; otherwise prompt locally for the owner-chosen app
+password, create the account and grants once, authenticate it, and verify the
+exact grant set. It will preserve its journal/evidence and block replay after
+any account DDL begins. Expected application-row changes are none. No GUI
+launch, restoration, cleanup, fixture replacement, migration, Windows testing
+or Stage I implementation is included. Password entry remains local and
+non-echoing; no password should be provided in conversation. Accepted
+Milestone 1.4 progress remains 65%.
+
+**Second owner-reported pre-write reset failure and correction:** The retry
+passed fixture identity and reader grant checks, created the private evidence
+directory
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261215T095545Z-64537`,
+then failed with `TypeError: write_text() got an unexpected keyword argument
+'newline'` before the password prompt and before `RESET_STARTED`. The reset
+journal remains absent. No ALTER USER, password change, credential-store write
+or application-row change occurred; preserve the empty evidence directory.
+All `Path.write_text(..., newline=...)` uses in the Stage H runner are replaced
+with exclusive-create UTF-8/LF evidence writes for compatibility with the
+owner's Python version.
+
+The offline suite now passes 13 tests, including UTF-8/LF/exclusive evidence
+writing, reader metadata verification, and a mocked complete password-reset
+path with the reset journal preceding ALTER USER and no password in evidence.
+Python compilation passed, targeted CTest passed 1/1, and `git diff --check`
+passed. Because both reset failures occurred before `RESET_STARTED`, the
+previously approved one-time reset remains unused and may be attempted once
+with the corrected command. At that point, no further runtime-account setup
+execution was authorized; it required fresh approval after reset verification.
+
+### Stage H runtime-account setup and preservation checkpoint — 2026-12-15
+
+**Owner-reported runtime-account setup success:** The owner ran
+`python3 scripts/phase14/stage-h/linux-acceptance.py --execute-account-setup --remember-credentials`
+on the approved Linux fixture. Output reported PASS for
+`taskcompass_phase14_app@127.0.0.1` and the exact grants. The preserved
+`account-setup.jsonl` confirms `PREFLIGHT_COMPLETE`, CREATE USER completion,
+all 13 `GRANT_COMPLETE` events, protected credential storage, and final
+`COMPLETE`. It records full-schema and row backup hashes. Those hashes were
+recomputed from the preserved files and match their sidecars. Evidence is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261215T100159Z-65011/`.
+
+**Read-only application-row preservation verification — BLOCKED:** The
+approved account setup captured a before-row backup but did not compare rows
+afterward. A narrowly scoped read-only comparison was added and offline tested
+(14 focused tests and targeted CTest 1/1 PASS before the attempt). Its first
+attempt ran inside the restricted execution sandbox; fixture readiness could
+not open netlink and misclassified the host-owned live PID/socket markers as
+stale. The adapter preserved them as
+`server.pid.stale-20261215T100457Z-2` and
+`server.sock.stale-20261215T100457Z-2`, then attempted to start another server
+on the same data directory. The startup log records Aria/InnoDB exclusive-lock
+failures. That attempt did not reach SQL, backups, or application-row writes.
+An escalated read-only retry reached the saved fixture identity check but
+failed because the configured admin socket pathname was unavailable. The
+stale marker files remain preserved; no marker restoration, service stop/start,
+repair or cleanup was attempted. The fixture process/socket state and
+post-setup application-row equality remain UNVERIFIED. The original pre-setup
+backups and verified hashes remain intact.
+
+Do not run the GUI launcher or repeat readiness until the owner reviews the
+preserved marker and startup state and authorizes any needed recovery. The
+application account and grants are owner-run PASS; application-row preservation
+is pending. GUI readiness is BLOCKED on safe fixture process/socket verification.
+No GUI approval is requested at this checkpoint. Accepted Milestone 1.4
+progress remains 65%.

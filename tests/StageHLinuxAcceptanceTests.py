@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
+from types import SimpleNamespace
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts/phase14/stage-h/linux-acceptance.py"
@@ -77,6 +80,21 @@ class StageHLinuxAcceptanceTests(unittest.TestCase):
          finally:
             STAGE_H.EVIDENCE = original
 
+   def test_evidence_text_writer_uses_explicit_utf8_lf_and_exclusive_create(self):
+      with tempfile.TemporaryDirectory() as directory:
+         path = Path(directory) / "evidence.txt"
+         STAGE_H.write_evidence_text(path, "caf\u00e9\nsecond\n")
+         self.assertEqual(path.read_bytes(), "caf\u00e9\nsecond\n".encode("utf-8"))
+         with self.assertRaises(FileExistsError):
+            STAGE_H.write_evidence_text(path, "must not overwrite\n")
+
+   def test_streamed_backup_checksum_matches_sha256(self):
+      with tempfile.TemporaryDirectory() as directory:
+         path = Path(directory) / "backup.sql"
+         path.write_bytes(b"CREATE TABLE T (id INT);\nINSERT INTO T VALUES (1);\n")
+         import hashlib
+         self.assertEqual(STAGE_H.sha256_file(path), hashlib.sha256(path.read_bytes()).hexdigest())
+
    def test_only_read_only_preflight_checkpoint_can_be_reentered(self):
       self.assertEqual(STAGE_H.account_setup_decision([]), "START")
       self.assertEqual(STAGE_H.account_setup_decision([{"event": "PREFLIGHT_COMPLETE"}]), "START")
@@ -85,6 +103,118 @@ class StageHLinuxAcceptanceTests(unittest.TestCase):
                     "EXISTING_ACCOUNT_STOP", "GUI_SESSION_STARTED", "GUI_POST_SNAPSHOT_STARTED"):
          with self.subTest(event=event), self.assertRaisesRegex(RuntimeError, "do not replay"):
             STAGE_H.account_setup_decision([{"event": event}])
+
+   def test_uncertain_reader_password_reset_is_never_replayed(self):
+      self.assertEqual(STAGE_H.reader_reset_decision([]), "START")
+      self.assertEqual(STAGE_H.reader_reset_decision([{"event": "COMPLETE"}]), "COMPLETE")
+      for event in ("RESET_STARTED", "PROTECTED_CREDENTIAL_STORED"):
+         with self.subTest(event=event), self.assertRaisesRegex(RuntimeError, "do not replay"):
+            STAGE_H.reader_reset_decision([{"event": event}])
+
+   def test_reader_identity_and_grants_are_verified_using_local_admin_metadata(self):
+      class FakeTarget:
+         root = Path("/fixture/34142")
+
+         def __init__(self, identity, grants):
+            self.identity = identity
+            self.grants = grants
+            self.calls = []
+
+         def sql(self, statement, account="", secret="", admin=False, schema=True, log_error=True):
+            self.calls.append((statement, account, secret, admin, schema))
+            if not admin or schema:
+               raise AssertionError("reader metadata must be inspected through local admin socket")
+            return self.identity if statement.startswith("SELECT CONCAT") else self.grants
+
+      class FakeProvision:
+         @staticmethod
+         def verifyGrants(raw, account, schema, privileges):
+            return STAGE_H.saved_grant_text(account, privileges) if "SELECT ON" in raw else "mismatch"
+
+         @staticmethod
+         def redactGrantOutput(raw):
+            return raw
+
+      grants = ("GRANT USAGE ON *.* TO `taskcompass_phase14_read`@`127.0.0.1`\n"
+                "GRANT SELECT ON `taskcompass_phase14_test`.* TO `taskcompass_phase14_read`@`127.0.0.1`\n")
+      target = FakeTarget("taskcompass_phase14_read@127.0.0.1", grants)
+      self.assertEqual(STAGE_H.verify_reader_metadata(target, FakeProvision), grants)
+      self.assertEqual(len(target.calls), 2)
+      self.assertTrue(all(call[3] for call in target.calls))
+      self.assertTrue(all(call[2] == "" for call in target.calls))
+      target = FakeTarget("", grants)
+      with self.assertRaisesRegex(RuntimeError, "identity is missing or ambiguous"):
+         STAGE_H.verify_reader_metadata(target, FakeProvision)
+
+   def test_reader_reset_full_path_stays_scoped_and_journals_before_alter(self):
+      expected = STAGE_H.saved_grant_text(STAGE_H.READER, "SELECT")
+      raw_grants = (f"GRANT USAGE ON *.* TO `{STAGE_H.READER}`@`127.0.0.1`\n"
+                    f"{expected}")
+      with tempfile.TemporaryDirectory() as directory:
+         root = Path(directory)
+         fixture_root = root / "fixture"
+         fixture = fixture_root / "34142"
+         fixture.mkdir(parents=True)
+         (fixture / f"{STAGE_H.READER}-grants.txt").write_text(expected, encoding="utf-8")
+         evidence_root = root / "stage-h"
+
+         class FakeTarget:
+            def __init__(self, unused_root, port):
+               self.root = fixture
+               self.port = port
+               self.calls = []
+
+            def guard(self):
+               return None
+
+            def sql(self, statement, account="", secret="", admin=False, schema=True, log_error=True):
+               self.calls.append((statement, account, secret, admin, schema))
+               if statement.startswith("SELECT CONCAT"):
+                  return f"{STAGE_H.READER}@127.0.0.1\n"
+               if "SHOW GRANTS" in statement:
+                  return raw_grants
+               return ""
+
+            def identify(self, account, secret):
+               self.calls.append(("IDENTIFY", account, secret, False, True))
+               return ["34142", str(fixture / "data"), str(fixture / "mysql.sock"),
+                       f"{account}@127.0.0.1", STAGE_H.SCHEMA, "10.5.29-MariaDB",
+                       "STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION",
+                       "1", "1"]
+
+         db = SimpleNamespace(Instance=FakeTarget)
+         provision = STAGE_H.module("stage_h_provision_for_reset_test", REPO / "scripts/phase14/ProvisionFixture.py")
+
+         class FakeCredentialStore:
+            saved = []
+
+            def __init__(self, unused_root):
+               pass
+
+            def _write(self, fixture_label, account, password):
+               self.saved.append((fixture_label, account, password))
+
+         credentials = SimpleNamespace(CredentialStore=FakeCredentialStore)
+         (evidence_root).mkdir(mode=0o700)
+         with ExitStack() as stack:
+            stack.enter_context(patch.object(STAGE_H, "EVIDENCE", evidence_root))
+            stack.enter_context(patch.object(STAGE_H, "FIXTURE_ROOT", fixture_root))
+            stack.enter_context(patch.object(STAGE_H, "fixture_modules", return_value=(db, provision, credentials)))
+            stack.enter_context(patch.object(STAGE_H, "validate_fixture", return_value={"port": 34142}))
+            stack.enter_context(patch.object(STAGE_H.subprocess, "run",
+                                             return_value=subprocess.CompletedProcess([], 0, "report", "")))
+            stack.enter_context(patch("getpass.getpass", return_value="owner-chosen-reset-value"))
+            stack.enter_context(patch.object(STAGE_H.sys.stdin, "isatty", return_value=True))
+            result = STAGE_H.reset_reader_password(SimpleNamespace(remember_credentials=True))
+
+         self.assertEqual(result, 0)
+         journal = evidence_root / "reader-password-reset.jsonl"
+         events = STAGE_H.read_events(journal)
+         self.assertEqual(events[0]["event"], "RESET_STARTED")
+         self.assertEqual(events[-1]["event"], "COMPLETE")
+         self.assertNotIn("owner-chosen-reset-value", journal.read_text(encoding="utf-8"))
+         self.assertEqual(FakeCredentialStore.saved,
+                          [(STAGE_H.FIXTURE_LABEL, STAGE_H.READER, "owner-chosen-reset-value")])
 
    def test_partial_account_or_grant_ddl_is_journaled_and_never_replayed(self):
       with tempfile.TemporaryDirectory() as directory:

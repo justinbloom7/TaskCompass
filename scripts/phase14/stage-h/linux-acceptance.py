@@ -155,9 +155,31 @@ def account_setup_decision(events: list[dict]) -> str:
    raise RuntimeError("Prior account setup is partial or uncertain; do not replay it.")
 
 
+def reader_reset_decision(events: list[dict]) -> str:
+   if not events:
+      return "START"
+   if events[-1].get("event") == "COMPLETE":
+      return "COMPLETE"
+   raise RuntimeError("Prior reader password reset is partial or uncertain; do not replay it.")
+
+
 def write_redacted(path: Path, value: str) -> None:
    with path.open("x", encoding="utf-8", newline="\n") as stream:
       stream.write(value.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def write_evidence_text(path: Path, value: str, *, encoding="utf-8") -> None:
+   """Create a new UTF-8/LF evidence file without Path.write_text version quirks."""
+   with path.open("x", encoding=encoding, newline="\n") as stream:
+      stream.write(value)
+
+
+def sha256_file(path: Path) -> str:
+   digest = hashlib.sha256()
+   with path.open("rb") as stream:
+      for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+         digest.update(chunk)
+   return digest.hexdigest()
 
 
 def command_output(target, statement: str, *, account="", secret="", admin=False, schema=True) -> str:
@@ -167,6 +189,20 @@ def command_output(target, statement: str, *, account="", secret="", admin=False
       # The client can echo statement text, so never surface raw exception/stdout here.
       raise RuntimeError(f"MariaDB operation failed for port {PORT}, account "
                          f"{APP if not admin else 'fixture administrator'}; preserve evidence and stop.") from None
+
+
+def verify_reader_metadata(target, provision) -> str:
+   identity = command_output(target,
+      f"SELECT CONCAT(User,'@',Host) FROM mysql.user WHERE User='{READER}' AND Host='127.0.0.1';",
+      admin=True, schema=False).strip()
+   require(identity == f"{READER}@127.0.0.1",
+           "The recorded reader account identity is missing or ambiguous; preserve fixture and stop.")
+   raw = command_output(target, f"SHOW GRANTS FOR '{READER}'@'127.0.0.1';",
+                        admin=True, schema=False)
+   expected = saved_grant_text(READER, "SELECT")
+   require(provision.verifyGrants(raw, READER, SCHEMA, "SELECT") == expected,
+           "Saved/live reader grants differ; preserve fixture and stop.")
+   return provision.redactGrantOutput(raw)
 
 
 def provision_account(journal: Path, evidence: Path, app_password: str, *, create_user,
@@ -249,7 +285,7 @@ def setup_account(args) -> int:
            "Live fixture reader grants differ; preserve fixture and stop.")
    print("Stage H account setup: fixture identity and existing reader grants verified.", flush=True)
    evidence = create_evidence_dir()
-   (evidence / "fixture-identity.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8", newline="\n")
+   write_evidence_text(evidence / "fixture-identity.json", json.dumps(identity, indent=2) + "\n")
    write_redacted(evidence / "saved-reader-grants.txt", expected_reader)
    write_redacted(evidence / "observed-reader-grants.txt", provision.redactGrantOutput(observed_reader))
    backup_hashes = capture_backups(target, reader_password, evidence)
@@ -282,11 +318,11 @@ def setup_account(args) -> int:
    raw_grants = command_output(target, "SHOW GRANTS;", account=APP, secret=app_password)
    redacted_grants = verify_app_grants(raw_grants)
    write_redacted(evidence / "verified-app-grants.txt", redacted_grants)
-   (evidence / "app-identity.json").write_text(json.dumps({
+   write_evidence_text(evidence / "app-identity.json", json.dumps({
       "port": app_identity[0], "datadir": app_identity[1], "account": app_identity[3],
       "schema": app_identity[4], "version": app_identity[5], "strictMode": app_identity[6],
       "foreignKeyChecks": app_identity[7], "checkConstraintChecks": app_identity[8],
-   }, indent=2) + "\n", encoding="utf-8", newline="\n")
+   }, indent=2) + "\n")
    if args.remember_credentials:
       try:
          store._write(fixture_label, APP, app_password)
@@ -300,6 +336,151 @@ def setup_account(args) -> int:
    append_event(journal, "COMPLETE", evidenceDirectory=str(evidence),
                 account=f"{APP}@127.0.0.1", grantsSha256=hashlib.sha256(redacted_grants.encode("utf-8")).hexdigest())
    print(f"PASS: Stage H runtime account and exact grants verified on port {PORT}. Evidence: {evidence}", flush=True)
+   return 0
+
+
+def reset_reader_password(args) -> int:
+   db, provision, credential_module = fixture_modules()
+   target = db.Instance(FIXTURE_ROOT, PORT)
+   ensure_private_evidence_root()
+   journal = EVIDENCE / "reader-password-reset.jsonl"
+   events = read_events(journal)
+   decision = reader_reset_decision(events)
+   if decision == "COMPLETE":
+      print(f"Reader password reset already verified; no change made: {journal}", flush=True)
+      return 0
+
+   report = subprocess.run([str(REPO / "scripts/environment-report.sh")], cwd=REPO,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           encoding="utf-8", check=False)
+   require(report.returncode == 0, "Environment report failed; no fixture access started.")
+   print(report.stdout.rstrip(), flush=True)
+   print(f"Stage H reader credential reset: verifying only port {PORT}.", flush=True)
+   target.guard()
+   identity = validate_fixture(db, target)
+   saved = (target.root / f"{READER}-grants.txt").read_text(encoding="utf-8")
+   expected = saved_grant_text(READER, "SELECT")
+   require(saved == expected, "Saved reader grants differ from the reviewed fixture record; stop.")
+   observed = verify_reader_metadata(target, provision)
+   evidence = create_evidence_dir()
+   write_evidence_text(evidence / "fixture-identity.json", json.dumps(identity, indent=2) + "\n")
+   write_redacted(evidence / "reader-grants-before.txt", observed)
+   write_redacted(evidence / "reader-grants-expected.txt", expected)
+   require(sys.stdin.isatty(), "Secure terminal input is required to enter your chosen reader password.")
+   import getpass
+   password = getpass.getpass(
+      f"Owner-chosen replacement password for isolated {READER}@127.0.0.1 on port {PORT} (not echoed): ")
+   password_sql = sql_literal(password)
+   append_event(journal, "RESET_STARTED", evidenceDirectory=str(evidence), port=PORT,
+                schema=SCHEMA, datadir=str(DATADIR), account=f"{READER}@127.0.0.1")
+   print("Stage H reader credential reset: changing only the existing account password.", flush=True)
+   command_output(target,
+      f"ALTER USER '{READER}'@'127.0.0.1' IDENTIFIED BY {password_sql};",
+      admin=True, schema=False)
+   reader_identity = target.identify(READER, password)
+   observed_after = command_output(target, "SHOW GRANTS;", account=READER, secret=password)
+   require(provision.verifyGrants(observed_after, READER, SCHEMA, "SELECT") == expected,
+           "Reader grants changed during password reset; preserve evidence and stop.")
+   write_redacted(evidence / "reader-grants-after.txt",
+                  provision.redactGrantOutput(observed_after))
+   write_evidence_text(evidence / "reader-identity-after.json", json.dumps({
+      "port": reader_identity[0], "datadir": reader_identity[1],
+      "account": reader_identity[3], "schema": reader_identity[4],
+      "version": reader_identity[5], "strictMode": reader_identity[6],
+      "foreignKeyChecks": reader_identity[7], "checkConstraintChecks": reader_identity[8],
+   }, indent=2) + "\n")
+   if args.remember_credentials:
+      store = credential_module.CredentialStore(EVIDENCE / "credential-cache")
+      try:
+         store._write(FIXTURE_LABEL, READER, password)
+      except RuntimeError:
+         append_event(journal, "PROTECTED_CREDENTIAL_NOT_STORED", fixture=FIXTURE_LABEL,
+                      account=f"{READER}@127.0.0.1")
+         print("Notice: password was verified but Secret Service storage failed; no plaintext fallback used.", flush=True)
+      else:
+         append_event(journal, "PROTECTED_CREDENTIAL_STORED", fixture=FIXTURE_LABEL,
+                      account=f"{READER}@127.0.0.1")
+   append_event(journal, "COMPLETE", evidenceDirectory=str(evidence),
+                account=f"{READER}@127.0.0.1",
+                grantsSha256=hashlib.sha256(observed.encode("utf-8")).hexdigest())
+   print(f"PASS: reader password changed and authentication/grants verified. Evidence: {evidence}", flush=True)
+   return 0
+
+
+def verify_account_data_preservation(args) -> int:
+   db, provision, credential_module = fixture_modules()
+   report = subprocess.run([str(REPO / "scripts/environment-report.sh")], cwd=REPO,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           encoding="utf-8", check=False)
+   require(report.returncode == 0, "Environment report failed; no fixture access started.")
+   print(report.stdout.rstrip(), flush=True)
+   events = read_events(EVIDENCE / "account-setup.jsonl")
+   complete = next((event for event in reversed(events) if event.get("event") == "COMPLETE"), None)
+   require(complete is not None and complete.get("account") == f"{APP}@127.0.0.1",
+           "No completed Stage H app-account setup checkpoint is available.")
+   evidence = Path(complete.get("evidenceDirectory", ""))
+   require(evidence.is_absolute() and evidence.is_dir() and not evidence.is_symlink(),
+           "Account setup evidence path is missing or unsafe; preserve it and stop.")
+   before = evidence / "schema4-rows-before.sql"
+   before_hash_path = before.with_suffix(before.suffix + ".sha256")
+   full = evidence / "schema4-before.sql"
+   full_hash_path = full.with_suffix(full.suffix + ".sha256")
+   require(before.is_file() and before_hash_path.is_file() and full.is_file() and full_hash_path.is_file(),
+           "Preserved full-schema/row backup or checksum is missing; preserve evidence and stop.")
+   expected_hash = before_hash_path.read_text(encoding="ascii").strip()
+   actual_before_hash = sha256_file(before)
+   expected_full_hash = full_hash_path.read_text(encoding="ascii").strip()
+   actual_full_hash = sha256_file(full)
+   require(expected_hash == actual_before_hash and expected_full_hash == actual_full_hash,
+           "Pre-setup row backup checksum differs; preserve evidence and stop.")
+
+   target = db.Instance(FIXTURE_ROOT, PORT)
+   target.guard()
+   identity = validate_fixture(db, target)
+   fixture_label = FIXTURE_LABEL
+   store = credential_module.CredentialStore(EVIDENCE / "credential-cache")
+   credentials = store.preflight(
+      fixture_label, (READER, APP), lambda account, secret: target.identify(account, secret))
+   reader_password, app_password = credentials[READER], credentials[APP]
+   reader_identity = target.identify(READER, reader_password)
+   expected_reader = (target.root / f"{READER}-grants.txt").read_text(encoding="utf-8")
+   require(expected_reader == saved_grant_text(READER, "SELECT"),
+           "Saved reader grants differ from the reviewed fixture record; stop.")
+   require(verify_reader_metadata(target, provision) != "",
+           "Reader grant evidence is empty; preserve fixture and stop.")
+   app_grants = command_output(target, "SHOW GRANTS;", account=APP, secret=app_password)
+   safe_app_grants = verify_app_grants(app_grants)
+   app_identity = target.identify(APP, app_password)
+
+   run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+   after = evidence / f"schema4-rows-after-account-setup-{run_id}.sql"
+   target.dump(READER, reader_password, after, rows_only=True)
+   after_hash = sha256_file(after)
+   with after.with_suffix(after.suffix + ".sha256").open("x", encoding="ascii", newline="\n") as stream:
+      stream.write(after_hash + "\n")
+   report = {
+      "result": "PASS" if after_hash == expected_hash else "FAIL",
+      "mode": "READ_ONLY_ACCOUNT_DATA_PRESERVATION",
+      "port": PORT,
+      "schema": SCHEMA,
+      "datadir": str(DATADIR),
+      "readerIdentity": reader_identity[3],
+      "appIdentity": app_identity[3],
+      "readerGrantsVerified": True,
+      "appGrantsSha256": hashlib.sha256(safe_app_grants.encode("utf-8")).hexdigest(),
+      "preSetupRowsSha256": expected_hash,
+      "postSetupRowsSha256": after_hash,
+      "preSetupFullSchemaSha256": expected_full_hash,
+      "preexistingApplicationRowsUnchanged": after_hash == expected_hash,
+      "beforeBackup": before.name,
+      "afterSnapshot": after.name,
+      "fixtureIdentity": identity,
+   }
+   report_path = evidence / f"account-data-preservation-{run_id}.json"
+   write_evidence_text(report_path, json.dumps(report, indent=2) + "\n")
+   require(after_hash == expected_hash,
+           f"Application row snapshot differs from the pre-setup backup; preserve both snapshots: {evidence}")
+   print(f"PASS: app account authentication/grants and application-row preservation verified read-only. Evidence: {report_path}", flush=True)
    return 0
 
 
@@ -338,10 +519,10 @@ def launch_gui(args) -> int:
    evidence = create_evidence_dir()
    backup_hashes = capture_backups(target, reader_password, evidence)
    print("Stage H GUI setup: pre-session backups captured; preparing one application session.", flush=True)
-   (evidence / "fixture-identity.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8", newline="\n")
+   write_evidence_text(evidence / "fixture-identity.json", json.dumps(identity, indent=2) + "\n")
    write_redacted(evidence / "verified-app-grants.txt", redacted_grants)
-   (evidence / "environment-report.stdout").write_text(report.stdout, encoding="utf-8", newline="\n")
-   (evidence / "build.log").write_text(build.stdout, encoding="utf-8", newline="\n")
+   write_evidence_text(evidence / "environment-report.stdout", report.stdout)
+   write_evidence_text(evidence / "build.log", build.stdout)
    append_event(journal, "GUI_SESSION_STARTED", evidenceDirectory=str(evidence),
                 backupHashes=backup_hashes, port=PORT)
 
@@ -365,8 +546,8 @@ def launch_gui(args) -> int:
    append_event(journal, "GUI_SESSION_EXITED", evidenceDirectory=str(evidence), exit=result.returncode)
    safe_stdout = redact_text(result.stdout, app_password)
    safe_stderr = redact_text(result.stderr, app_password)
-   (evidence / "application.stdout").write_text(safe_stdout, encoding="utf-8", newline="\n")
-   (evidence / "application.stderr").write_text(safe_stderr, encoding="utf-8", newline="\n")
+   write_evidence_text(evidence / "application.stdout", safe_stdout)
+   write_evidence_text(evidence / "application.stderr", safe_stderr)
    append_event(journal, "GUI_POST_SNAPSHOT_STARTED", evidenceDirectory=str(evidence))
    after_rows = evidence / "schema4-rows-after.sql"
    target.dump(READER, reader_password, after_rows, rows_only=True)
@@ -384,6 +565,8 @@ def main() -> int:
    mode = parser.add_mutually_exclusive_group(required=True)
    mode.add_argument("--offline-plan", action="store_true")
    mode.add_argument("--execute-account-setup", action="store_true")
+   mode.add_argument("--reset-reader-password", action="store_true")
+   mode.add_argument("--verify-account-data-preservation", action="store_true")
    mode.add_argument("--launch-gui", action="store_true")
    parser.add_argument("--remember-credentials", action="store_true",
                        help="After successful authentication, save owner-entered credentials to Linux Secret Service.")
@@ -397,6 +580,10 @@ def main() -> int:
          return 0
       if args.execute_account_setup:
          return setup_account(args)
+      if args.reset_reader_password:
+         return reset_reader_password(args)
+      if args.verify_account_data_preservation:
+         return verify_account_data_preservation(args)
       return launch_gui(args)
    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
       print(f"Stage H acceptance stopped: {error}", file=sys.stderr, flush=True)

@@ -155,6 +155,32 @@ GRANT SELECT, INSERT ON `taskcompass_phase14_test`.`LocalChange` TO 'taskcompass
 GRANT SELECT, UPDATE ON `taskcompass_phase14_test`.`DatasetPlanning` TO 'taskcompass_phase14_app'@'127.0.0.1';
 ```
 
+### Existing reader credential reset — separately authorized
+
+The reader password cannot be recovered from the fixture marker or grant
+record. The owner authorized a one-time reset for only
+`taskcompass_phase14_read@127.0.0.1` on Linux port 34142. The procedure
+verifies fixture identity and the exact existing SELECT grant through the
+local socket administrator, saves redacted before/after grants and identity
+evidence, prompts for an owner-chosen replacement without echo, then
+authenticates the reader. It changes no schema rows or grants and does not
+create or alter any other account. Optional credential storage uses Linux
+Secret Service; there is no plaintext fallback.
+
+The reset journal is
+`build-phase14-native-resume.H0VIHFwa/stage-h/reader-password-reset.jsonl`.
+`RESET_STARTED` is durably recorded before `ALTER USER`; an uncertain result
+blocks replay. There is no automatic retry or rollback. No schema backup is
+needed because application data is not modified; account identity and
+redacted grant evidence are preserved. Execute the owner-approved reset with:
+
+```bash
+python3 scripts/phase14/stage-h/linux-acceptance.py --reset-reader-password --remember-credentials
+```
+
+The later runtime-account setup remains a separate operation and must verify
+the reset reader credential before any app-account changes.
+
 ### Account execution and interruption handling
 
 The single account command, after approval, is:

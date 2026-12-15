@@ -23,9 +23,14 @@ source/date fields without a schema change. T08.17/.20 remain deferred to J.
 Stage H Steps 1–7 are authorized and implementation is in progress. Focused
 Linux desktop and synthetic Missed-reconciliation tests pass. H-01–H-11 remain
 unrun. Offline review selected the Linux port 34142 migration-source fixture
-for H to preserve accepted Stage D–F records on port 34152. No schema 4
-application runtime account was provisioned; account setup and GUI execution
-require separate approval. No Windows H testing is planned. See the
+for H to preserve accepted Stage D–F records on port 34152. The existing reader
+password reset completed and its grants/authentication were verified. The
+schema 4 application runtime account setup completed with exact grants and
+protected credential storage. Preserved backup hashes verify, but post-setup
+application-row equality and current fixture socket/process readiness remain
+unverified after the assistant sandbox could not inspect the host process. GUI
+launch is blocked pending safe owner review of the preserved markers. No
+Windows H testing is planned. See the
 [Milestone 1.4 record](milestones/Phase1.4.md).
 
 ## Progression terminology
