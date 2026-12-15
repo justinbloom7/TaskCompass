@@ -10,29 +10,27 @@ checkpoints and command names retain their original spelling.
 
 ## Current status
 
-**Stages A–F are formally accepted; accepted weighted progress is 60%. Stage F
+**Stages A–G are formally accepted; accepted weighted progress is 65%. Stage F
 Steps 1–6 are COMPLETE / ACCEPTED WITH DOCUMENTED VALIDATION DEFERRALS. Focused
 Linux validation passed. The approved native Linux attempt remains an original
 FAIL (exit 1), and a separate offline reconciliation PASS was formally
 accepted from sealed evidence. Preserve both records and all fixture data.
-Stage G Steps 1–5 implementation and focused Linux validation are complete;
-formal Stage G acceptance is pending.**
+Stage G Steps 1–5 are COMPLETE / ACCEPTED. Focused Linux workload validation
+passed; T08.01–T08.16 and T08.18–T08.19 are PASS. D-09 is RESOLVED. T08.17
+and T08.20 remain DEFERRED to Stage J.**
 Stage E Steps 1–7 are COMPLETE / ACCEPTED. Linux native validation passed;
 Windows validation passed 7/7, with Step 7 accepted by documented offline
 reconciliation of the original native probe attempt. Its separate PASS
-checkpoint and original failed evidence are both preserved. Stage H and later
-stages remain pending; Stage G acceptance is requested below.
+checkpoint and original failed evidence are both preserved.
 Linux and Windows Stage C Steps 1–8 passed; the supplemental Linux Step 7
 reader DDL denial probe also passed. The formal acceptance and all earlier
 failures/recovery history are recorded at the end of this document. Stage E is
-formally accepted. Step 5 completed the two-mode DDL gate and Migration 004 on source fixtures 34140 and 34142. Its
-duplicate-entry probes returned the expected MariaDB 1062 errors for the
-named unique indexes, and the gate accepted them. Prior failed attempts and
-their evidence remain preserved below. The owner authorized Stage D Steps 1–4
-on 2026-12-09. Stage E Steps 1–7 are formally accepted. Stage F implementation
-is authorized and in progress; native Linux database validation requires
-separate approval. Windows validation is deferred to the later approved
-checkpoint. Stages G and H remain unauthorized.
+formally accepted. Stage F remains accepted with its documented R07/T07
+validation deferrals; its original native FAIL and separate offline
+reconciliation PASS are preserved. Stage G is formally accepted at 65% total
+accepted progress. Stage H has a proposed plan below and awaits separate owner
+approval; no Stage H implementation has started. Later-stage Windows
+validation remains on the approved schedule.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -85,13 +83,13 @@ absent. Protected operations require their own explicit approval.
 | D | 10% | R03. Allocation domain, persistence, workspace, initial creation and invariants on B/C | Focused Linux T03 and approved native Linux adapter probe; formal owner acceptance | COMPLETE / ACCEPTED 2026-12-09 |
 | E | 17% | R02.3, R04–R06 on D. Allocation lifecycle, rescheduling, Done for Now, completion/reopening, Missed, undo/redo and transaction safety. Historical labels E1–E7 are mapped to Stage E Steps 1–7 in the plan below. | Focused Linux development checks and consolidated automated native Linux/Windows validation | COMPLETE / ACCEPTED 2026-12-11; Linux PASS; Windows PASS 7/7; Step 7 offline reconciliation PASS |
 | F | 8% | R07 on C. Users, scopes, repositories, planning, revisions and authoritative import | Focused T07 | COMPLETE / ACCEPTED 2026-12-14 with documented validation deferrals; native attempt FAIL preserved and separate offline reconciliation PASS accepted |
-| G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | Steps 1–5 COMPLETE; focused Linux PASS; awaiting formal acceptance |
-| H | 10% | R01–R05, R07, R09 on core and preferences. Unified model, editors and actions | Desktop automation, Linux H-01–H-10, core desktop acceptance | NOT RUN |
+| G | 5% | R08 on B/D/E/F. Shared workload and capacity service | Focused T08 | COMPLETE / ACCEPTED 2026-12-14; focused Linux PASS |
+| H | 10% | R01–R05, R07, R09 on core and preferences. Unified model, editors and actions | Focused automation, proposed Linux H-01–H-11, core desktop acceptance | Plan proposed; implementation not authorized |
 | I | 8% | R10 on H. Date and other filters, typed/grouped sort and manual movement | Focused T10; manual at J | NOT RUN |
 | J | 7% | R07, R08, R11 on G/H/I. Layout, appearance and workload summary | Desktop regression T07–T11 and J-01–J-12 on Linux and Windows, desktop acceptance | NOT RUN |
 | K | 7% | All requirements, including native integrated checks, cross-device preferences, isolated migration and recovery | Full applicable native regression, K-01–K-10 both platforms, recovery, formal acceptance | NOT RUN |
 | L | 3% | R12.6 and applicable preservation/persistence after K | Per-target protected approvals, verified migration/restore/smoke, L-01–L-06 both platforms, final acceptance | NOT RUN |
-| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **60% accepted** |
+| **Total** | **100%** | Accepted stage weights alone advance acceptance progress | | **65% accepted** |
 
 ## Decision register
 
@@ -7510,10 +7508,11 @@ The owner later approved this scope; see the implementation entry below.
 **Authorization and status:** The owner approved Stage G Steps 1–5 for R08.1–
 R08.2 shared advisory workload calculation and focused Linux automated
 validation, with the explicit allocation-count, deduplication, Effective Date,
-historical date/source, exclusion, capacity and nonmutation semantics. Stage G
-implementation is complete and its focused tests pass. Accepted Milestone 1.4
-progress remains **60%** pending formal Stage G acceptance. No native database,
-Windows, broad regression, GUI or Stage H work was performed.
+historical date/source, exclusion, capacity and nonmutation semantics. At the
+time this implementation entry was recorded, Stage G implementation and tests
+were complete while formal acceptance was pending and accepted progress was
+60%. The subsequent formal acceptance and 65% progress are recorded below. No
+native database, Windows, broad regression, GUI or Stage H work was performed.
 
 **D-09 resolution (Steps 1–2):** Existing schema 4 is sufficient. Allocation
 persists `scheduledDate`, `resolvedEffectiveDate` and `resolvedDateSource`.
@@ -7563,9 +7562,85 @@ optional status-bar summary and accessible detail (T08.17, T08.20); Stage G
 does not add GUI behavior. Native database-backed validation, Windows
 validation and desktop integration have not run. No schema change is included.
 
-**Approval Requested — Stage G formal acceptance:** Accept Milestone 1.4 Stage
-G Steps 1–5 as COMPLETE based on the focused Linux T08 evidence above and the
-D-09 resolution. Upon acceptance, accepted Milestone 1.4 progress advances
-from 60% to 65%. T08.17 and T08.20 remain explicitly deferred to Stage J. This
-request does not authorize Stage H, J, K, native database operations or
-Windows testing.
+**Formal acceptance — 2026-12-14:** The owner accepted Milestone 1.4 Stage G,
+Steps 1–5. Stage G is COMPLETE / ACCEPTED. Focused Linux workload validation
+is PASS; T08.01–T08.16 and T08.18–T08.19 are PASS; D-09 is RESOLVED using
+existing schema 4 fields with no migration. T08.17 and T08.20 are DEFERRED to
+Stage J. Accepted Milestone 1.4 progress advances from 60% to **65%**. Preserve
+all earlier requirements, architecture and Stage F verification deferrals.
+No tests were repeated for this acceptance update.
+
+### Stage H proposed implementation and validation plan — 2026-12-14
+
+**Status and authorization:** Stage G is closed. Stage H is the next proposed
+implementation stage, weighted at 10%, with desktop integration scope under
+R01–R05, R07 and R09. The owner authorized Stage G closure and Stage H planning
+only. Stage H implementation, GUI testing, native database operations, schema
+migration, fixture changes and account/grant/password changes are not
+authorized. Accepted Milestone 1.4 progress remains **65%**. The plan retains
+all Stage F validation deferrals and the approved Windows validation schedule.
+
+**Proposed steps:**
+
+1. **Step 1 — Unified task/allocation desktop model:** replace the deadline-
+   derived placeholder with a unified model that presents one Task across its
+   stable Allocation rows. Preserve organizational navigation, task-deduplicated
+   counts, archive/inbox/standalone behavior and existing context menus.
+2. **Step 2 — Deadline and scheduling editors:** integrate date-only, floating
+   and fixed deadline modes, zone lookup and DST feedback with initial
+   scheduling, rescheduling, unallocation and additional commitments. Preserve
+   multiple allocations per Task and D-08 reuse/conflict behavior.
+3. **Step 3 — Allocation lifecycle and history actions:** expose Done for Now,
+   consumable completion/reopening and supported allocation actions. Integrate
+   linked Work History and commit-gated undo/redo across task and allocation
+   changes; preserve receipt/history semantics.
+4. **Step 4 — Calendar and shared preferences:** connect dataset calendar and
+   scoped shared preference values to desktop controls without conflating
+   device-local presentation settings. Preserve Stage F deferrals for native
+   second-client import, constraints, concurrent conflicts and backup/restore.
+5. **Step 5 — Missed reconciliation orchestration:** invoke the approved
+   lifecycle reconciliation on production startup, resume and calendar-boundary
+   crossings. Use the dataset calendar zone, persist/recheck the last processed
+   boundary, avoid duplicate transitions, respect revisions and do not reverse
+   command-induced or newer states. Cover interrupted/resumed application
+   execution through focused automated tests; never imply that live database
+   recovery or catch-up writes are covered by offline tests.
+6. **Step 6 — Focused Linux automated validation:** add targeted tests for model
+   identity and refresh, editors and DST feedback, multiple allocations,
+   lifecycle/work history/undo-redo, preference/calendar integration, and
+   Missed startup/resume/boundary behavior. Run only affected builds and tests;
+   do not rerun accepted Stage C–G suites without a demonstrated regression.
+7. **Step 7 — Consolidated Linux GUI acceptance and reconciliation:** prepare
+   and review the numbered H-01–H-11 interactive checklist in
+   [AcceptanceHLinux.md](../phase1.4/AcceptanceHLinux.md), preserving existing
+   navigation checks. H-11 is proposed for startup/resume Missed behavior at a
+   calendar boundary; it is explicitly part of this plan for owner review.
+   Request a separate owner checkpoint before the owner performs interactive
+   acceptance. Reconcile each T09/H item and record limitations without
+   marking unexecuted checks PASS.
+
+**Dependencies and deferrals:** depends on accepted Stages B–G, especially the
+calendar/effective-date contract (B), allocation identity and D-08 (D/E),
+receipt-safe lifecycle and work history (E), scoped preference services and
+documented deferrals (F), and read-only workload service (G). Stage I filtering
+and Stage J workload summary remain outside this plan. T08.17/.20 stay deferred
+to J. Cross-device import, native SQL constraint rejection, concurrent
+revision-race and preference backup/restore coverage remain assigned to K;
+desktop geometry/local-setting separation retains J/K assignments. Native
+Windows validation remains deferred to the approved J/K/L checkpoints.
+
+**Validation and protected-operation boundaries:** focused Linux automation and
+an eventual Linux interactive checklist are planned. Preserve the existing
+CentOS/Linux H checklist as the only H GUI checkpoint; no Windows H validation
+is added. Do not add native database validation by default. If source behavior
+demonstrates that database-backed verification is necessary, stop and request
+separate approval specifying the isolated fixture, existing authorized
+accounts, expected writes, backups, checkpoint format and recovery limits.
+No development/user database, migration, fixture replacement, restoration,
+cleanup or credential/grant modification is included.
+
+**Approval Requested — Stage H implementation:** approve the proposed seven
+steps above. This request is limited to source implementation, documentation and
+focused Linux automated testing. The consolidated Linux interactive GUI
+acceptance and any protected database operation will have their own explicit
+review checkpoint. No Stage H work begins until the owner approves this plan.

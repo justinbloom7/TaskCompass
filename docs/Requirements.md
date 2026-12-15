@@ -9,10 +9,12 @@ influence the design; they need not ship in the first usable release.
 The [Milestone 1.4 specification](phase1.4/Specification.md) governs the approved
 changes to calendar, deadlines, allocations, workflow, preferences and desktop
 presentation. The [Milestone 1.4 record](milestones/Phase1.4.md) records delivery
-and acceptance: Stages A–F are accepted at 60%; Stage F Steps 1–6 are
-accepted with documented validation deferrals. Stage G implementation for
-R08.1–R08.2 is authorized and its focused Linux T08 tests pass; formal Stage G
-acceptance is pending. Schema 4 is implemented for
+and acceptance: Stages A–G are accepted at 65%; Stage F Steps 1–6 are
+accepted with documented validation deferrals. Stage G Steps 1–5 are accepted;
+focused Linux T08.01–T08.16 and T08.18–T08.19 passed, with T08.17 and T08.20
+deferred to Stage J. D-09 is resolved using existing schema 4 source/date
+fields without migration. The proposed Stage H desktop plan awaits separate
+implementation approval. Schema 4 is implemented for
 the accepted Stage C–E scope; R07 implementation has focused offline Linux
 coverage. The approved Stage F native attempt remains an original FAIL after
 writes due to an incorrect Context receipt-shape assertion; a separate offline

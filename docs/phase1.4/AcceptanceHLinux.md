@@ -2,6 +2,11 @@
 
 # Stage H manual acceptance — Linux
 
+This is the proposed consolidated Linux interactive checkpoint for Stage H;
+the owner has not authorized Stage H implementation or execution yet. Use it
+only after the corresponding approval. Access to a database fixture or any
+protected database operation requires separate explicit authorization.
+
 Run on CentOS Stream 9. Use an isolated authorized fixture and injected evaluation instants.
 Record revision, timestamps, environment report and evidence paths. Preserve failed
 evidence. Use PASS, FAIL, NOT RUN, BLOCKED, NOT APPLICABLE or DEFERRED;
@@ -116,6 +121,30 @@ record approval and impact for any deferral.
 
 **Observations.** ____________________
 
+## H-11 — Missed reconciliation across startup, resume and calendar boundary (proposed)
+
+This additional checkpoint is proposed for Stage H review; it is not yet an
+accepted acceptance criterion or authorization to run database operations.
+
+**Precondition.** After Stage H implementation approval, prepare an explicitly
+authorized isolated fixture with an unfinished allocation and a controllable
+evaluation clock in the dataset calendar zone.
+
+1. Launch before the applicable calendar boundary and confirm the allocation
+   remains ongoing.
+2. Advance the evaluation instant across the boundary, resume the application,
+   and inspect the resulting allocation and receipt history.
+3. Close and relaunch at the same instant, then confirm reconciliation is
+   idempotent and unrelated/later commitments remain unchanged.
+
+**Expected.** Reconciliation uses the dataset calendar boundary, persists one
+valid Missed transition with frozen source/date and revision history, does not
+duplicate it on repeated startup/resume, and does not rewrite later commitments.
+Automated T04.27/T06.07 coverage remains required; this GUI observation does
+not replace it.
+
+**Observations.** ____________________
+
 ## Copyable result summary
 
 ```text
@@ -133,5 +162,6 @@ H-07 = NOT RUN
 H-08 = NOT RUN
 H-09 = NOT RUN
 H-10 = NOT RUN
+H-11 = NOT RUN (proposed)
 Failures, observations or approved deferrals =
 ```

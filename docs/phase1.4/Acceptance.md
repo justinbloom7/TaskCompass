@@ -2,6 +2,26 @@
 
 # Milestone 1.4 manual acceptance
 
+## Stage G acceptance record — 2026-12-14
+
+Stage G Steps 1–5 are COMPLETE and ACCEPTED. Focused Linux workload
+validation passed: T08.01–T08.16 and T08.18–T08.19 are PASS. D-09 is
+RESOLVED using existing schema 4 scheduling source and frozen-date fields;
+no schema migration was needed. T08.17 and T08.20 are DEFERRED to Stage J.
+Accepted Milestone 1.4 progress is 65%. This record does not establish native
+database, Windows or GUI results. Stage F's accepted validation deferrals
+remain in force.
+
+## Stage H checkpoint status
+
+Stage H implementation awaits separate owner approval. Its proposed Linux
+interactive checklist is the existing numbered [H-01–H-10 checklist](AcceptanceHLinux.md),
+with H-11 proposed for startup/resume Missed reconciliation at a calendar
+boundary. H-11 is not an accepted criterion yet. Do not treat this plan or
+checklist as authorization to begin implementation, access a fixture, or run
+protected database operations. Windows validation remains on the approved
+J/K/L schedule.
+
 ## Stage F acceptance record — 2026-12-14
 
 Stage F Steps 1–6 are COMPLETE and ACCEPTED WITH DOCUMENTED VALIDATION

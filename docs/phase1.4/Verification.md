@@ -408,8 +408,10 @@ Stage coverage: G; J summary. Existing regression anchors: New calculation fixtu
 
 ### Stage G focused implementation results — 2026-12-14
 
-Stage G Steps 1–5 are implemented, with accepted milestone progress still 60%
-pending formal Stage G acceptance. The new `calculateWorkload` projection is
+Stage G Steps 1–5 are implemented. At the time this results entry was first
+recorded, accepted progress was 60% pending owner review. The owner later
+formally accepted Stage G; accepted progress is now 65% (see the acceptance
+record above). The new `calculateWorkload` projection is
 UI-independent and read-only. It receives a consistent workspace, persisted
 DatasetPlanning and an explicit planning date; it does not accept WorkEntry or
 presentation-filter inputs. Effective Date for ongoing implicit allocations
@@ -447,6 +449,37 @@ and nonworking indicators are output-only. GUI presentation, status-bar wiring,
 accessible details, native database integration and Windows validation were
 not run. No accepted Stage C–F tests, broad regressions, native fixtures or
 database operations were repeated.
+
+**Formal acceptance — 2026-12-14:** The owner accepted Stage G Steps 1–5.
+T08.01–T08.16 and T08.18–T08.19 are recorded PASS from the focused Linux
+workload tests. D-09 is RESOLVED using `scheduledDate`,
+`resolvedEffectiveDate` and `resolvedDateSource` already present in schema 4;
+no migration is required. T08.17 and T08.20 remain DEFERRED to Stage J.
+Accepted Milestone 1.4 progress is 65%. This acceptance adds no native database,
+Windows or GUI evidence and preserves the Stage F validation deferrals.
+
+### Stage H proposed coverage and validation plan
+
+Stage H is planned but implementation is not authorized. Focused automated
+Linux coverage is planned for the T09 desktop integration behaviors, including
+stable task/allocation identity, editors, repeated allocations, lifecycle and
+history actions, shared calendar/preferences, and startup/resume Missed
+reconciliation at the calendar boundary. The existing numbered interactive
+Linux checklist H-01–H-10 remains; proposed H-11 covers production Missed
+reconciliation across a boundary and repeated resume. No desktop workload
+summary is included; T08.17/.20 remain Stage J. Native database-backed
+validation is not planned unless implementation demonstrates a specific need;
+any such operation requires a separate exact-fixture approval. Windows
+validation remains on the approved J/K/L schedule.
+
+| Coverage | Planned evidence | Status |
+| --- | --- | --- |
+| T09.01–T09.20 | Focused Linux automated checks and review against the unified-model/editor contract | NOT RUN; Stage H plan only |
+| T04.18–T04.24, T04.27–T04.28, T06.07 integration | Targeted Linux automation for startup/offline catch-up, idempotence, clock/zone and resume boundaries, preservation, and reconciliation conflicts; reuse existing core coverage and test new desktop orchestration only | NOT RUN; run only for demonstrated integration changes |
+| H-01–H-10 | Consolidated interactive Linux acceptance checklist | NOT RUN; existing checklist retained |
+| H-11 (proposed) | Interactive startup/resume Missed reconciliation at a calendar boundary, repeated-resume idempotence and later-commitment preservation | Proposed; not an accepted criterion until plan approval |
+| T08.17, T08.20 | Accessible workload summary and optional status-bar integration | DEFERRED to Stage J |
+| Applicable Windows checks | Previously approved later cross-platform checkpoints | DEFERRED to J/K/L |
 
 ## T09 — Desktop model
 

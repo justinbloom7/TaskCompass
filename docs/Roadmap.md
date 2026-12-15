@@ -6,8 +6,8 @@ and 34/34 on Windows, four integrated GUI checkpoints per platform and
 accepted primary Stage F database validation on both. The
 [Milestone 1.3 record](milestones/Phase1.3.md#2026-12-04--formal-phase-13-acceptance)
 preserves the original failed runs, recovery evidence and seven deferred
-database scenarios. Milestone 1.4 Stages A–E are formally accepted; accepted
-progress is **60%**. Stage C Steps 1–8 passed on Linux and Windows, including
+database scenarios. Milestone 1.4 Stages A–G are formally accepted; accepted
+progress is **65%**. Stage C Steps 1–8 passed on Linux and Windows, including
 the targeted Linux Step 7 reader DDL denial probe. Stage D Steps 1–4 passed
 focused Linux validation and the approved schema 4 adapter probe. Stage E
 Steps 1–7 are COMPLETE / ACCEPTED: Linux validation passed and Windows passed
@@ -17,10 +17,11 @@ evidence. Stage F Steps 1–6 are COMPLETE / ACCEPTED WITH DOCUMENTED
 VALIDATION DEFERRALS. Its original Linux native FAIL, all sealed evidence and
 backups, and the separate accepted offline reconciliation PASS are preserved.
 The outstanding R07/T07 checks are assigned to Stage H/J/K and Milestone 5 in
-the verification matrix. Stage G Steps 1–5 are implemented and focused Linux
-T08 validation passes; formal acceptance is pending at 60% accepted progress.
-D-09 is resolved using persisted source/date fields without a schema change.
-Stage H remains the later manual GUI acceptance checkpoint. See the
+the verification matrix. Stage G Steps 1–5 are COMPLETE / ACCEPTED; focused
+Linux T08.01–T08.16 and T08.18–T08.19 passed. D-09 is resolved using persisted
+source/date fields without a schema change. T08.17/.20 remain deferred to J.
+Stage H implementation is proposed and awaits owner authorization; its Linux
+interactive acceptance remains a later checkpoint. See the
 [Milestone 1.4 record](milestones/Phase1.4.md).
 
 ## Progression terminology
@@ -115,7 +116,7 @@ overview and requirements/architecture as the shared design baseline.
 | 1.1 (accepted 2026-11-14) | Persistent task foundation with undo from its first edits | Owner accepted Linux/Windows validation, GUI restart/persistence, transaction/history and backup/restore evidence. |
 | 1.2 (source review / validation pending) | Organizational management | B1–B5 source/B6 offline tools delivered; Linux 10.5 isolated integration passed (owner-reported). Windows 13 isolated integration also passed (owner-reported); development migration, narrow privilege validation, GUI and backup/restore remain separate pending gates. |
 | 1.3 | Everyday progress, contexts, numeric priority and drag ordering | 1.1/1.2; context order first, then grouped insertion/atomic moves and undo. |
-| 1.4 (60% accepted) | Dates, scheduling, filtering and task presentation | Stages A–F accepted. Stage G Steps 1–5 implemented with focused Linux T08 PASS; formal acceptance pending. D-09 resolved without migration. T08.17/.20 remain for Stage J. Stage H remains the next manual GUI acceptance checkpoint; Windows validation retains the approved J/K/L schedule. |
+| 1.4 (65% accepted) | Dates, scheduling, filtering and task presentation | Stages A–G accepted. Stage G focused Linux T08.01–T08.16 and T08.18–T08.19 PASS; D-09 resolved without migration. T08.17/.20 remain for Stage J. Stage H plan awaits implementation approval; Linux GUI acceptance is planned at H. Windows validation retains the approved J/K/L schedule. |
 | 2 | Recurrence, dependencies, related/next actions | 1.x; stable occurrence identity and preserved instance history. |
 | 3 | Quarter/sprint/week/day planning and period filters | 1.4/2; persisted period ranges and independent objective selections. |
 | 3.1 | Custom task fields | 3 and shared commands/typed filtering; no Task column per custom field. |
