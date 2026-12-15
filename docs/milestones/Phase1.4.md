@@ -29,10 +29,11 @@ formally accepted. Stage F remains accepted with its documented R07/T07
 validation deferrals; its original native FAIL and separate offline
 reconciliation PASS are preserved. Stage G is formally accepted at 65% total
 accepted progress. Stage H implementation and focused Linux validation are
-underway following owner approval; H-01–H-11 remain NOT RUN, and interactive
-preparation is BLOCKED on confirming an existing authorized least-privilege
-runtime identity for the isolated schema 4 fixture. Later-stage Windows
-validation remains on the approved schedule.
+underway following owner approval. H-01–H-11 remain NOT RUN. The fixture target
+and minimum runtime grants are reconciled; the account setup runner and GUI
+session procedure passed focused offline review. Account setup awaits separate
+owner approval, and GUI execution will require a later approval. Later-stage
+Windows validation remains on the approved schedule.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
 [schema 4 contract](../phase1.4/Migration.md). Database operations need
@@ -7874,3 +7875,133 @@ has begun.
 `docs/phase1.4/AcceptanceHLinux.md`, `docs/phase1.4/Verification.md`,
 `docs/Requirements.md` and `docs/Roadmap.md`. No schema, migration, fixture, account,
 credential or database record was changed.
+
+### Stage H fixture and runtime-account procedure review — 2026-12-15
+
+**Fixture identity reconciliation:** Port 34142 and port 34152 are separate
+Linux MariaDB instances with separate private data directories, not aliases.
+The preserved `phase14-provisioned.json` markers identify both as
+`taskcompass_phase14_test` on MariaDB 10.5.29 with strict SQL mode and
+foreign-key/check enforcement. Native Rehearsal assigns Linux 34142 to the
+populated schema 3 migration source, later verified at schema 4; 34152 is the
+verified schema 4 clone for constraint probes. Linux Stages D–F then used
+34152 and recorded accepted synthetic additions there. Windows also used port
+34142 on its own host, which does not identify the Linux 34142 instance.
+
+Stage H retains Linux port 34142. It has the populated source dataset needed
+for organizational desktop scenarios; using it leaves the accepted D–F data
+and evidence on Linux 34152 untouched. The explicit target is the saved marker
+at `/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/phase14-provisioned.json`,
+schema `taskcompass_phase14_test`, datadir
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`.
+No live check of either instance occurred. The runner will verify the existing
+marker, process/listener, server version, datadir, schema and enforcement
+settings before SQL; it will stop if any identity differs. The existing app
+allowlist remains restricted to schema 4 on port 34142, and StorageSafetyTests
+cover rejecting that identity on other ports and development databases.
+
+**Production grant-path review:** traced `PersistentMain`,
+`PersistentTaskController`, `MariaDbWorkspaceRepository`,
+`MariaDbPreferenceRepository` and `MigrationRunner`. Runtime verification
+needs SELECT on SchemaMigration, MigrationAttempt and Dataset; workspace
+reads/edits need SELECT/INSERT/UPDATE on Task, Pillar, Project, Objective,
+Context and Allocation; WorkEntry needs SELECT/INSERT/UPDATE for history and
+corrections; CommandRecord and LocalChange need SELECT/INSERT for receipt,
+outcome and outbox checks; DatasetPlanning needs SELECT/UPDATE for shared
+Calendar Preferences and revision handling. Automatic Missed reconciliation
+uses Allocation plus append-only command/outbox writes. `information_schema`
+inspection and MariaDB named-lock functions do not require additional table
+grants. No runtime path needs DELETE, DDL, grant authority or migration writes.
+
+Stage H constructs a PreferenceService, but the desktop calls only its
+DatasetPlanning read/update operations; it does not call ApplicationUser or
+UserPreference repository methods. SELECT-only on UserPreference would allow
+reads but not preference creation/update/tombstones. Because Stage H exposes
+no UserPreference UI, neither UserPreference nor ApplicationUser is included
+in the minimum grant set. The consolidated Calendar Preferences feature is
+shared through DatasetPlanning. Any later per-user/application preference UI
+requires its own implementation and privilege review.
+
+**Account procedure prepared:** new
+`scripts/phase14/stage-h/linux-acceptance.py` provides offline plan,
+one-shot account setup and later one-session GUI launch modes. Account setup
+uses the existing local socket-authenticated fixture administrator and the
+existing reader; it verifies saved/live reader grants, captures full-schema
+and row-only backups and hashes, detects an existing app account before any
+account change, records redacted grants and stops when the account already
+exists. If absent, it accepts an owner-entered non-echoed password, issues
+CREATE USER and individual table grants with durable start/complete journal
+events, then checks exact grants and authenticates the runtime identity.
+Optional protected reuse is through Linux Secret Service. No password, SQL
+literal containing a password, command argument or plaintext file is recorded.
+
+The journal blocks replay after CREATE USER or any GRANT begins. Only a
+read-only preflight checkpoint is eligible to resume, since it proves no
+account write was checkpointed. An uncertain/partial DDL attempt is preserved
+for review; the runner has no rollback, retry or automatic repair path. The
+GUI mode additionally checks the completed account checkpoint, verifies both
+accounts/grants, captures/hash-seals before backups, builds, launches one app
+session with a controlled clock and captures a read-only post-session row
+backup. Possible-write GUI attempts are also one-shot.
+
+The owner-selected clock values are `1797361200000` (2026-12-15 12:00
+America/Denver) and `1797447600000` (2026-12-16 12:00 America/Denver). H-11
+instructions now use those values for its before/reached later commitment
+observations. The session checklist still consists of H-01–H-11 and one
+copyable result summary. GUI execution remains a separate approval and is not
+ready until account setup has completed.
+
+**Focused offline procedure validation performed:**
+
+```text
+./scripts/environment-report.sh
+cmake -S . -B build
+python3 -m py_compile scripts/phase14/stage-h/linux-acceptance.py tests/StageHLinuxAcceptanceTests.py
+python3 tests/StageHLinuxAcceptanceTests.py
+ctest --test-dir build -R '^StageHLinuxAcceptanceTests$' --output-on-failure
+python3 scripts/phase14/stage-h/linux-acceptance.py --offline-plan
+git diff --check
+```
+
+Environment report: CentOS Stream 9, Qt 6.10.3, database not queried;
+snapshot `build/validation-notes/environment-2026-12-15T082211.725060_0000-0cb849c5.json`.
+Python syntax check passed. The nine offline tests passed, covering exact
+target and grants, no speculative UserPreference privilege, rejecting extra
+privileges, unrestricted owner-selected password length/quoting (excluding
+NUL, which cannot be represented in the client protocol), no-password offline
+planning, reentry only after proven no-write preflight, and a simulated
+interruption during GRANT that blocks replay and leaves the password out of
+the journal, password-field redaction and private evidence-root checks. CTest
+passed 1/1. `--offline-plan` printed the target and the
+exact table grants without connecting. No live database, account, credential
+store or GUI was accessed.
+
+**Files changed in this review:** `scripts/phase14/stage-h/linux-acceptance.py`,
+`tests/StageHLinuxAcceptanceTests.py`, `CMakeLists.txt`,
+`docs/phase1.4/AcceptanceHLinux.md`, `docs/phase1.4/Verification.md`,
+`docs/Roadmap.md`, and this milestone record. No application source, schema,
+migration, fixture, account, credential or database record was changed.
+
+**Approval Requested — one account setup operation:** authorize running
+`python3 scripts/phase14/stage-h/linux-acceptance.py --execute-account-setup --remember-credentials`
+against only the existing Linux port 34142 fixture, schema
+`taskcompass_phase14_test`, datadir
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`,
+for `taskcompass_phase14_app@127.0.0.1`. It will verify exact fixture/read
+identity and grants; capture and hash full-schema/row backups; stop with
+redacted grant evidence if the account exists; otherwise create only that
+account and the 13 table-level grants printed by `--offline-plan`; authenticate
+it and verify the complete grant set; and optionally store the owner-chosen
+password in Secret Service. Expected persistent changes are MariaDB account
+and grant metadata only; the application schema rows are not modified.
+
+Evidence is under
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-<run-id>/`
+with append-only journal
+`build-phase14-native-resume.H0VIHFwa/stage-h/account-setup.jsonl`. Existing
+accounts are not altered. No password is generated/reset. On uncertain or
+partial account/grant DDL, execution stops and later runs are blocked; there is
+no automatic replay, rollback or cleanup. GUI execution and its application
+row writes are excluded from this approval and require a later separate
+request. Windows, migration, restore, fixture replacement, cleanup and
+development/user database access remain excluded.

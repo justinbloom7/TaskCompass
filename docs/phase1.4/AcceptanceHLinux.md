@@ -18,38 +18,46 @@ The application supports an owner-controlled evaluation-clock file:
 
 ```sh
 cmake --build build --parallel 2 --target TaskCompass
-printf '%s\n' '1798761540000' > /tmp/taskcompass-stage-h-clock-ms
 ```
 
-Launch the app with `--evaluation-clock-file /tmp/taskcompass-stage-h-clock-ms`.
-The file contains only a positive UTC epoch-millisecond integer. Update it
-while the app is open to advance the acceptance clock; the app polls once per
-second only in this explicit test mode. This does not change the host clock or
-time zone. The clock value above is an example and must be replaced with
-reviewed instants for the scenario. `--evaluation-instant-ms <epoch-ms>` is
-available when a fixed clock is sufficient.
+The reviewed runner creates a private evaluation-clock file and launches the
+app with `--evaluation-clock-file`. It contains a positive UTC epoch-millisecond
+integer. In this test mode the app polls once per second; updating this file
+does not change the host clock or time zone. The sequence uses
+`1797361200000` (2026-12-15 12:00 America/Denver) initially and
+`1797447600000` (2026-12-16 12:00 America/Denver) to reach H-11's later
+commitment. Other dates used in scenarios are set explicitly in the GUI.
 
-**Execution blocker:** the application must connect using an already-authorized
-least-privilege runtime account for the schema 4 fixture. The known Stage E
-fixture identities expose a migrator and reader; the reader cannot perform
-acceptance writes, and AGENTS.md prohibits using an elevated migrator as the
-application account. No fixture or account/grant changes are authorized here.
-Before GUI approval, confirm an existing authorized runtime identity is
-available and its credential can be retrieved from the protected local store.
-If unavailable, stop; do not create an account, change grants, or put a
-password in shell history, environment files, or conversation.
+**Execution blocker:** a dedicated least-privilege runtime identity must first
+be set up under separate approval. The existing reader cannot perform GUI
+acceptance writes, and the migrator must not be used as the application
+account. No account or grant changes have yet been authorized.
 
 The complete H-01–H-11 checklist is intended as one GUI session after a
 separately reviewed isolated-fixture setup. Preserve the fixture, prior rows,
 backups and evidence. No fixture replacement, restore, cleanup, migration or
 replay of an interrupted write is part of this checklist.
 
-The final application launch command and fixture-seeding procedure remain
-blocked on runtime identity confirmation. Do not substitute a development
-database, use the migrator as the application account, or put passwords in
-shell commands. The GUI approval request will include the exact fixture,
-existing account identity, expected additive rows and backup plan only after a
-permitted runtime path is established.
+The reviewed runner is `scripts/phase14/stage-h/linux-acceptance.py`. Its
+offline plan command does not access a database:
+
+```bash
+python3 scripts/phase14/stage-h/linux-acceptance.py --offline-plan
+```
+
+After the separately approved account setup succeeds, a later GUI approval
+will cover this single-session command:
+
+```bash
+python3 scripts/phase14/stage-h/linux-acceptance.py --launch-gui --remember-credentials
+```
+
+It revalidates the saved account checkpoint, fixture process and identity,
+exact grants and credentials; captures/hashes full-schema and row-only
+pre-session backups; builds the application; launches one GUI session; and
+captures a read-only row snapshot after exit. It never restores, cleans,
+replaces or replays. A possible-write GUI attempt is one-shot and an uncertain
+result stops for review. This launch is not authorized yet.
 
 ### Deterministic session sequence
 
@@ -81,62 +89,100 @@ inspection requires its own authorization.
 
 ### Runtime account proposal — approval required
 
-Offline review of `ProvisionFixture.py`, the port 34142 provisioning marker,
-its saved grant records and `NativeRehearsal.md` confirms only
-`taskcompass_phase14_migrate` and `taskcompass_phase14_read` were provisioned
-for the schema 4 fixture. The old `taskcompass_phase13_app` identity is scoped
-to the separate schema 3 compatibility database and is not an authorized
-runtime for this schema 4 fixture. No live account inspection was performed.
+Offline review of `NativeRehearsal.md`, both Linux provisioning markers and
+their saved grants resolves the port discrepancy. Port numbers are local to
+each host: Windows Stage C used port 34142; Linux Stage C assigned port 34142
+to the populated migration source and port 34152 to its schema 4 clone for
+constraint probes. Linux Stages D–F then used port 34152 and added accepted
+synthetic records there. Both Linux markers describe separate MariaDB 10.5.29
+servers, schema `taskcompass_phase14_test`, strict mode and enabled foreign-key
+and check enforcement. They are not interchangeable.
 
-If approved, the minimum new identity is
-`taskcompass_phase14_app@127.0.0.1`, restricted to the existing Linux fixture
-on port 34142 and schema `taskcompass_phase14_test`, data directory
-`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`
-(the preserved provisioning marker). Its password must be chosen by the owner
-and entered through a secure local non-echoing prompt. After successful
-authentication, the owner may explicitly opt into reuse through Linux Secret
-Service under fixture label
-`TaskCompass-Milestone-1.4-Stage-H-port-34142`; no plaintext fallback is
-permitted.
+Stage H will use the existing Linux port 34142 schema 4 source fixture at
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`.
+It has the populated organization/workspace baseline. Keeping Stage H's
+synthetic GUI records on this fixture leaves the accepted Stage D–F evidence
+and records on port 34152 intact. The runner will reverify the port 34142
+marker, process/listener, server identity, datadir, schema and grants and will
+capture fresh backups before account setup and GUI execution. No live account
+or row inspection was done in this review.
 
-The proposed exact privileges are table-level and limited to the listed
-operations. SELECT covers workspace reads, operation-outcome lookup and the
-read-only schema/version fingerprint that the desktop verifies on every
-session. The mutable entity tables need INSERT/UPDATE for normal edits and
-tombstones. WorkEntry needs INSERT/UPDATE for append-only recording and
-correction. CommandRecord and LocalChange are append-only from the desktop.
-DatasetPlanning is read and updated by Calendar Preferences. The application
-does not need DELETE, DDL, grant authority, migration writes, or writes to
-Dataset, SchemaMigration, MigrationAttempt, ApplicationUser or UserPreference.
+Saved provisioning records list only `taskcompass_phase14_migrate` and
+`taskcompass_phase14_read` on the Linux schema 4 fixtures. The old
+`taskcompass_phase13_app` belongs to a separate schema 3 compatibility
+fixture. The Stage H identity is
+`taskcompass_phase14_app@127.0.0.1`, scoped to port 34142 and
+`taskcompass_phase14_test`. The owner chooses and enters its password through
+a local non-echoing prompt. Optional reuse uses Linux Secret Service under
+`TaskCompass-Milestone-1.4-Stage-H-port-34142`; no plaintext fallback is used.
+
+### Runtime grant review
+
+The Stage H production read/write path requires these table operations:
+
+| Table | Required operations | Stage H use |
+| --- | --- | --- |
+| SchemaMigration, MigrationAttempt, Dataset | SELECT | Runtime schema/version/dataset verification |
+| Task, Pillar, Project, Objective, Context | SELECT, INSERT, UPDATE | Workspace/org reads, creation, edits, archive/restore, task edits |
+| Allocation | SELECT, INSERT, UPDATE | Scheduling, rescheduling, lifecycle, automatic Missed reconciliation |
+| WorkEntry | SELECT, INSERT, UPDATE | Work History, recording and correction/voiding |
+| CommandRecord, LocalChange | SELECT, INSERT | Operation outcome checks, undo/redo receipts and local-change history |
+| DatasetPlanning | SELECT, UPDATE | Shared Calendar Preferences with revision checks |
+
+The app does not require DELETE, DDL, grant authority, migration writes or
+LegacyTaskContext access. It constructs a PreferenceService but the Stage H
+window calls only its DatasetPlanning operations; it calls neither
+ApplicationUser nor UserPreference repository operations. SELECT-only on
+UserPreference would permit reads but not preference creation, revisioned
+updates or tombstones. Since Stage H exposes no UserPreference UI, the exact
+Stage H minimum omits both UserPreference and ApplicationUser privileges. Any
+later UI using shared user/application preference scopes needs a separate
+privilege review. The exact grant SQL printed by `--offline-plan` is:
 
 ```sql
-CREATE USER 'taskcompass_phase14_app'@'127.0.0.1' IDENTIFIED BY '<entered securely at execution time>';
-GRANT SELECT ON taskcompass_phase14_test.SchemaMigration TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT ON taskcompass_phase14_test.MigrationAttempt TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT ON taskcompass_phase14_test.Dataset TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON taskcompass_phase14_test.Task TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON taskcompass_phase14_test.Pillar TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON taskcompass_phase14_test.Project TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON taskcompass_phase14_test.Objective TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON taskcompass_phase14_test.Context TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT ON taskcompass_phase14_test.LegacyTaskContext TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON taskcompass_phase14_test.Allocation TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON taskcompass_phase14_test.WorkEntry TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, INSERT ON taskcompass_phase14_test.CommandRecord TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, INSERT ON taskcompass_phase14_test.LocalChange TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT, UPDATE ON taskcompass_phase14_test.DatasetPlanning TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT ON taskcompass_phase14_test.ApplicationUser TO 'taskcompass_phase14_app'@'127.0.0.1';
-GRANT SELECT ON taskcompass_phase14_test.UserPreference TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT ON `taskcompass_phase14_test`.`SchemaMigration` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT ON `taskcompass_phase14_test`.`MigrationAttempt` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT ON `taskcompass_phase14_test`.`Dataset` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON `taskcompass_phase14_test`.`Task` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON `taskcompass_phase14_test`.`Pillar` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON `taskcompass_phase14_test`.`Project` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON `taskcompass_phase14_test`.`Objective` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON `taskcompass_phase14_test`.`Context` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON `taskcompass_phase14_test`.`Allocation` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON `taskcompass_phase14_test`.`WorkEntry` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, INSERT ON `taskcompass_phase14_test`.`CommandRecord` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, INSERT ON `taskcompass_phase14_test`.`LocalChange` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT, UPDATE ON `taskcompass_phase14_test`.`DatasetPlanning` TO 'taskcompass_phase14_app'@'127.0.0.1';
 ```
 
-Before CREATE USER, the approved setup procedure must verify the exact server,
-port, datadir, schema and current account/grants. If the proposed account
-already exists, stop and preserve its redacted grants; never reset its
-password. After setup, verify the exact grant set and authenticate the app
-account before any GUI writes. Account/grant DDL changes MariaDB privilege
-metadata, while the GUI session changes only the listed fixture tables. Capture
-pre-session schema/row backups and redacted grant evidence; do not restore them
-under this approval.
+### Account execution and interruption handling
+
+The single account command, after approval, is:
+
+```bash
+python3 scripts/phase14/stage-h/linux-acceptance.py --execute-account-setup --remember-credentials
+```
+
+The procedure uses the existing local socket-authenticated MariaDB
+administrator, never the migrator. It verifies the marker/process/listener,
+server identity, datadir, schema and SQL enforcement settings; authenticates
+the existing reader; compares saved and live reader grants; and captures
+full-schema and row-only backups with SHA-256 evidence before checking whether
+the app account exists. If that account exists, it saves its redacted grants
+and stops unchanged. If absent, it accepts the owner-chosen password only via
+a non-echoing prompt, then issues CREATE USER and each exact table GRANT once.
+It verifies the complete live grant set and authenticates the new account
+before optionally saving its credential in Secret Service.
+
+The append-only journal is
+`build-phase14-native-resume.H0VIHFwa/stage-h/account-setup.jsonl`; backups and
+redacted evidence are under `stage-h/evidence/account-setup-<run-id>/`. Each
+CREATE USER/GRANT has a durable begin and completion event. A partial or
+uncertain account/grant operation blocks replay. No automatic rollback or
+grant replay is attempted; any read-only investigation of partial state needs
+separate approval. No password, SQL containing the password, or credential is
+written to evidence. If Secret Service is unavailable, the procedure does not
+fall back to a plaintext file and future sessions prompt again.
 
 ## H-01 — Organization and capture
 
@@ -255,19 +301,22 @@ intact; title updates all rows and priority only the selected row.
 
 ## H-11 — Missed reconciliation across startup, resume and calendar boundary
 
-**Precondition.** After Stage H implementation approval, prepare an explicitly
-authorized isolated fixture with an unfinished allocation and a controllable
-evaluation clock in the dataset calendar zone.
+**Precondition.** After runtime-account setup and GUI session receive separate
+approval, use the explicitly verified isolated fixture, an unfinished
+allocation and the controllable evaluation clock in the dataset calendar zone.
 
-1. Seed an unfinished earlier explicit allocation and a later qualifying
-   commitment for the same Task. Launch at a calendar date before the later
-   commitment is reached; confirm the earlier allocation remains ongoing.
-2. Advance the evaluation-clock file to the later commitment's date and wait
-   for the one-second poll/resume reload. Inspect the Missed transition, frozen
-   date, revision and automatic receipt.
-3. Restart at the same instant and verify idempotence. Confirm an earlier
-   allocation without a later reached commitment, the later commitment and
-   unrelated records remain unchanged.
+1. Set Calendar Preferences to `America/Denver`. At the initial
+   `1797361200000` instant (2026-12-15 noon Denver), create an explicit
+   unfinished allocation dated 2026-12-14 and a later qualifying commitment
+   for the same Task dated 2026-12-16. Confirm the earlier row remains ongoing
+   before the later date is reached.
+2. Update the controlled clock file to `1797447600000` (2026-12-16 noon
+   Denver) and wait for the one-second poll/resume reload. Inspect the Missed
+   transition, frozen date, revision and automatic receipt.
+3. Trigger another resume/reload at the same instant and verify idempotence.
+   Confirm an earlier allocation without a later reached commitment, the later
+   commitment and unrelated records remain unchanged. Do not restart the
+   application during this one-session checklist.
 
 **Expected.** Midnight alone does not mark every earlier unfinished allocation
 Missed. Reconciliation uses the persisted dataset calendar zone and only marks

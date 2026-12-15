@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Prepare the Stage H Linux runtime identity or launch its one GUI session.
+
+Native modes are explicitly opt-in and require separate owner approval.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+REPO = Path(__file__).resolve().parents[3]
+FIXTURE_ROOT = REPO / "build-phase14-native-resume.H0VIHFwa" / "r"
+PORT = 34142
+SCHEMA = "taskcompass_phase14_test"
+DATADIR = FIXTURE_ROOT / str(PORT) / "data"
+READER = "taskcompass_phase14_read"
+APP = "taskcompass_phase14_app"
+FIXTURE_LABEL = "TaskCompass-Milestone-1.4-Stage-H-port-34142"
+EVIDENCE = REPO / "build-phase14-native-resume.H0VIHFwa" / "stage-h"
+TABLE_PRIVILEGES = {
+   "SchemaMigration": "SELECT",
+   "MigrationAttempt": "SELECT",
+   "Dataset": "SELECT",
+   "Task": "SELECT, INSERT, UPDATE",
+   "Pillar": "SELECT, INSERT, UPDATE",
+   "Project": "SELECT, INSERT, UPDATE",
+   "Objective": "SELECT, INSERT, UPDATE",
+   "Context": "SELECT, INSERT, UPDATE",
+   "Allocation": "SELECT, INSERT, UPDATE",
+   "WorkEntry": "SELECT, INSERT, UPDATE",
+   "CommandRecord": "SELECT, INSERT",
+   "LocalChange": "SELECT, INSERT",
+   "DatasetPlanning": "SELECT, UPDATE",
+}
+GRANTS = tuple(
+   f"GRANT {privileges} ON `{SCHEMA}`.`{table}` TO '{APP}'@'127.0.0.1'"
+   for table, privileges in TABLE_PRIVILEGES.items()
+)
+
+
+def require(condition: bool, message: str) -> None:
+   if not condition:
+      raise RuntimeError(message)
+
+
+def module(name: str, path: Path):
+   spec = importlib.util.spec_from_file_location(name, path)
+   require(spec is not None and spec.loader is not None, f"Could not load helper: {path}")
+   result = importlib.util.module_from_spec(spec)
+   spec.loader.exec_module(result)
+   return result
+
+
+def fixture_modules():
+   require(sys.platform == "linux" and not os.environ.get("MSYSTEM"),
+           "Run Stage H acceptance preparation on native Linux.")
+   db = module("stage_h_linux_db", REPO / "scripts/phase13/linux-db-validation.py")
+   db.SCHEMA = SCHEMA
+   provision = module("stage_h_provision", REPO / "scripts/phase14/ProvisionFixture.py")
+   credentials = module("stage_h_credentials", REPO / "scripts/phase14/CredentialStore.py")
+   return db, provision, credentials
+
+
+def saved_grant_text(account: str, privileges: str) -> str:
+   return f"GRANT {privileges} ON `{SCHEMA}`.* TO `{account}`@`127.0.0.1`\n"
+
+
+def validate_fixture(db, target) -> dict:
+   marker_path = target.root / "phase14-provisioned.json"
+   marker = db.load(marker_path)
+   require(marker == {"port": PORT, "schema": SCHEMA, "datadir": str(DATADIR)},
+           "Stage H fixture marker differs from the approved port/schema/datadir; preserve it.")
+   require(target.data == DATADIR, "Stage H fixture data directory differs; preserve it.")
+   identity = target.identify(admin=True)
+   require(identity[0] == str(PORT) and Path(identity[1]) == DATADIR
+           and identity[4] == "NULL" and identity[5].startswith("10.5.29-MariaDB")
+           and set(identity[6].split(",")) == set(db.MODE.split(","))
+           and identity[7:] == ["1", "1"],
+           "MariaDB server, data directory, schema, version or enforcement settings differ.")
+   return {"port": PORT, "schema": SCHEMA, "datadir": str(DATADIR),
+           "serverVersion": identity[5], "adminIdentity": identity[3],
+           "strictMode": identity[6], "foreignKeyChecks": identity[7],
+           "checkConstraintChecks": identity[8]}
+
+
+def normalize_grant(line: str) -> str:
+   line = re.sub(r"(?i)\s+IDENTIFIED\s+BY(?:\s+PASSWORD)?\s+'[^']*'", "", line)
+   line = re.sub(r"[`']", "", line)
+   return " ".join(line.upper().rstrip("; ").split())
+
+
+def redact_text(value: str, secret: str) -> str:
+   value = value.replace(secret, "<redacted>") if secret else value
+   value = re.sub(r"(?i)(password\s*[:=]\s*)[^\s,;]+", r"\1<redacted>", value)
+   value = re.sub(r"(?i)(identified\s+by(?:\s+password)?\s+)'[^']*'", r"\1'<redacted>'", value)
+   return value
+
+
+def verify_app_grants(raw: str) -> str:
+   lines = [line.strip() for line in raw.splitlines() if line.strip()]
+   normalized = {normalize_grant(line) for line in lines}
+   expected = {normalize_grant("GRANT USAGE ON *.* TO " + APP + "@127.0.0.1"),
+               *(normalize_grant(grant) for grant in GRANTS)}
+   if normalized != expected or len(lines) != len(expected) or any("GRANT OPTION" in line.upper() for line in lines):
+      raise RuntimeError("Runtime account grants differ from the exact Stage H table-level grant set; preserve them.")
+   provision = module("stage_h_provision_grants", REPO / "scripts/phase14/ProvisionFixture.py")
+   return provision.redactGrantOutput(raw)
+
+
+def sql_literal(value: str) -> str:
+   require("\0" not in value, "Owner-selected database password contains an unsupported NUL character.")
+   return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def append_event(path: Path, event: str, **fields) -> None:
+   with path.open("a", encoding="utf-8", newline="\n") as stream:
+      stream.write(json.dumps({"event": event, **fields}, sort_keys=True) + "\n")
+      stream.flush()
+      os.fsync(stream.fileno())
+
+
+def read_events(path: Path) -> list[dict]:
+   if not path.exists():
+      return []
+   require(path.is_file() and not path.is_symlink(), "Unsafe Stage H setup journal; preserve it.")
+   rows = []
+   for line in path.read_text(encoding="utf-8").splitlines():
+      try:
+         row = json.loads(line)
+      except json.JSONDecodeError:
+         raise RuntimeError("Stage H setup journal is partial; preserve it and do not replay account operations.") from None
+      require(isinstance(row, dict) and isinstance(row.get("event"), str),
+              "Stage H setup journal is invalid; preserve it and do not replay account operations.")
+      rows.append(row)
+   return rows
+
+
+def account_setup_decision(events: list[dict]) -> str:
+   if not events:
+      return "START"
+   if events[-1].get("event") == "COMPLETE":
+      return "COMPLETE"
+   if events[-1].get("event") == "PREFLIGHT_COMPLETE":
+      return "START"  # Only read-only preflight/backups have completed; no account write was checkpointed.
+   raise RuntimeError("Prior account setup is partial or uncertain; do not replay it.")
+
+
+def write_redacted(path: Path, value: str) -> None:
+   with path.open("x", encoding="utf-8", newline="\n") as stream:
+      stream.write(value.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def command_output(target, statement: str, *, account="", secret="", admin=False, schema=True) -> str:
+   try:
+      return target.sql(statement, account, secret, admin=admin, schema=schema, log_error=False)
+   except Exception as error:
+      # The client can echo statement text, so never surface raw exception/stdout here.
+      raise RuntimeError(f"MariaDB operation failed for port {PORT}, account "
+                         f"{APP if not admin else 'fixture administrator'}; preserve evidence and stop.") from None
+
+
+def provision_account(journal: Path, evidence: Path, app_password: str, *, create_user,
+                      apply_grant, tables=TABLE_PRIVILEGES):
+   """Issue each account DDL once, journaling before and after every statement."""
+   require(len(tables) == len(GRANTS), "Stage H table grant plan is incomplete.")
+   append_event(journal, "CREATE_USER_STARTED", evidenceDirectory=str(evidence), account=f"{APP}@127.0.0.1")
+   create_user(app_password)
+   append_event(journal, "CREATE_USER_COMPLETE", evidenceDirectory=str(evidence))
+   for index, (table, grant) in enumerate(zip(tables, GRANTS), start=1):
+      append_event(journal, "GRANT_STARTED", index=index, table=table)
+      apply_grant(grant)
+      append_event(journal, "GRANT_COMPLETE", index=index, table=table)
+
+
+def create_evidence_dir() -> Path:
+   ensure_private_evidence_root()
+   stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+   path = EVIDENCE / "evidence" / f"account-setup-{stamp}-{os.getpid()}"
+   path.mkdir(mode=0o700, parents=True, exist_ok=False)
+   return path
+
+
+def ensure_private_evidence_root() -> None:
+   EVIDENCE.mkdir(mode=0o700, parents=True, exist_ok=True)
+   info = EVIDENCE.lstat()
+   require(EVIDENCE.is_dir() and not EVIDENCE.is_symlink()
+           and info.st_uid == os.getuid() and not info.st_mode & 0o077,
+           f"Stage H evidence directory is not private: {EVIDENCE}")
+
+
+def capture_backups(target, reader_password: str, evidence: Path) -> dict:
+   full = evidence / "schema4-before.sql"
+   rows = evidence / "schema4-rows-before.sql"
+   target.dump(READER, reader_password, full)
+   target.dump(READER, reader_password, rows, rows_only=True)
+   require(full.stat().st_size > 0 and rows.stat().st_size > 0,
+           "Pre-setup fixture backup is empty; no account operation may start.")
+   hashes = {}
+   for path in (full, rows):
+      digest = hashlib.sha256(path.read_bytes()).hexdigest()
+      checksum = path.with_suffix(path.suffix + ".sha256")
+      with checksum.open("x", encoding="ascii", newline="\n") as stream:
+         stream.write(digest + "\n")
+      hashes[path.name] = digest
+   return hashes
+
+
+def setup_account(args) -> int:
+   db, provision, credential_module = fixture_modules()
+   instance_type = db.Instance
+   target = instance_type(FIXTURE_ROOT, PORT)
+   ensure_private_evidence_root()
+   journal = EVIDENCE / "account-setup.jsonl"
+   old_events = read_events(journal)
+   decision = account_setup_decision(old_events)
+   if decision == "COMPLETE":
+      print(f"Stage H runtime account checkpoint already complete: {journal}", flush=True)
+      return 0
+
+   report = subprocess.run([str(REPO / "scripts/environment-report.sh")], cwd=REPO,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           encoding="utf-8", check=False)
+   require(report.returncode == 0, "Environment report failed; no fixture access started.")
+   print(report.stdout.rstrip(), flush=True)
+   print(f"Stage H account setup: verifying only the recorded isolated port {PORT} fixture.", flush=True)
+   target.guard()
+   identity = validate_fixture(db, target)
+   fixture_label = FIXTURE_LABEL
+   store = credential_module.CredentialStore(EVIDENCE / "credential-cache")
+   reader_credentials = store.preflight(
+      fixture_label, (READER,), lambda account, secret: target.identify(account, secret),
+      remember=args.remember_credentials)
+   reader_password = reader_credentials[READER]
+   expected_reader = saved_grant_text(READER, "SELECT")
+   saved_reader = (target.root / f"{READER}-grants.txt").read_text(encoding="utf-8")
+   require(saved_reader == expected_reader, "Saved Stage H fixture reader grants differ; preserve fixture.")
+   observed_reader = command_output(target, "SHOW GRANTS;", account=READER, secret=reader_password)
+   require(provision.verifyGrants(observed_reader, READER, SCHEMA, "SELECT") == expected_reader,
+           "Live fixture reader grants differ; preserve fixture and stop.")
+   print("Stage H account setup: fixture identity and existing reader grants verified.", flush=True)
+   evidence = create_evidence_dir()
+   (evidence / "fixture-identity.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8", newline="\n")
+   write_redacted(evidence / "saved-reader-grants.txt", expected_reader)
+   write_redacted(evidence / "observed-reader-grants.txt", provision.redactGrantOutput(observed_reader))
+   backup_hashes = capture_backups(target, reader_password, evidence)
+   print("Stage H account setup: full-schema and row backups captured and hashed.", flush=True)
+   append_event(journal, "PREFLIGHT_COMPLETE", evidenceDirectory=str(evidence), port=PORT,
+                schema=SCHEMA, datadir=str(DATADIR), backupHashes=backup_hashes)
+
+   user_count = command_output(target,
+      f"SELECT COUNT(*) FROM mysql.user WHERE User='{APP}' AND Host='127.0.0.1';",
+      admin=True, schema=False).strip()
+   require(user_count in {"0", "1"}, "Cannot establish exact runtime-account existence; preserve evidence and stop.")
+   if user_count == "1":
+      grants = command_output(target, f"SHOW GRANTS FOR '{APP}'@'127.0.0.1';", admin=True, schema=False)
+      write_redacted(evidence / "existing-app-grants.txt", provision.redactGrantOutput(grants))
+      append_event(journal, "EXISTING_ACCOUNT_STOP", evidenceDirectory=str(evidence),
+                   account=f"{APP}@127.0.0.1")
+      raise RuntimeError(f"{APP}@127.0.0.1 already exists; no changes made. Redacted grants: "
+                         f"{evidence / 'existing-app-grants.txt'}")
+
+   require(sys.stdin.isatty(), "Secure terminal input is required to enter your chosen application password.")
+   import getpass
+   app_password = getpass.getpass(f"Owner-chosen password for isolated {APP}@127.0.0.1 on port {PORT} (not echoed): ")
+   sql = f"CREATE USER '{APP}'@'127.0.0.1' IDENTIFIED BY {sql_literal(app_password)}"
+   print("Stage H account setup: dedicated account created; applying exact table grants.", flush=True)
+   provision_account(journal, evidence, app_password,
+      create_user=lambda _secret: command_output(target, sql, admin=True, schema=False),
+      apply_grant=lambda statement: command_output(target, statement, admin=True, schema=False))
+
+   app_identity = target.identify(APP, app_password)
+   raw_grants = command_output(target, "SHOW GRANTS;", account=APP, secret=app_password)
+   redacted_grants = verify_app_grants(raw_grants)
+   write_redacted(evidence / "verified-app-grants.txt", redacted_grants)
+   (evidence / "app-identity.json").write_text(json.dumps({
+      "port": app_identity[0], "datadir": app_identity[1], "account": app_identity[3],
+      "schema": app_identity[4], "version": app_identity[5], "strictMode": app_identity[6],
+      "foreignKeyChecks": app_identity[7], "checkConstraintChecks": app_identity[8],
+   }, indent=2) + "\n", encoding="utf-8", newline="\n")
+   if args.remember_credentials:
+      try:
+         store._write(fixture_label, APP, app_password)
+      except RuntimeError:
+         append_event(journal, "PROTECTED_CREDENTIAL_NOT_STORED", fixture=fixture_label,
+                      account=f"{APP}@127.0.0.1")
+         print("Notice: protected storage was unavailable; account is verified, credential was not saved.", flush=True)
+      else:
+         append_event(journal, "PROTECTED_CREDENTIAL_STORED", fixture=fixture_label,
+                      account=f"{APP}@127.0.0.1")
+   append_event(journal, "COMPLETE", evidenceDirectory=str(evidence),
+                account=f"{APP}@127.0.0.1", grantsSha256=hashlib.sha256(redacted_grants.encode("utf-8")).hexdigest())
+   print(f"PASS: Stage H runtime account and exact grants verified on port {PORT}. Evidence: {evidence}", flush=True)
+   return 0
+
+
+def launch_gui(args) -> int:
+   db, provision, credential_module = fixture_modules()
+   journal = EVIDENCE / "account-setup.jsonl"
+   events = read_events(journal)
+   require(events and events[-1].get("event") == "COMPLETE",
+           "Stage H runtime account setup has no complete verified checkpoint.")
+   print(f"Stage H GUI setup: verifying isolated runtime on port {PORT} before launch.", flush=True)
+   target = db.Instance(FIXTURE_ROOT, PORT)
+   target.guard()
+   identity = validate_fixture(db, target)
+   fixture_label = FIXTURE_LABEL
+   store = credential_module.CredentialStore(EVIDENCE / "credential-cache")
+   credentials = store.preflight(
+      fixture_label, (APP, READER), lambda account, secret: target.identify(account, secret),
+      remember=args.remember_credentials)
+   app_password = credentials[APP]
+   reader_password = credentials[READER]
+   app_identity = target.identify(APP, app_password)
+   raw_grants = command_output(target, "SHOW GRANTS;", account=APP, secret=app_password)
+   redacted_grants = verify_app_grants(raw_grants)
+   reader_grants = command_output(target, "SHOW GRANTS;", account=READER, secret=reader_password)
+   expected_reader = (target.root / f"{READER}-grants.txt").read_text(encoding="utf-8")
+   require(provision.verifyGrants(reader_grants, READER, SCHEMA, "SELECT") == expected_reader,
+           "Reader grants differ from the fixture record; preserve it and stop.")
+
+   report = subprocess.run([str(REPO / "scripts/environment-report.sh")], cwd=REPO,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", check=False)
+   require(report.returncode == 0, "Environment report failed; no GUI session started.")
+   build = subprocess.run(["cmake", "--build", "build", "--parallel", "2", "--target", "TaskCompass"],
+                          cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          encoding="utf-8", check=False)
+   require(build.returncode == 0, f"Stage H application build failed; no GUI session started (exit {build.returncode}).")
+   evidence = create_evidence_dir()
+   backup_hashes = capture_backups(target, reader_password, evidence)
+   print("Stage H GUI setup: pre-session backups captured; preparing one application session.", flush=True)
+   (evidence / "fixture-identity.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8", newline="\n")
+   write_redacted(evidence / "verified-app-grants.txt", redacted_grants)
+   (evidence / "environment-report.stdout").write_text(report.stdout, encoding="utf-8", newline="\n")
+   (evidence / "build.log").write_text(build.stdout, encoding="utf-8", newline="\n")
+   append_event(journal, "GUI_SESSION_STARTED", evidenceDirectory=str(evidence),
+                backupHashes=backup_hashes, port=PORT)
+
+   clock = evidence / "evaluation-clock-ms.txt"
+   with clock.open("x", encoding="ascii", newline="\n") as stream:
+      stream.write("1797361200000\n")  # 2026-12-15 12:00 America/Denver.
+   print(f"Stage H evaluation clock: {clock}", flush=True)
+   print(f"At H-11, advance to Dec 16 noon Denver with: printf '%s\\n' '1797447600000' > '{clock}'",
+         flush=True)
+   environment = {key: value for key, value in os.environ.items()
+                  if not key.startswith(("TASKCOMPASS_", "MYSQL_", "MARIADB_"))}
+   environment.update({
+      "TASKCOMPASS_DB_HOST": "127.0.0.1", "TASKCOMPASS_DB_PORT": str(PORT),
+      "TASKCOMPASS_DB_NAME": SCHEMA, "TASKCOMPASS_DB_USER": APP,
+      "TASKCOMPASS_DB_PASSWORD": app_password, "TASKCOMPASS_DB_ISOLATED": "1",
+   })
+   executable = REPO / "build/TaskCompass"
+   result = subprocess.run([str(executable), "--evaluation-clock-file", str(clock)], cwd=REPO,
+                           env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           encoding="utf-8", check=False)
+   append_event(journal, "GUI_SESSION_EXITED", evidenceDirectory=str(evidence), exit=result.returncode)
+   safe_stdout = redact_text(result.stdout, app_password)
+   safe_stderr = redact_text(result.stderr, app_password)
+   (evidence / "application.stdout").write_text(safe_stdout, encoding="utf-8", newline="\n")
+   (evidence / "application.stderr").write_text(safe_stderr, encoding="utf-8", newline="\n")
+   append_event(journal, "GUI_POST_SNAPSHOT_STARTED", evidenceDirectory=str(evidence))
+   after_rows = evidence / "schema4-rows-after.sql"
+   target.dump(READER, reader_password, after_rows, rows_only=True)
+   after_hash = hashlib.sha256(after_rows.read_bytes()).hexdigest()
+   with after_rows.with_suffix(after_rows.suffix + ".sha256").open("x", encoding="ascii", newline="\n") as stream:
+      stream.write(after_hash + "\n")
+   append_event(journal, "GUI_POST_SNAPSHOT_COMPLETE", evidenceDirectory=str(evidence),
+                afterRowsSha256=after_hash)
+   print(f"Stage H GUI session exited {result.returncode}. Preserve fixture and evidence: {evidence}", flush=True)
+   return result.returncode
+
+
+def main() -> int:
+   parser = argparse.ArgumentParser(description=__doc__)
+   mode = parser.add_mutually_exclusive_group(required=True)
+   mode.add_argument("--offline-plan", action="store_true")
+   mode.add_argument("--execute-account-setup", action="store_true")
+   mode.add_argument("--launch-gui", action="store_true")
+   parser.add_argument("--remember-credentials", action="store_true",
+                       help="After successful authentication, save owner-entered credentials to Linux Secret Service.")
+   args = parser.parse_args()
+   try:
+      if args.offline_plan:
+         print(f"Milestone 1.4, Stage H: isolated account target {APP}@127.0.0.1, "
+               f"127.0.0.1:{PORT}/{SCHEMA}, datadir {DATADIR}.", flush=True)
+         for grant in GRANTS:
+            print(grant + ";")
+         return 0
+      if args.execute_account_setup:
+         return setup_account(args)
+      return launch_gui(args)
+   except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+      print(f"Stage H acceptance stopped: {error}", file=sys.stderr, flush=True)
+      return 1
+
+
+if __name__ == "__main__":
+   raise SystemExit(main())

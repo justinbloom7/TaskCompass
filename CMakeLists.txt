@@ -37,6 +37,7 @@ if(BUILD_TESTING)
       add_test(NAME DatabaseSchemaTests COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/DatabaseSchemaTests.py")
       add_test(NAME ReviewBackupTests COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/ReviewBackupTests.py")
       add_test(NAME Phase14RehearsalChecks COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/Phase14RehearsalChecks.py")
+      add_test(NAME StageHLinuxAcceptanceTests COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/StageHLinuxAcceptanceTests.py")
    endif()
 endif()
 
