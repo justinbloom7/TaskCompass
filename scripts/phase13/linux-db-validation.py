@@ -45,6 +45,10 @@ CLIENT_ENV = {key: value for key, value in os.environ.items()
 CHECKPOINT_LOG = None
 
 
+class ReadinessInspectionError(RuntimeError):
+   """The host did not provide enough evidence to classify fixture readiness."""
+
+
 def require(condition, message):
    if not condition:
       raise RuntimeError(message)
@@ -62,7 +66,19 @@ def output(args, **options):
 
 
 def listener(port):
-   return output([BINS["ss"], "-H", "-ltnp", f"sport = :{port}"])
+   """Inspect listeners or fail closed when the kernel does not expose them."""
+   try:
+      result = subprocess.run([BINS["ss"], "-H", "-ltnp", f"sport = :{port}"],
+                              env=CLIENT_ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              encoding="utf-8", check=False)
+   except OSError as error:
+      raise ReadinessInspectionError(f"Cannot establish listener state for port {port}: {error}") from None
+   stderr = result.stderr.strip()
+   if result.returncode != 0 or stderr:
+      detail = stderr or result.stdout.strip() or "no diagnostic output"
+      raise ReadinessInspectionError(f"Listener state for port {port} is indeterminate "
+                                     f"(ss exit {result.returncode}): {detail}")
+   return result.stdout
 
 
 def private_directory(path):
@@ -81,28 +97,43 @@ def verified_stale_listener(root, rows, *, config, data, server, process_root=Pa
       return None
    pid = pid_matches[0]
    pid_markers = []
-   for marker in root.glob("server.pid.stale-*"):
-      if marker.is_symlink() or not marker.is_file():
-         continue
-      try:
-         if marker.read_text(encoding="utf-8").strip() == pid:
+   try:
+      marker_entries = root.glob("server.pid.stale-*")
+      for marker in marker_entries:
+         try:
+            marker_info = marker.lstat()
+         except FileNotFoundError:
+            continue
+         except OSError as error:
+            raise ReadinessInspectionError(f"Cannot inspect preserved PID marker {marker}: {error}") from None
+         if not stat.S_ISREG(marker_info.st_mode):
+            continue
+         try:
+            marker_text = marker.read_text(encoding="utf-8").strip()
+         except FileNotFoundError:
+            continue
+         except OSError as error:
+            raise ReadinessInspectionError(f"Cannot read preserved PID marker {marker}: {error}") from None
+         if marker_text == pid:
             pid_markers.append(marker)
-      except OSError:
-         continue
+   except OSError as error:
+      raise ReadinessInspectionError(f"Cannot enumerate preserved PID markers in {root}: {error}") from None
    if len(pid_markers) != 1:
       return None
    suffix = pid_markers[0].name.removeprefix("server.pid.stale-")
    socket_marker = root / f"server.sock.stale-{suffix}"
    try:
-      if socket_marker.is_symlink() or not stat.S_ISSOCK(socket_marker.lstat().st_mode):
+      socket_info = socket_marker.lstat()
+      if not stat.S_ISSOCK(socket_info.st_mode):
          return None
       process = process_root / pid
       if process.stat().st_uid != os.getuid():
          return None
       command = (process / "cmdline").read_bytes().split(b"\0")
       cwd = Path(os.readlink(process / "cwd"))
-   except OSError:
-      return None
+   except OSError as error:
+      raise ReadinessInspectionError(f"Cannot establish preserved listener process identity "
+                                     f"for PID {pid}: {error}") from None
    expected = [os.fsencode(server), os.fsencode(f"--defaults-file={config}")]
    if command[:2] != expected or cwd != data:
       return None
@@ -195,6 +226,12 @@ class Instance:
                          f"{self.root / 'launcher.log'} and {self.root / 'server.log'}.")
 
    def _observe_readiness(self):
+      try:
+         return self._observe_readiness_checked()
+      except ReadinessInspectionError as error:
+         return {"state": "indeterminate", "reason": str(error)}
+
+   def _observe_readiness_checked(self):
       self._adopted_markers = None
       private_directory(self.root)
       private_directory(self.data)
@@ -227,27 +264,43 @@ class Instance:
          self._verify_process(pid)
          require(self.socket.is_socket(), "Running fixture has no expected Unix socket.")
          return {"state": "running"}
-      if pid is not None and (Path("/proc") / pid).exists():
+      if pid is not None:
          try:
             process = Path("/proc") / pid
-            cmdline = (process / "cmdline").read_bytes().split(b"\0")[:2]
-            processOwner = process.stat().st_uid
+            processInfo = process.stat()
+         except FileNotFoundError:
+            processInfo = None
          except OSError as error:
-            raise RuntimeError(f"Cannot establish process identity for fixture PID {pid}: {error}") from None
-         expected = [os.fsencode(BINS["server"]), os.fsencode(f"--defaults-file={self.config}")]
-         require(processOwner == os.getuid() and cmdline == expected,
-                 f"Fixture PID {pid} was reused by an unrelated process; preserve evidence.")
-         raise RuntimeError(f"Expected fixture process {pid} is alive without its listener; preserve evidence.")
+            raise ReadinessInspectionError(f"Cannot establish process identity for fixture PID {pid}: {error}") from None
+         if processInfo is not None:
+            try:
+               cmdline = (process / "cmdline").read_bytes().split(b"\0")[:2]
+            except OSError as error:
+               raise ReadinessInspectionError(f"Cannot establish process identity for fixture PID {pid}: {error}") from None
+            expected = [os.fsencode(BINS["server"]), os.fsencode(f"--defaults-file={self.config}")]
+            require(processInfo.st_uid == os.getuid() and cmdline == expected,
+                    f"Fixture PID {pid} was reused by an unrelated process; preserve evidence.")
+            raise RuntimeError(f"Expected fixture process {pid} is alive without its listener; preserve evidence.")
       expectedConfig = os.fsencode(f"--defaults-file={self.config}")
       matchingProcesses = []
-      for candidate in Path("/proc").iterdir():
-         if candidate.name.isdecimal():
-            try:
-               command = (candidate / "cmdline").read_bytes().split(b"\0")
-            except (FileNotFoundError, PermissionError, ProcessLookupError):
-               continue
-            if expectedConfig in command:
-               matchingProcesses.append(candidate.name)
+      try:
+         processEntries = Path("/proc").iterdir()
+      except OSError as error:
+         raise ReadinessInspectionError(f"Cannot establish complete MariaDB process state from /proc: {error}") from None
+      try:
+         for candidate in processEntries:
+            if candidate.name.isdecimal():
+               try:
+                  command = (candidate / "cmdline").read_bytes().split(b"\0")
+               except FileNotFoundError:
+                  continue
+               except OSError as error:
+                  raise ReadinessInspectionError(f"Cannot establish complete MariaDB process state "
+                                                 f"while inspecting {candidate}: {error}") from None
+               if expectedConfig in command:
+                  matchingProcesses.append(candidate.name)
+      except OSError as error:
+         raise ReadinessInspectionError(f"Cannot establish complete MariaDB process state from /proc: {error}") from None
       require(not matchingProcesses,
               f"MariaDB process references this fixture without a verified PID/listener: {matchingProcesses}")
       stale = [self.pid] if markerExists else []

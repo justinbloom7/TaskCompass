@@ -93,6 +93,31 @@ def validate_fixture(db, target) -> dict:
            "checkConstraintChecks": identity[8]}
 
 
+def validate_fixture_with_reader(db, target, provision, reader_password: str) -> dict:
+   """Verify the approved fixture through TCP, without depending on its admin socket path."""
+   marker_path = target.root / "phase14-provisioned.json"
+   marker = db.load(marker_path)
+   require(marker == {"port": PORT, "schema": SCHEMA, "datadir": str(DATADIR)},
+           "Stage H fixture marker differs from the approved port/schema/datadir; preserve it.")
+   require(target.data == DATADIR, "Stage H fixture data directory differs; preserve it.")
+   identity = target.identify(READER, reader_password)
+   require(identity[0] == str(PORT) and Path(identity[1]) == DATADIR
+           and Path(identity[2]) == target.socket
+           and identity[3:5] == [f"{READER}@127.0.0.1", SCHEMA]
+           and identity[5].startswith("10.5.29-MariaDB")
+           and set(identity[6].split(",")) == set(db.MODE.split(","))
+           and identity[7:] == ["1", "1"],
+           "MariaDB server, data directory, schema, version or enforcement settings differ.")
+   grants = command_output(target, "SHOW GRANTS;", account=READER, secret=reader_password)
+   require(provision.verifyGrants(grants, READER, SCHEMA, "SELECT")
+           == saved_grant_text(READER, "SELECT"),
+           "Live reader grants differ from the saved fixture record; preserve evidence and stop.")
+   return {"port": PORT, "schema": SCHEMA, "datadir": str(DATADIR),
+           "serverVersion": identity[5], "runtimeIdentity": identity[3],
+           "strictMode": identity[6], "foreignKeyChecks": identity[7],
+           "checkConstraintChecks": identity[8], "readerGrantsVerified": True}
+
+
 def normalize_grant(line: str) -> str:
    line = re.sub(r"(?i)\s+IDENTIFIED\s+BY(?:\s+PASSWORD)?\s+'[^']*'", "", line)
    line = re.sub(r"[`']", "", line)
@@ -436,18 +461,16 @@ def verify_account_data_preservation(args) -> int:
 
    target = db.Instance(FIXTURE_ROOT, PORT)
    target.guard()
-   identity = validate_fixture(db, target)
    fixture_label = FIXTURE_LABEL
    store = credential_module.CredentialStore(EVIDENCE / "credential-cache")
    credentials = store.preflight(
       fixture_label, (READER, APP), lambda account, secret: target.identify(account, secret))
    reader_password, app_password = credentials[READER], credentials[APP]
+   identity = validate_fixture_with_reader(db, target, provision, reader_password)
    reader_identity = target.identify(READER, reader_password)
    expected_reader = (target.root / f"{READER}-grants.txt").read_text(encoding="utf-8")
    require(expected_reader == saved_grant_text(READER, "SELECT"),
            "Saved reader grants differ from the reviewed fixture record; stop.")
-   require(verify_reader_metadata(target, provision) != "",
-           "Reader grant evidence is empty; preserve fixture and stop.")
    app_grants = command_output(target, "SHOW GRANTS;", account=APP, secret=app_password)
    safe_app_grants = verify_app_grants(app_grants)
    app_identity = target.identify(APP, app_password)

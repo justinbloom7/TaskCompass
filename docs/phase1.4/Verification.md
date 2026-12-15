@@ -469,7 +469,7 @@ database access or GUI execution has been authorized.
 | Coverage | Planned evidence | Status |
 | --- | --- | --- |
 | T09.01–T09.20 | Focused Linux desktop tests and implementation review | PARTIAL. Automated coverage directly exercises multi-allocation Task/Allocation identity and row refresh, task edit propagation, allocation-scoped actions, repeatable completion gating, deadline/DST editor behavior, Calendar Preferences, controller reconciliation invocation and D-08 allocation creation. Production navigation/count deduplication, persisted receipt/history display, all GUI editor/action paths and end-to-end undo/redo remain NOT RUN in H-01–H-11. |
-| Stage H account/setup procedure | Offline runner and procedure tests; owner-run account setup and data-preservation verification | Offline runner PASS (14 focused tests at latest review). Owner-run reader reset PASS; app runtime account creation/authentication/exact grants PASS, with protected credentials and valid pre-setup backup hashes. Post-setup application-row equality is UNVERIFIED because readiness in the assistant sandbox misclassified the host-owned live markers and the subsequent read-only check could not access the saved socket path. GUI launch remains NOT RUN and BLOCKED pending safe fixture process/socket review. |
+| Stage H account/setup procedure | Offline runner and procedure tests; owner-run account setup and data-preservation verification | Offline runner PASS; owner-run reader reset and app runtime account creation/authentication/exact grants PASS. Initial row comparison was blocked by readiness; the later approved read-only comparison PASS matched the preserved before/after row hashes. GUI launch remains NOT RUN pending separate approval. |
 | T04.27 | R04.4 | Production-window synthetic test verifies timer interval is derived from the persisted dataset zone when it differs from the machine zone, plus startup, explicit reload and application resume hooks. `MissedReconciliationTests` verifies the service transitions only when the applicable later date is reached. Focused Linux tests PASS; no DB or host clock/zone access. |
 | T04.28 | R04.4 | `MissedReconciliationTests` verifies unchanged Task/work state, no new Task/Allocation rows, preservation of later and unrelated commitments, and no reversal of historical Missed rows after later-row removal. Focused Linux test PASS. |
 | T06.07 | R06.2 | `MissedReconciliationTests` verifies an injected transaction interruption leaves no partial state, a simulated competing allocation revision is retained without overwrite, retry commits once, repeat is idempotent, and automatic reconciliation creates no user undo entry. Focused Linux test PASS. Accepted Stage E `CommandServiceTests` coverage of multi-allocation transaction rollback remains preserved and was not rerun. |
@@ -478,6 +478,27 @@ database access or GUI execution has been authorized.
 | H-11 | Interactive startup/resume Missed reconciliation at the appropriate later commitment date, repeated-resume idempotence and preservation of earlier/later commitments | APPROVED; not run. The focused automated service/timer checks supplement, but do not replace, this interactive check. |
 | T08.17, T08.20 | Accessible workload summary and optional status-bar integration | DEFERRED to Stage J |
 | Applicable Windows checks | Previously approved later cross-platform checkpoints | DEFERRED to J/K/L |
+
+#### Stage H readiness recovery update — 2026-12-15
+
+The first Stage H row-preservation attempt exposed a shared Linux readiness
+defect: restricted `ss`/`/proc` inspection was treated as proof that the
+existing fixture was stopped. The shared adapter and offline coverage are now
+corrected. `DatabaseReadinessTests.py` passes 17/17, the Stage E Linux
+readiness suite passes 15 tests with 2 platform skips, and
+`StageHLinuxAcceptanceTests.py` passes 15/15, including TCP reader validation
+that does not rely on the displaced admin socket pathname. These checks are
+offline only; they do not establish the current live process state.
+
+The Stage H fixture at Linux port 34142 remains identity-bound to the saved
+schema/data directory and its preserved account-setup backups remain hash
+verified. The owner approved one read-only comparison, which positively
+identified the fixture as stopped, started the same existing data directory,
+and matched the before/after application-row SHA-256 values. The new PASS
+report is recorded in the Stage H milestone entry; the original readiness FAIL
+remains unchanged. The fixture was left running. H-01–H-11 remain NOT RUN and
+require separate interactive execution approval, so Stage H is not formally
+accepted.
 
 ## T09 — Desktop model
 

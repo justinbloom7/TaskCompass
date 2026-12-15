@@ -3,6 +3,7 @@
 """Offline tests for Stage H Linux account and launch safeguards."""
 
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -145,6 +146,64 @@ class StageHLinuxAcceptanceTests(unittest.TestCase):
       target = FakeTarget("", grants)
       with self.assertRaisesRegex(RuntimeError, "identity is missing or ambiguous"):
          STAGE_H.verify_reader_metadata(target, FakeProvision)
+
+   def test_preservation_verifier_uses_tcp_reader_without_admin_socket(self):
+      with tempfile.TemporaryDirectory() as directory:
+         root = Path(directory)
+         fixture = root / "34142"
+         data = fixture / "data"
+         fixture.mkdir()
+         data.mkdir()
+         socket = fixture / "server.sock"
+         marker = {"port": 34142, "schema": STAGE_H.SCHEMA, "datadir": str(data)}
+         (fixture / "phase14-provisioned.json").write_text(
+            json.dumps(marker), encoding="utf-8")
+         grants = STAGE_H.saved_grant_text(STAGE_H.READER, "SELECT")
+
+         class FakeTarget:
+            def __init__(self):
+               self.root = fixture
+               self.data = data
+               self.socket = socket
+               self.calls = []
+
+            def identify(self, account, secret):
+               self.calls.append(("identify", account, secret))
+               return ["34142", str(data), str(socket), f"{account}@127.0.0.1",
+                       STAGE_H.SCHEMA, "10.5.29-MariaDB",
+                       "STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION",
+                       "1", "1"]
+
+            def sql(self, statement, account="", secret="", admin=False, schema=True,
+                    log_error=False):
+               self.calls.append(("sql", statement, account, secret, admin, schema))
+               if admin:
+                  raise AssertionError("Preservation comparison must not depend on the admin socket")
+               return ("GRANT USAGE ON *.* TO `taskcompass_phase14_read`@`127.0.0.1`\n" + grants)
+
+         class FakeDb:
+            MODE = "STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION"
+
+            @staticmethod
+            def load(path):
+               return json.loads(path.read_text(encoding="utf-8"))
+
+         class FakeProvision:
+            @staticmethod
+            def verifyGrants(raw, account, schema, privileges):
+               return STAGE_H.saved_grant_text(account, privileges)
+
+         target = FakeTarget()
+         with ExitStack() as stack:
+            stack.enter_context(patch.object(STAGE_H, "PORT", 34142))
+            stack.enter_context(patch.object(STAGE_H, "SCHEMA", marker["schema"]))
+            stack.enter_context(patch.object(STAGE_H, "DATADIR", data))
+            identity = STAGE_H.validate_fixture_with_reader(
+               FakeDb, target, FakeProvision, "owner-selected-secret")
+         self.assertTrue(identity["readerGrantsVerified"])
+         self.assertEqual(target.calls[0], ("identify", STAGE_H.READER, "owner-selected-secret"))
+         self.assertTrue(any(call[0] == "sql" and call[1] == "SHOW GRANTS;"
+                             and call[4] is False for call in target.calls))
 
    def test_reader_reset_full_path_stays_scoped_and_journals_before_alter(self):
       expected = STAGE_H.saved_grant_text(STAGE_H.READER, "SELECT")

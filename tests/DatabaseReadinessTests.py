@@ -2,9 +2,12 @@
 """Focused offline tests for restart-safe isolated database readiness."""
 import importlib.util
 import json
+import os
 from pathlib import Path
+import stat
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -190,6 +193,188 @@ class DatabaseReadinessTests(unittest.TestCase):
          self.assertFalse(target.pid.exists())
          self.assertFalse(target.socket.exists())
          self.assertTrue(all(path.is_file() for path in archived))
+         self.assertTrue(target.data.is_dir())
+
+   def test_linux_listener_netlink_denial_is_indeterminate(self):
+      result = SimpleNamespace(returncode=0, stdout="", stderr="Cannot open netlink socket: Operation not permitted")
+      with patch.object(linux.subprocess, "run", return_value=result):
+         with self.assertRaisesRegex(RuntimeError, "indeterminate.*Operation not permitted"):
+            linux.listener(34142)
+
+   def test_linux_listener_command_failure_is_indeterminate(self):
+      result = SimpleNamespace(returncode=1, stdout="", stderr="permission denied")
+      with patch.object(linux.subprocess, "run", return_value=result):
+         with self.assertRaisesRegex(RuntimeError, "indeterminate.*permission denied"):
+            linux.listener(34142)
+
+   def test_linux_uninspectable_proc_inventory_never_marks_fixture_stopped(self):
+      with tempfile.TemporaryDirectory() as directory:
+         target = linux.Instance(Path(directory), 34142)
+         target.root.mkdir(mode=0o700)
+         target.data.mkdir(mode=0o700)
+         target.pid.write_text("99999999\n", encoding="ascii")
+         with target.config.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write(target.configuration())
+         target.config.chmod(0o600)
+         target.pid.chmod(0o600)
+         originalIterdir = Path.iterdir
+         def unreadableProc(path):
+            if path == Path("/proc"):
+               raise PermissionError("restricted process inventory")
+            return originalIterdir(path)
+         with patch.object(linux, "BINS", linux.BINS | {"server": "/bin/true"}), \
+              patch.object(linux, "listener", return_value=""), \
+              patch.object(linux, "private_directory"), \
+              patch.object(target, "_validate_server_executable"), \
+              patch.object(Path, "iterdir", unreadableProc):
+            observed = target._observe_readiness()
+         self.assertEqual(observed["state"], "indeterminate")
+         self.assertIn("Cannot establish complete MariaDB process state", observed["reason"])
+         self.assertTrue(target.pid.exists())
+         self.assertFalse(list(target.root.glob("server.pid.stale-*")))
+
+   def test_linux_live_host_owned_listener_is_adopted_without_duplicate_start(self):
+      with tempfile.TemporaryDirectory() as directory:
+         target = linux.Instance(Path(directory), 34142)
+         target.root.mkdir(mode=0o700)
+         target.data.mkdir(mode=0o700)
+         target.pid.write_text("41463\n", encoding="ascii")
+         target.socket.touch()
+         with target.config.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write(target.configuration())
+         target.config.chmod(0o600)
+         target.pid.chmod(0o600)
+         rows = "LISTEN 0 80 127.0.0.1:34142 0.0.0.0:* users:((\"mariadbd\",pid=41463,fd=19))"
+         originalStat = Path.stat
+         originalReadBytes = Path.read_bytes
+         def processStat(path, *args, **kwargs):
+            if path == Path("/proc/41463"):
+               return SimpleNamespace(st_uid=1000)
+            return originalStat(path, *args, **kwargs)
+         def processReadBytes(path):
+            if path == Path("/proc/41463/cmdline"):
+               return os.fsencode(f"/bin/true\0--defaults-file={target.config}\0")
+            return originalReadBytes(path)
+         with patch.object(linux, "BINS", linux.BINS | {"server": "/bin/true"}), \
+              patch.object(linux, "listener", return_value=rows), \
+              patch.object(linux, "private_directory"), \
+              patch.object(target, "_validate_server_executable"), \
+              patch.object(Path, "is_socket", return_value=True), \
+              patch.object(Path, "stat", processStat), \
+              patch.object(Path, "read_bytes", processReadBytes), \
+              patch("os.getuid", return_value=1000):
+            observed = target._observe_readiness()
+         self.assertEqual(observed, {"state": "running"})
+         self.assertTrue(target.pid.exists())
+         self.assertTrue(target.socket.exists())
+
+   def test_linux_displaced_markers_require_exact_live_listener_adoption(self):
+      with tempfile.TemporaryDirectory() as directory:
+         target = linux.Instance(Path(directory), 34142)
+         target.root.mkdir(mode=0o700)
+         target.data.mkdir(mode=0o700)
+         suffix = "20261215T100457Z-2"
+         pidMarker = target.root / f"server.pid.stale-{suffix}"
+         socketMarker = target.root / f"server.sock.stale-{suffix}"
+         pidMarker.write_text("41463\n", encoding="ascii")
+         socketMarker.write_bytes(b"preserved socket evidence")
+         with target.config.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write(target.configuration())
+         target.config.chmod(0o600)
+         originalLstat = Path.lstat
+         originalStat = Path.stat
+         originalReadBytes = Path.read_bytes
+         def fakeLstat(path):
+            if path == socketMarker:
+               return SimpleNamespace(st_mode=stat.S_IFSOCK)
+            return originalLstat(path)
+         def fakeStat(path, *args, **kwargs):
+            if path == Path("/proc/41463"):
+               return SimpleNamespace(st_uid=1000)
+            return originalStat(path, *args, **kwargs)
+         def fakeReadBytes(path):
+            if path == Path("/proc/41463/cmdline"):
+               return os.fsencode(f"/bin/true\0--defaults-file={target.config}\0")
+            return originalReadBytes(path)
+         rows = "LISTEN 0 80 127.0.0.1:34142 0.0.0.0:* users:((\"mariadbd\",pid=41463,fd=19))"
+         with patch.object(linux, "BINS", linux.BINS | {"server": "/bin/true"}), \
+              patch.object(linux, "listener", return_value=rows), \
+              patch.object(linux, "private_directory"), \
+              patch.object(target, "_validate_server_executable"), \
+              patch.object(Path, "lstat", fakeLstat), \
+              patch.object(Path, "stat", fakeStat), \
+              patch.object(Path, "read_bytes", fakeReadBytes), \
+              patch("os.getuid", return_value=1000), \
+              patch("os.readlink", return_value=str(target.data)):
+            observed = target._observe_readiness()
+         self.assertEqual(observed["state"], "running")
+         self.assertEqual(observed["preserved_markers"], [str(pidMarker), str(socketMarker)])
+         self.assertEqual(pidMarker.read_text(encoding="utf-8"), "41463\n")
+         self.assertEqual(socketMarker.read_bytes(), b"preserved socket evidence")
+
+   def test_linux_listener_inspection_failure_cannot_archive_markers_or_start_server(self):
+      with tempfile.TemporaryDirectory() as directory:
+         target = linux.Instance(Path(directory), 34142)
+         target.root.mkdir(mode=0o700)
+         target.data.mkdir(mode=0o700)
+         target.pid.write_text("41463\n", encoding="ascii")
+         target.socket.write_bytes(b"socket marker evidence")
+         checkpoint = target.root / "stage-h-account-setup-pass.json"
+         checkpoint.write_text('{"status":"PASS"}\n', encoding="utf-8")
+         with target.config.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write(target.configuration())
+         target.config.chmod(0o600)
+         target.pid.chmod(0o600)
+         start = []
+         with patch.object(linux, "BINS", linux.BINS | {"server": "/bin/true"}), \
+              patch.object(linux, "private_directory"), \
+              patch.object(target, "_validate_server_executable"), \
+              patch.object(linux.subprocess, "run", return_value=SimpleNamespace(
+                 returncode=0, stdout="", stderr="Cannot open netlink socket: Operation not permitted")):
+            with self.assertRaisesRegex(ready.ReadinessError, "ambiguous"):
+               ready.ensure_ready(inspect=target._observe_readiness,
+                  validate_fixture=lambda: None,
+                  preserve_markers=target._preserve_stale_markers,
+                  start=lambda: start.append("start"), wait=lambda: None,
+                  verify=lambda: None)
+         self.assertEqual(start, [])
+         self.assertEqual(target.pid.read_text(encoding="utf-8"), "41463\n")
+         self.assertEqual(target.socket.read_bytes(), b"socket marker evidence")
+         self.assertFalse(list(target.root.glob("*.stale-*")))
+         self.assertEqual(checkpoint.read_text(encoding="utf-8"), '{"status":"PASS"}\n')
+
+   def test_linux_verified_stopped_fixture_starts_once_and_preserves_evidence(self):
+      with tempfile.TemporaryDirectory() as directory:
+         target = linux.Instance(Path(directory), 34142)
+         target.root.mkdir(mode=0o700)
+         target.data.mkdir(mode=0o700)
+         target.pid.write_text("99999999\n", encoding="ascii")
+         target.socket.write_bytes(b"stale marker")
+         checkpoint = target.root / "previous-pass.json"
+         checkpoint.write_text('{"status":"PASS"}\n', encoding="utf-8")
+         with target.config.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write(target.configuration())
+         target.config.chmod(0o600)
+         target.pid.chmod(0o600)
+         starts = []
+         originalIterdir = Path.iterdir
+         def visibleProc(path):
+            if path == Path("/proc"):
+               return iter(())
+            return originalIterdir(path)
+         with patch.object(linux, "BINS", linux.BINS | {"server": "/bin/true"}), \
+              patch.object(linux, "listener", return_value=""), \
+              patch.object(linux, "private_directory"), \
+              patch.object(target, "_validate_server_executable"), \
+              patch.object(target, "start", side_effect=lambda: starts.append(target.data)), \
+              patch.object(target, "_verify_process"), \
+              patch.object(Path, "is_socket", return_value=True), \
+              patch.object(Path, "iterdir", visibleProc):
+            result = target.guard()
+         self.assertEqual(result, "restarted")
+         self.assertEqual(starts, [target.data])
+         self.assertEqual(len(list(target.root.glob("server.*.stale-*"))), 2)
+         self.assertEqual(checkpoint.read_text(encoding="utf-8"), '{"status":"PASS"}\n')
          self.assertTrue(target.data.is_dir())
 
 

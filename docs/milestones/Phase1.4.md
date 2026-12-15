@@ -8170,3 +8170,153 @@ application account and grants are owner-run PASS; application-row preservation
 is pending. GUI readiness is BLOCKED on safe fixture process/socket verification.
 No GUI approval is requested at this checkpoint. Accepted Milestone 1.4
 progress remains 65%.
+
+### Stage H shared-readiness correction and fixture recovery review — 2026-12-15
+
+**Cause and Stage E history:** The Stage E incident on Linux port 34152
+already exposed the same class of failure. In restricted execution, `ss`
+reported `Cannot open netlink socket: Operation not permitted`; the Stage E
+readiness work later added an exact live-listener adoption path for preserved
+PID/socket markers, but did not make failed listener/process inspection
+indeterminate. The Linux adapter's `listener()` returned captured stdout while
+leaving stderr uncaptured. The netlink diagnostic therefore was not included
+in the adapter result, and empty stdout was interpreted as no listener. Its
+`/proc` scan also skipped `PermissionError`, so an incomplete process inventory
+could look like no matching server. The shared coordinator correctly starts
+only for an adapter result of `state=stopped`; the Linux adapter supplied that
+false result, causing marker archival and a duplicate MariaDB start attempt.
+
+**Shared correction:** `scripts/phase13/linux-db-validation.py` now captures
+both `ss` streams and checks the exit status and stderr. Listener failures
+raise a dedicated inspection error; `_observe_readiness()` converts those and
+unreadable `/proc` state into an explicit `state=indeterminate` result. The
+process scan no longer treats permission failures as absent processes. Failure
+to verify a preserved stale-listener process also becomes indeterminate.
+`DatabaseReadiness.ensure_ready()` already stops on every state other than
+`running` or `stopped`, so it cannot archive markers or start a server from an
+indeterminate result. The existing exact stale-marker adoption remains
+unchanged for a positively identified live fixture. Windows callers were
+reviewed: PowerShell uses terminating errors and the Python adapter rejects
+nonzero guard results or malformed JSON; an unverified result stops before
+startup. Stage H's preservation verifier now validates fixture identity and
+the saved reader grant through the approved TCP reader account, avoiding a
+dependency on the moved local admin socket pathname. It does not change any
+database state or account.
+
+**Focused offline validation:**
+
+- `python3 tests/DatabaseReadinessTests.py` — PASS, 17 tests. Coverage includes
+  netlink denial, failed `ss`, indeterminate `/proc`, exact live host-process
+  identity, displaced marker adoption, no duplicate startup, verified-stopped
+  startup, and preservation of prior fixture evidence.
+- `python3 tests/Phase14StageELinuxValidationTests.py` — PASS, 15 tests,
+  2 platform skips. The previously accepted exact stale-listener adoption
+  behavior remains covered.
+- `python3 tests/StageHLinuxAcceptanceTests.py` — PASS, 15 tests, including
+  TCP reader identity/grant validation without an admin socket.
+- `python3 -m py_compile scripts/phase13/linux-db-validation.py
+  scripts/phase14/stage-h/linux-acceptance.py tests/DatabaseReadinessTests.py
+  tests/StageHLinuxAcceptanceTests.py` — PASS.
+- `git diff --check` — PASS.
+
+No native database, process, listener or socket inspection was performed for
+this review. No account operation, marker change, service start/stop, backup
+restore or database write was performed. The reader password reset, runtime
+account creation, exact grants, protected credential storage, account-setup
+journal and backups remain preserved and were not repeated. The full-schema
+backup `schema4-before.sql` has SHA-256
+`51b568d7ca866aa2f18fbb7b88561fc17b72370e5a619756695f6f9c3e6c6c19`; the
+row-only backup `schema4-rows-before.sql` has SHA-256
+`7d3b25fe791ec5077ff191836b9671a98e528c78c96dc673d763d8141d94d8d0`.
+Their saved checksum sidecars match. The successful setup evidence remains in
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261215T100159Z-65011/`.
+
+**Port 34142 recovery evidence:** The saved fixture marker identifies only
+`127.0.0.1:34142`, schema `taskcompass_phase14_test`, MariaDB 10.5.29 and data
+directory
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`.
+The preserved active PID marker was `41463`; the paired socket marker was
+displaced to `server.sock.stale-20261215T100457Z-2` and remains a socket file.
+`server.log` records PID 41463 starting and becoming ready at 02:12:46, then a
+normal MariaDB shutdown at 03:14:33. `launcher.log` records the later duplicate
+PID 18 failing to acquire the same Aria and InnoDB locks. These historical
+records do not establish the current process/listener state
+or prove that no later server started. The current runtime status is therefore
+UNVERIFIED. The moved socket will not be restored: a pathname restoration is
+neither needed for the TCP reader verification nor sufficient proof of server
+identity or socket health.
+
+**Minimum recovery procedure proposed:** Run the guarded Stage H preservation
+verifier once from the owner's unrestricted native Linux session. The corrected
+shared readiness path will first compare the exact fixture marker/config/data
+identity and inspect listener/process state. If the exact server is already
+running, it may adopt it only through the recorded stale PID/socket pair plus
+matching PID, owner, executable, config, working directory and listener. The
+reader and runtime accounts will then be authenticated over loopback TCP; the
+reader grant and live schema/server identity will be checked; a new row-only
+snapshot will be written under the existing account-setup evidence directory
+and compared byte-for-byte by SHA-256 with the sealed before snapshot. If the
+fixture is positively stopped, readiness will preserve any active stale
+markers (the displaced pair remains untouched) and start only this same
+identity-verified data directory once, then perform those read-only checks.
+No migration, CREATE USER, GRANT, password change, restore, cleanup or GUI
+launch occurs. If process/listener state is indeterminate or an identity,
+credential, grant, or row comparison differs, execution stops and preserves
+both prior and new evidence. No controlled restart or process termination is
+proposed: the verifier can use the authorized reader over TCP when the exact
+server is live, and normal readiness startup is sufficient only when stopped
+state is positively established.
+
+**Approval Requested:** Approve or decline one execution of:
+
+```bash
+python3 scripts/phase14/stage-h/linux-acceptance.py --verify-account-data-preservation --remember-credentials
+```
+
+Target: the existing isolated Linux port 34142 fixture, schema
+`taskcompass_phase14_test`, at the exact data directory above. The operation
+may perform shared verified readiness (including one start of this existing
+fixture only if it is positively stopped), protected credential retrieval,
+read-only server/account/grant checks, and one read-only row-only dump and
+comparison. It will not restore the moved socket, terminate/restart a running
+server, modify accounts/grants/passwords, mutate application rows or run GUI
+acceptance. If readiness cannot prove `running` or `stopped`, it must stop
+without marker archival or MariaDB startup. Application-row preservation and
+H-01–H-11 GUI acceptance remain UNVERIFIED; Stage H is not ready for formal
+acceptance. Accepted Milestone 1.4 progress remains 65%.
+
+### Stage H fixture recovery and application-row preservation — 2026-12-15
+
+The owner approved one execution of
+`python3 scripts/phase14/stage-h/linux-acceptance.py --verify-account-data-preservation --remember-credentials`.
+It ran in the owner's native Linux environment against only the recorded
+`127.0.0.1:34142` fixture, schema `taskcompass_phase14_test`, data directory
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`.
+
+The corrected shared readiness path positively classified the existing fixture
+as stopped, preserved its existing fixture data and displaced marker evidence,
+and started that same data directory once. Startup completed with
+`restarted-and-verified`; subsequent calls reported `already-running`. No
+socket pathname was restored, and no running MariaDB process was terminated or
+restarted. Fixture identity, MariaDB 10.5.29, schema, strict SQL mode, FK/check
+settings, reader identity/grants and app runtime identity/grants were verified.
+Both accounts authenticated over loopback TCP using the existing protected
+credentials. No CREATE USER, GRANT, password reset, migration, restore, cleanup
+or application-row write occurred.
+
+**Application-row preservation: PASS.** The read-only after snapshot
+`schema4-rows-after-account-setup-20261215T223638Z-355787.sql` has SHA-256
+`7d3b25fe791ec5077ff191836b9671a98e528c78c96dc673d763d8141d94d8d0`, exactly
+matching the preserved before snapshot. Its sidecar matches. The original
+full-schema and row-only backups remain present and their hashes remain
+verified. The machine-readable result is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261215T100159Z-65011/account-data-preservation-20261215T223638Z-355787.json`.
+The original failed readiness evidence, account-setup journal, account/grant
+evidence, credentials and displaced PID/socket markers were preserved.
+
+The original readiness FAIL remains historical and unchanged. The separate
+read-only preservation result is PASS. No GUI was launched. H-01–H-11 remain
+NOT RUN and still require their separate interactive execution approval;
+Stage H is not formally accepted. The fixture is currently running from its
+original data directory as a result of the approved readiness start and has
+been left running. Accepted Milestone 1.4 progress remains 65%.
