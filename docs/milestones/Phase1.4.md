@@ -8320,3 +8320,63 @@ NOT RUN and still require their separate interactive execution approval;
 Stage H is not formally accepted. The fixture is currently running from its
 original data directory as a result of the approved readiness start and has
 been left running. Accepted Milestone 1.4 progress remains 65%.
+
+### Stage H final Linux GUI readiness review — 2026-12-15
+
+The owner accepted the shared readiness correction, recovery of the existing
+port 34142 fixture, runtime-account verification and read-only preservation
+PASS. The initial readiness FAIL and its diagnostics remain preserved beside
+the separate successful recovery evidence. The owner directed the work to
+continue directly to GUI readiness; account setup, password reset, recovery,
+preservation verification and previously accepted automated checks were not
+repeated.
+
+The complete H-01–H-11 execution procedure is in
+`docs/phase1.4/AcceptanceHLinux.md`. It uses the existing fixture
+`127.0.0.1:34142/taskcompass_phase14_test`, its verified data directory, the
+existing `taskcompass_phase14_app@127.0.0.1` account and protected owner-selected
+credentials. Before the first app launch the command rechecks readiness,
+fixture identity and exact app/reader grants, retrieves the saved credentials
+(or prompts without echo), captures and hashes full-schema and row-only
+backups, records the environment/build, creates a private evaluation-clock
+file, and journals the session start. It makes no schema/account changes.
+
+The session is consolidated into one launch for H-01–H-10 and H-11's live
+calendar-boundary timer observation, followed by one checkpoint-gated restart
+for H-11 startup/idempotence. The clock values are `1797361200000` (2026-12-15
+12:00 America/Denver) and `1797447600000` (2026-12-16 12:00 America/Denver).
+The new `--resume-gui EVIDENCE_DIRECTORY` path requires a successful first
+session, intact backups and checksums, matching application binary, exact
+private evidence path, complete post-session row snapshot, the exact boundary
+clock and no earlier resume attempt. It saves a pre-resume row snapshot,
+journals before launching the same binary, then stores a post-resume snapshot.
+An uncertain resume is non-replayable. No GUI process was launched in this
+preparation/review.
+
+Focused offline validation after the resume-path change:
+
+```text
+python3 tests/StageHLinuxAcceptanceTests.py — PASS, 16 tests
+python3 -m py_compile scripts/phase14/stage-h/linux-acceptance.py tests/StageHLinuxAcceptanceTests.py — PASS
+git diff --check — PASS
+```
+
+The offline tests cover resume rejection for incomplete/uncertain first runs,
+prior resume attempts and wrong clock, and acceptance of a complete preserved
+checkpoint with intact backup and binary hashes. This does not establish
+native GUI behavior; H-01–H-11 remain NOT RUN. No development/user database,
+Windows environment, migration, fixture replacement, restore, cleanup or
+account operation was accessed or performed during this readiness review.
+
+**Approval Requested:** one consolidated Linux interactive acceptance
+checkpoint comprising the exact first command, H-01–H-11 actions, two
+evaluation-clock updates and the one-time resume command in
+`docs/phase1.4/AcceptanceHLinux.md`. Expected application writes are limited to
+synthetic Task/Allocation/WorkEntry/CommandRecord/LocalChange rows and
+DatasetPlanning preference updates, including automatic Missed reconciliation.
+The pre-session backups and every run journal/snapshot are preserved; there is
+no restore, cleanup, migration, account/grant/password change or automatic
+replay. If any result is uncertain, the operator stops and preserves the
+fixture/evidence for separate review. Stage H remains unaccepted; accepted
+Milestone 1.4 progress remains 65% pending this interactive checkpoint and
+formal Stage H acceptance.

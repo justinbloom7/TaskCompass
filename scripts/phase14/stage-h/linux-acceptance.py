@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Prepare the Stage H Linux runtime identity or launch its one GUI session.
+"""Prepare Stage H Linux runtime identity and launch/resume its GUI session.
 
 Native modes are explicitly opt-in and require separate owner approval.
 """
@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -27,6 +28,8 @@ READER = "taskcompass_phase14_read"
 APP = "taskcompass_phase14_app"
 FIXTURE_LABEL = "TaskCompass-Milestone-1.4-Stage-H-port-34142"
 EVIDENCE = REPO / "build-phase14-native-resume.H0VIHFwa" / "stage-h"
+H11_START_CLOCK_MS = 1797361200000
+H11_BOUNDARY_CLOCK_MS = 1797447600000
 TABLE_PRIVILEGES = {
    "SchemaMigration": "SELECT",
    "MigrationAttempt": "SELECT",
@@ -274,6 +277,62 @@ def capture_backups(target, reader_password: str, evidence: Path) -> dict:
          stream.write(digest + "\n")
       hashes[path.name] = digest
    return hashes
+
+
+def verify_gui_snapshot(path: Path) -> str:
+   checksum = path.with_suffix(path.suffix + ".sha256")
+   require(path.is_file() and not path.is_symlink() and checksum.is_file()
+           and not checksum.is_symlink(), f"Missing or unsafe GUI snapshot: {path}")
+   expected = checksum.read_text(encoding="ascii").strip()
+   actual = sha256_file(path)
+   require(expected == actual, f"GUI snapshot checksum differs; preserve evidence: {path}")
+   return actual
+
+
+def verify_gui_resume_checkpoint(evidence: Path, events: list[dict]) -> tuple[dict, Path]:
+   evidence_root = EVIDENCE / "evidence"
+   evidence_info = evidence.lstat() if evidence.exists() else None
+   require(evidence.is_absolute() and evidence.is_dir() and not evidence.is_symlink()
+           and evidence_info is not None and stat.S_ISDIR(evidence_info.st_mode)
+           and evidence_info.st_uid == os.getuid() and not evidence_info.st_mode & 0o077
+           and evidence.resolve().parent == evidence_root.resolve(),
+           "Resume evidence must be one private Stage H GUI run directory; preserve and stop.")
+   evidence_id = str(evidence)
+   related = [event for event in events if event.get("evidenceDirectory") == evidence_id]
+   starts = [event for event in related if event.get("event") == "GUI_SESSION_STARTED"]
+   exits = [event for event in related if event.get("event") == "GUI_SESSION_EXITED"]
+   snapshots = [event for event in related if event.get("event") == "GUI_POST_SNAPSHOT_COMPLETE"]
+   require(len(starts) == 1 and len(exits) == 1 and exits[0].get("exit") == 0
+           and len(snapshots) == 1,
+           "Initial GUI session is incomplete or uncertain; do not relaunch it.")
+   require(not any(event.get("event", "").startswith("GUI_RESUME_") for event in related),
+           "A GUI resume attempt already started; preserve evidence and do not replay it.")
+   require(related[-1].get("event") == "GUI_POST_SNAPSHOT_COMPLETE",
+           "Initial GUI post-session snapshot is not the latest checkpoint; preserve evidence and stop.")
+   backup_hashes = starts[0].get("backupHashes")
+   require(isinstance(backup_hashes, dict)
+           and backup_hashes.get("schema4-before.sql")
+           and backup_hashes.get("schema4-rows-before.sql"),
+           "Initial pre-session backup checkpoint is incomplete; preserve evidence and stop.")
+   for filename, expected in backup_hashes.items():
+      path = evidence / filename
+      require(path.is_file() and not path.is_symlink() and sha256_file(path) == expected,
+              f"Pre-session backup differs from its checkpoint: {path}")
+      require(path.with_suffix(path.suffix + ".sha256").read_text(encoding="ascii").strip() == expected,
+              f"Pre-session backup checksum sidecar differs: {path}")
+   verify_gui_snapshot(evidence / "schema4-rows-after.sql")
+   binary_hash = starts[0].get("appBinarySha256")
+   binary_hash_path = evidence / "application-binary.sha256"
+   require(isinstance(binary_hash, str) and len(binary_hash) == 64
+           and binary_hash_path.is_file() and not binary_hash_path.is_symlink()
+           and binary_hash_path.read_text(encoding="ascii").strip() == binary_hash
+           and sha256_file(REPO / "build/TaskCompass") == binary_hash,
+           "Application build differs from the first GUI session; rebuild/review separately.")
+   clock = evidence / "evaluation-clock-ms.txt"
+   require(clock.is_file() and not clock.is_symlink()
+           and clock.read_text(encoding="ascii").strip() == str(H11_BOUNDARY_CLOCK_MS),
+           "H-11 resume requires the preserved clock file at the approved Dec 16 noon boundary.")
+   return starts[0], clock
 
 
 def setup_account(args) -> int:
@@ -539,6 +598,8 @@ def launch_gui(args) -> int:
                           cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           encoding="utf-8", check=False)
    require(build.returncode == 0, f"Stage H application build failed; no GUI session started (exit {build.returncode}).")
+   executable = REPO / "build/TaskCompass"
+   app_binary_hash = sha256_file(executable)
    evidence = create_evidence_dir()
    backup_hashes = capture_backups(target, reader_password, evidence)
    print("Stage H GUI setup: pre-session backups captured; preparing one application session.", flush=True)
@@ -546,14 +607,16 @@ def launch_gui(args) -> int:
    write_redacted(evidence / "verified-app-grants.txt", redacted_grants)
    write_evidence_text(evidence / "environment-report.stdout", report.stdout)
    write_evidence_text(evidence / "build.log", build.stdout)
-   append_event(journal, "GUI_SESSION_STARTED", evidenceDirectory=str(evidence),
-                backupHashes=backup_hashes, port=PORT)
+   write_evidence_text(evidence / "application-binary.sha256", app_binary_hash + "\n", encoding="ascii")
 
    clock = evidence / "evaluation-clock-ms.txt"
    with clock.open("x", encoding="ascii", newline="\n") as stream:
-      stream.write("1797361200000\n")  # 2026-12-15 12:00 America/Denver.
+      stream.write(f"{H11_START_CLOCK_MS}\n")  # 2026-12-15 12:00 America/Denver.
+   append_event(journal, "GUI_SESSION_STARTED", evidenceDirectory=str(evidence),
+                backupHashes=backup_hashes, port=PORT, appBinarySha256=app_binary_hash,
+                initialClockMilliseconds=H11_START_CLOCK_MS)
    print(f"Stage H evaluation clock: {clock}", flush=True)
-   print(f"At H-11, advance to Dec 16 noon Denver with: printf '%s\\n' '1797447600000' > '{clock}'",
+   print(f"At H-11, advance to Dec 16 noon Denver with: printf '%s\\n' '{H11_BOUNDARY_CLOCK_MS}' > '{clock}'",
          flush=True)
    environment = {key: value for key, value in os.environ.items()
                   if not key.startswith(("TASKCOMPASS_", "MYSQL_", "MARIADB_"))}
@@ -562,7 +625,6 @@ def launch_gui(args) -> int:
       "TASKCOMPASS_DB_NAME": SCHEMA, "TASKCOMPASS_DB_USER": APP,
       "TASKCOMPASS_DB_PASSWORD": app_password, "TASKCOMPASS_DB_ISOLATED": "1",
    })
-   executable = REPO / "build/TaskCompass"
    result = subprocess.run([str(executable), "--evaluation-clock-file", str(clock)], cwd=REPO,
                            env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            encoding="utf-8", check=False)
@@ -583,6 +645,76 @@ def launch_gui(args) -> int:
    return result.returncode
 
 
+def resume_gui(args) -> int:
+   db, provision, credential_module = fixture_modules()
+   ensure_private_evidence_root()
+   journal = EVIDENCE / "account-setup.jsonl"
+   events = read_events(journal)
+   require(any(event.get("event") == "COMPLETE" and event.get("account") == f"{APP}@127.0.0.1"
+               for event in events), "Stage H runtime-account setup has no complete verified checkpoint.")
+   evidence = Path(args.resume_gui)
+   start_record, clock = verify_gui_resume_checkpoint(evidence, events)
+   print(f"Stage H H-11 resume: verifying the same isolated runtime on port {PORT}.", flush=True)
+   target = db.Instance(FIXTURE_ROOT, PORT)
+   target.guard()
+   identity = validate_fixture(db, target)
+   store = credential_module.CredentialStore(EVIDENCE / "credential-cache")
+   credentials = store.preflight(
+      FIXTURE_LABEL, (APP, READER), lambda account, secret: target.identify(account, secret),
+      remember=args.remember_credentials)
+   app_password, reader_password = credentials[APP], credentials[READER]
+   app_identity = target.identify(APP, app_password)
+   app_grants = verify_app_grants(command_output(target, "SHOW GRANTS;", account=APP, secret=app_password))
+   reader_grants = command_output(target, "SHOW GRANTS;", account=READER, secret=reader_password)
+   expected_reader = (target.root / f"{READER}-grants.txt").read_text(encoding="utf-8")
+   require(provision.verifyGrants(reader_grants, READER, SCHEMA, "SELECT") == expected_reader,
+           "Reader grants differ from the fixture record; preserve it and stop.")
+   report = subprocess.run([str(REPO / "scripts/environment-report.sh")], cwd=REPO,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           encoding="utf-8", check=False)
+   require(report.returncode == 0, "Environment report failed; H-11 resume did not start.")
+   before_resume = evidence / "schema4-rows-before-resume.sql"
+   target.dump(READER, reader_password, before_resume, rows_only=True)
+   before_hash = sha256_file(before_resume)
+   with before_resume.with_suffix(before_resume.suffix + ".sha256").open(
+         "x", encoding="ascii", newline="\n") as stream:
+      stream.write(before_hash + "\n")
+   binary_hash = sha256_file(REPO / "build/TaskCompass")
+   require(binary_hash == start_record["appBinarySha256"],
+           "Application binary changed since the first session; preserve evidence and stop.")
+   write_evidence_text(evidence / "resume-fixture-identity.json", json.dumps(identity, indent=2) + "\n")
+   write_redacted(evidence / "resume-verified-app-grants.txt", app_grants)
+   write_evidence_text(evidence / "resume-environment-report.stdout", report.stdout)
+   append_event(journal, "GUI_RESUME_STARTED", evidenceDirectory=str(evidence),
+                clockMilliseconds=H11_BOUNDARY_CLOCK_MS, beforeResumeRowsSha256=before_hash,
+                appBinarySha256=binary_hash)
+   print("Stage H H-11 resume: launching the same build with the preserved Dec 16 clock.", flush=True)
+   environment = {key: value for key, value in os.environ.items()
+                  if not key.startswith(("TASKCOMPASS_", "MYSQL_", "MARIADB_"))}
+   environment.update({
+      "TASKCOMPASS_DB_HOST": "127.0.0.1", "TASKCOMPASS_DB_PORT": str(PORT),
+      "TASKCOMPASS_DB_NAME": SCHEMA, "TASKCOMPASS_DB_USER": APP,
+      "TASKCOMPASS_DB_PASSWORD": app_password, "TASKCOMPASS_DB_ISOLATED": "1",
+   })
+   result = subprocess.run([str(REPO / "build/TaskCompass"), "--evaluation-clock-file", str(clock)],
+                           cwd=REPO, env=environment, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, encoding="utf-8", check=False)
+   append_event(journal, "GUI_RESUME_EXITED", evidenceDirectory=str(evidence), exit=result.returncode)
+   write_evidence_text(evidence / "resume-application.stdout", redact_text(result.stdout, app_password))
+   write_evidence_text(evidence / "resume-application.stderr", redact_text(result.stderr, app_password))
+   append_event(journal, "GUI_RESUME_POST_SNAPSHOT_STARTED", evidenceDirectory=str(evidence))
+   after_resume = evidence / "schema4-rows-after-resume.sql"
+   target.dump(READER, reader_password, after_resume, rows_only=True)
+   after_hash = sha256_file(after_resume)
+   with after_resume.with_suffix(after_resume.suffix + ".sha256").open(
+         "x", encoding="ascii", newline="\n") as stream:
+      stream.write(after_hash + "\n")
+   append_event(journal, "GUI_RESUME_POST_SNAPSHOT_COMPLETE", evidenceDirectory=str(evidence),
+                beforeResumeRowsSha256=before_hash, afterResumeRowsSha256=after_hash)
+   print(f"Stage H H-11 resume exited {result.returncode}. Preserve fixture and evidence: {evidence}", flush=True)
+   return result.returncode
+
+
 def main() -> int:
    parser = argparse.ArgumentParser(description=__doc__)
    mode = parser.add_mutually_exclusive_group(required=True)
@@ -591,6 +723,7 @@ def main() -> int:
    mode.add_argument("--reset-reader-password", action="store_true")
    mode.add_argument("--verify-account-data-preservation", action="store_true")
    mode.add_argument("--launch-gui", action="store_true")
+   mode.add_argument("--resume-gui", metavar="EVIDENCE_DIRECTORY")
    parser.add_argument("--remember-credentials", action="store_true",
                        help="After successful authentication, save owner-entered credentials to Linux Secret Service.")
    args = parser.parse_args()
@@ -607,6 +740,8 @@ def main() -> int:
          return reset_reader_password(args)
       if args.verify_account_data_preservation:
          return verify_account_data_preservation(args)
+      if args.resume_gui:
+         return resume_gui(args)
       return launch_gui(args)
    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
       print(f"Stage H acceptance stopped: {error}", file=sys.stderr, flush=True)

@@ -2,10 +2,11 @@
 
 # Stage H manual acceptance — Linux
 
-This is the approved consolidated Linux interactive checkpoint for Milestone
-1.4, Stage H. The owner has authorized implementation and preparation only;
-the GUI session and any native database access or writes still require a
-separate explicit approval. Do not run this checklist before that approval.
+This is the prepared consolidated Linux interactive checkpoint for Milestone
+1.4, Stage H. The account setup and read-only application-row preservation
+check are complete and accepted by the owner. The GUI session and its expected
+application-data writes still require separate explicit approval. Do not run
+the commands below until that approval is given.
 
 Run on CentOS Stream 9 using the Stage H build and an owner-authorized isolated
 schema 4 fixture. Record revision, timestamps, environment report and evidence
@@ -14,59 +15,93 @@ APPLICABLE or DEFERRED; record approval and impact for any deferral.
 
 ### Prepared setup and execution boundary
 
-The application supports an owner-controlled evaluation-clock file:
+**Authorized target prepared for approval:** the existing isolated Linux
+fixture at `127.0.0.1:34142`, schema `taskcompass_phase14_test`, data directory
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`.
+The application identity is the already-provisioned
+`taskcompass_phase14_app@127.0.0.1`. The exact grants, runtime authentication,
+and unchanged application rows were verified. The existing owner-selected
+reader and app credentials are retrieved from the protected Linux Secret
+Service when available; otherwise the runner prompts locally without echo.
+No account operation is part of GUI acceptance.
 
-```sh
-cmake --build build --parallel 2 --target TaskCompass
-```
+**Evaluation clock:** the runner creates a private file containing a positive
+UTC epoch-millisecond value and launches the app with
+`--evaluation-clock-file`. The app polls once per second. Editing that file
+does not change the system clock or time zone. The initial value is
+`1797361200000` (2026-12-15 12:00 America/Denver); H-11 advances it to
+`1797447600000` (2026-12-16 12:00 America/Denver).
 
-The reviewed runner creates a private evaluation-clock file and launches the
-app with `--evaluation-clock-file`. It contains a positive UTC epoch-millisecond
-integer. In this test mode the app polls once per second; updating this file
-does not change the host clock or time zone. The sequence uses
-`1797361200000` (2026-12-15 12:00 America/Denver) initially and
-`1797447600000` (2026-12-16 12:00 America/Denver) to reach H-11's later
-commitment. Other dates used in scenarios are set explicitly in the GUI.
+The first command verifies the account checkpoint, fixture identity and
+grants, retrieves the existing protected credentials, writes a fresh full
+schema and row-only pre-session backup with SHA-256 sidecars, records the
+environment/build, creates the clock file, and launches the app. H-01–H-10
+and the H-11 live boundary-timer check use this launch. After closing it
+normally, the runner stores a read-only row snapshot. The second command is solely the
+necessary H-11 startup/resume check. It requires the exact first-session
+evidence directory, successful exit and post-session snapshot, matching backup
+hashes and binary, no earlier resume attempt, and the clock set to the Dec 16
+boundary. It records a pre-resume row snapshot, launches the same build once,
+and records a post-resume row snapshot. It does not rebuild, reset the clock,
+repeat completed GUI actions or replay the first launch.
 
-**Execution blocker:** a dedicated least-privilege runtime identity must first
-be set up under separate approval. The existing reader cannot perform GUI
-acceptance writes, and the migrator must not be used as the application
-account. No account or grant changes have yet been authorized.
+Both commands preserve the original fixture and every checkpoint. They do not
+restore, clean, replace or migrate the fixture, change accounts/grants/passwords,
+or automatically retry an uncertain GUI write. On any failed check or uncertain
+result, stop; preserve the console output, journal, evidence directory and
+fixture, and do not rerun either command without a separately reviewed recovery
+decision. If any UI result or evidence check differs, mark that H item FAIL,
+stop, preserve the console output, journal, evidence directory, clock file and
+fixture, and do not rerun either command, undo a surprising state, or attempt
+repair or cleanup. Close the app only if it is responsive and safe to close.
 
-The complete H-01–H-11 checklist is intended as one GUI session after a
-separately reviewed isolated-fixture setup. Preserve the fixture, prior rows,
-backups and evidence. No fixture replacement, restore, cleanup, migration or
-replay of an interrupted write is part of this checklist.
+### Consolidated launch commands (approval required)
 
-The reviewed runner is `scripts/phase14/stage-h/linux-acceptance.py`. Its
-offline plan command does not access a database:
-
-```bash
-python3 scripts/phase14/stage-h/linux-acceptance.py --offline-plan
-```
-
-After the separately approved account setup succeeds, a later GUI approval
-will cover this single-session command:
+First launch:
 
 ```bash
 python3 scripts/phase14/stage-h/linux-acceptance.py --launch-gui --remember-credentials
 ```
 
-It revalidates the saved account checkpoint, fixture process and identity,
-exact grants and credentials; captures/hashes full-schema and row-only
-pre-session backups; builds the application; launches one GUI session; and
-captures a read-only row snapshot after exit. It never restores, cleans,
-replaces or replays. A possible-write GUI attempt is one-shot and an uncertain
-result stops for review. This launch is not authorized yet.
+After H-01–H-10, use H-11's controlled clock and keep the app open through the
+boundary-timer observation. The runner prints the exact clock-file path. Set
+it to the Dec 15 start instant before creating the H-11 commitments:
+
+```bash
+printf '%s\n' '1797361200000' > '/absolute/evidence/path/evaluation-clock-ms.txt'
+```
+
+After confirming the earlier allocation is still ongoing, advance to the
+Dec 16 boundary while the app remains open:
+
+```bash
+printf '%s\n' '1797447600000' > '/absolute/evidence/path/evaluation-clock-ms.txt'
+```
+
+Inspect the timer-triggered Missed transition. Then close the app normally,
+wait for the first-session snapshot and evidence-directory report, and use the
+one-time resume command below.
+
+Then run the one-time H-11 restart with the same evidence directory printed by
+the first command:
+
+```bash
+python3 scripts/phase14/stage-h/linux-acceptance.py --resume-gui '/absolute/evidence/path' --remember-credentials
+```
+
+The resume command refuses incomplete/failed first sessions, changed backup or
+binary hashes, a wrong clock value, or any prior resume start. It records its
+start before launching, so an uncertain resume is never replayed.
 
 ### Deterministic session sequence
 
-Use one application launch for H-01–H-11. Create the scenario records through
-the GUI actions being tested, then reuse those records in later checks; no
-separate data-building session is needed. Use stable visible prefixes such as
-`H-01`, `H-04`, and `H-11` in test titles. The acceptance clock file controls
-all date transitions. For America/Denver, use noon local time on the listed
-dates so the cases do not depend on host time or midnight DST ambiguity.
+Use one initial application launch for H-01–H-10 and H-11's boundary-timer
+check, then the single approved restart command for H-11 startup/idempotence.
+Create scenario records through the GUI actions being tested and reuse them;
+no separate data-building session is needed. Use visible prefixes such as
+`H-01`, `H-04`, and `H-11` in titles. The evaluation clock controls date
+transitions independently of the machine clock and time zone. For
+America/Denver, use the listed noon values to avoid midnight and DST ambiguity.
 
 | Checklist items | Scenario built in the same session |
 | --- | --- |
@@ -74,7 +109,7 @@ dates so the cases do not depend on host time or midnight DST ambiguity.
 | H-04–H-05 | Create two Contexts and one task with contextless and context-bound Unallocated rows. Exercise deterministic D-08 reuse, then schedule three same-Task commitments on consecutive dates to inspect reached/unreached Missed behavior, rescheduling and history. |
 | H-06–H-07 | Create one Repeatable and two Consumables, one with multiple ongoing allocations. Use separate titles and inspect each row's identity, work history, completion and reopening. |
 | H-08–H-10 | Record work for a planned task on another actual date; reuse the same task for mixed undo/redo. Change Calendar Preferences and create a nonworking-day allocation. |
-| H-11 | Create an earlier unfinished commitment and a later same-Task commitment. Start the clock before the later commitment's date, then advance it to that date. Repeat startup/resume at the same instant and inspect the frozen Missed record and unchanged later/unrelated rows. |
+| H-11 | Create an earlier unfinished commitment and a later same-Task commitment. Advance the clock while the app is running to test the calendar-boundary timer, close normally, then use the one-time resume command at the same instant to test startup and idempotence. |
 
 The only records added by GUI actions or automatic reconciliation are synthetic
 Stage H rows and their ordinary CommandRecord/LocalChange/WorkEntry history.
@@ -331,18 +366,25 @@ intact; title updates all rows and priority only the selected row.
 approval, use the explicitly verified isolated fixture, an unfinished
 allocation and the controllable evaluation clock in the dataset calendar zone.
 
-1. Set Calendar Preferences to `America/Denver`. At the initial
-   `1797361200000` instant (2026-12-15 noon Denver), create an explicit
-   unfinished allocation dated 2026-12-14 and a later qualifying commitment
-   for the same Task dated 2026-12-16. Confirm the earlier row remains ongoing
-   before the later date is reached.
-2. Update the controlled clock file to `1797447600000` (2026-12-16 noon
-   Denver) and wait for the one-second poll/resume reload. Inspect the Missed
-   transition, frozen date, revision and automatic receipt.
-3. Trigger another resume/reload at the same instant and verify idempotence.
-   Confirm an earlier allocation without a later reached commitment, the later
-   commitment and unrelated records remain unchanged. Do not restart the
-   application during this one-session checklist.
+1. In the initial session, complete H-01–H-10. Before H-11, set the controlled
+   clock back to `1797361200000` (2026-12-15 12:00 America/Denver) with the
+   printed `printf` command. Set Calendar Preferences to `America/Denver`.
+2. Create an explicit unfinished allocation dated 2026-12-14 and a later
+   qualifying commitment for the same Task dated 2026-12-16. Confirm the earlier
+   row remains ongoing before the later commitment date is reached.
+3. While the app remains open, set `evaluation-clock-ms.txt` to
+   `1797447600000` (2026-12-16 12:00 America/Denver). Wait for the one-second
+   clock poll and calendar-boundary reconciliation. Inspect the Missed
+   transition, frozen date, revision and automatic receipt. This tests the
+   production boundary timer without changing the OS clock or time zone.
+4. Close the app normally and wait for the runner to save the first session's
+   post-session row snapshot. Copy its printed evidence directory. Run the
+   one-time `--resume-gui` command from above using that exact directory; it
+   launches the same binary with the same boundary clock. Verify startup
+   reconciliation is idempotent and the Missed receipt is not duplicated.
+5. Confirm an earlier allocation without a later reached commitment, the later
+   commitment and unrelated rows remain unchanged. Do not run the resume command
+   more than once; it journals `GUI_RESUME_STARTED` before launching.
 
 **Expected.** Midnight alone does not mark every earlier unfinished allocation
 Missed. Reconciliation uses the persisted dataset calendar zone and only marks
@@ -364,16 +406,16 @@ Stage H | Linux
 Revision / environment report =
 Fixture and user / timestamp =
 Evidence paths =
-H-01 = NOT RUN
-H-02 = NOT RUN
-H-03 = NOT RUN
-H-04 = NOT RUN
-H-05 = NOT RUN
-H-06 = NOT RUN
-H-07 = NOT RUN
-H-08 = NOT RUN
-H-09 = NOT RUN
-H-10 = NOT RUN
-H-11 = NOT RUN
+H-01 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-02 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-03 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-04 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-05 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-06 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-07 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-08 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-09 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-10 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-11 = [PASS / FAIL / NOT RUN / BLOCKED]
 Failures, observations or approved deferrals =
 ```

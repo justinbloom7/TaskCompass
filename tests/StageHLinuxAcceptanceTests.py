@@ -205,6 +205,52 @@ class StageHLinuxAcceptanceTests(unittest.TestCase):
          self.assertTrue(any(call[0] == "sql" and call[1] == "SHOW GRANTS;"
                              and call[4] is False for call in target.calls))
 
+   def test_gui_resume_requires_complete_exact_checkpoint_and_boundary_clock(self):
+      with tempfile.TemporaryDirectory() as directory:
+         root = Path(directory)
+         evidence_root = root / "stage-h" / "evidence"
+         evidence = evidence_root / "account-setup-run"
+         evidence.mkdir(parents=True, mode=0o700)
+         evidence.chmod(0o700)
+         app = root / "build" / "TaskCompass"
+         app.parent.mkdir()
+         app.write_bytes(b"stage-h app build")
+         app_hash = STAGE_H.sha256_file(app)
+         backup_hashes = {}
+         for name in ("schema4-before.sql", "schema4-rows-before.sql"):
+            item = evidence / name
+            item.write_bytes((name + " fixture backup\n").encode("ascii"))
+            digest = STAGE_H.sha256_file(item)
+            item.with_suffix(item.suffix + ".sha256").write_text(digest + "\n", encoding="ascii")
+            backup_hashes[name] = digest
+         after = evidence / "schema4-rows-after.sql"
+         after.write_bytes(b"first-session row snapshot\n")
+         after.with_suffix(after.suffix + ".sha256").write_text(
+            STAGE_H.sha256_file(after) + "\n", encoding="ascii")
+         (evidence / "application-binary.sha256").write_text(app_hash + "\n", encoding="ascii")
+         clock = evidence / "evaluation-clock-ms.txt"
+         clock.write_text(str(STAGE_H.H11_BOUNDARY_CLOCK_MS) + "\n", encoding="ascii")
+         events = [
+            {"event": "GUI_SESSION_STARTED", "evidenceDirectory": str(evidence),
+             "backupHashes": backup_hashes, "appBinarySha256": app_hash},
+            {"event": "GUI_SESSION_EXITED", "evidenceDirectory": str(evidence), "exit": 0},
+            {"event": "GUI_POST_SNAPSHOT_COMPLETE", "evidenceDirectory": str(evidence)},
+         ]
+         with ExitStack() as stack:
+            stack.enter_context(patch.object(STAGE_H, "EVIDENCE", root / "stage-h"))
+            stack.enter_context(patch.object(STAGE_H, "REPO", root))
+            record, observed_clock = STAGE_H.verify_gui_resume_checkpoint(evidence, events)
+            self.assertEqual(record["appBinarySha256"], app_hash)
+            self.assertEqual(observed_clock, clock)
+            with self.assertRaisesRegex(RuntimeError, "incomplete or uncertain"):
+               STAGE_H.verify_gui_resume_checkpoint(evidence, events[:2])
+            with self.assertRaisesRegex(RuntimeError, "already started"):
+               STAGE_H.verify_gui_resume_checkpoint(evidence, events + [
+                  {"event": "GUI_RESUME_STARTED", "evidenceDirectory": str(evidence)}])
+            clock.write_text(str(STAGE_H.H11_START_CLOCK_MS) + "\n", encoding="ascii")
+            with self.assertRaisesRegex(RuntimeError, "Dec 16 noon boundary"):
+               STAGE_H.verify_gui_resume_checkpoint(evidence, events)
+
    def test_reader_reset_full_path_stays_scoped_and_journals_before_alter(self):
       expected = STAGE_H.saved_grant_text(STAGE_H.READER, "SELECT")
       raw_grants = (f"GRANT USAGE ON *.* TO `{STAGE_H.READER}`@`127.0.0.1`\n"
