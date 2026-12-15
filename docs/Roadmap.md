@@ -21,10 +21,10 @@ the verification matrix. Stage G Steps 1–5 are COMPLETE / ACCEPTED; focused
 Linux T08.01–T08.16 and T08.18–T08.19 passed. D-09 is resolved using persisted
 source/date fields without a schema change. T08.17/.20 remain deferred to J.
 Stage H Steps 1–7 are authorized and implementation is in progress. Focused
-Linux desktop tests are passing; the consolidated Linux GUI session remains a
-separate checkpoint, blocked until a pre-existing least-privilege runtime
-account for the isolated schema 4 fixture is confirmed. No Windows H testing is
-planned. See the
+Linux desktop and synthetic Missed-reconciliation tests pass. H-01–H-11 remain
+unrun. Offline review found no previously provisioned least-privilege runtime
+account for the schema 4 fixture; account setup and GUI execution require
+separate approval. No Windows H testing is planned. See the
 [Milestone 1.4 record](milestones/Phase1.4.md).
 
 ## Progression terminology

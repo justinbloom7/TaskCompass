@@ -7754,3 +7754,123 @@ request separate approval for one consolidated Linux H-01–H-11 GUI session and
 any precisely scoped native database writes it requires. Record every result
 as PASS, FAIL, NOT RUN or BLOCKED without upgrading unexecuted checks. Preserve
 all existing fixtures, backups, credentials, checkpoints and evidence.
+
+### Stage H implementation and acceptance preparation update — 2026-12-15
+
+This entry supersedes the 2026-12-14 automated-coverage statements above. It
+does not authorize or claim interactive acceptance. Stage H remains in progress;
+H-01–H-11 remain NOT RUN; accepted Milestone 1.4 progress remains 65%.
+
+**Production Missed-reconciliation coverage completed:** the final focused
+review found that the calendar-boundary timer was reading the machine display
+zone. `PersistentTaskWindow` now schedules from the persisted
+`renderedWorkspace.calendarZone`, and names the timer for test discovery. A
+deterministic production-window test chooses a dataset zone whose next
+midnight differs from the machine zone, verifies the timer interval, and
+exercises startup, reload and application-resume reconciliation hooks using
+synthetic repository data and the injected evaluation clock. It also verifies
+Task-level edits propagate across allocation rows and the selected Allocation
+identity survives refresh. A controlled-clock window instance also waits for
+the actual Qt timer to fire after advancing the synthetic instant across the
+dataset-zone midnight, then verifies the production reload/reconciliation
+callback. The timer scheduler itself computes midnight from
+`renderedWorkspace.calendarZone`; review caught that the first date-calculation
+correction had left a separate scheduler use of the machine zone.
+
+The new `MissedReconciliationTests` uses an in-memory synthetic schema 4
+workspace. It verifies reached-date qualification, preservation of earlier
+work until the qualifying later commitment is reached, preservation of future
+and unrelated commitments, unchanged Task/work state, transaction interruption
+rollback, stale-revision conflict behavior, retry, idempotence, no user-command
+undo entry, and no reversal of historical Missed state after later-row removal.
+This is focused service/window coverage; it does not establish MariaDB runtime
+behavior or replace the H-11 GUI check.
+
+**Focused Linux validation performed on 2026-12-15:**
+
+```text
+./scripts/environment-report.sh
+cmake --build build --parallel 2 --target TaskCompass PersistentDesktopTests MissedReconciliationTests StorageSafetyTests
+QT_QPA_PLATFORM=offscreen ./build/PersistentDesktopTests
+./build/MissedReconciliationTests
+ctest --test-dir build -R '^StorageSafetyTests$' --output-on-failure
+git diff --check
+```
+
+The environment report was generated at
+`build/validation-notes/environment-2026-12-15T075701.918849_0000-af1b048d.json`
+with build notes in `build/validation-notes/BuildNotes.md`; it reports CentOS
+Stream 9, Qt 6.10.3 and no database query. The build passed.
+`PersistentDesktopTests` passed 12/12, including the new
+production-window calendar-zone timer/startup/reload/resume case.
+`MissedReconciliationTests` passed. `StorageSafetyTests` passed 1/1. The diff
+check passed. The offscreen Qt plugin emitted its known `propagateSizeHints()`
+warnings in UI tests; those tests passed. No native database, Windows or GUI
+session was run. Previously accepted Stage E reconciliation service tests
+were not repeated.
+
+**T04.27, T04.28, T06.07 reconciliation:** focused synthetic automated
+coverage is PASS for the behaviors listed above. T04.27's production timer
+interval is tested against dataset rather than machine zone, and its actual
+timeout/reload is exercised by advancing a synthetic clock across that
+dataset boundary; startup, reload and resume hooks are tested. Actual system
+wall-clock passage, MariaDB
+persistence, process termination at every storage boundary, and recovery from
+a real fixture interruption remain unverified until the approved H-11 session
+and later applicable native validation. No operating-system clock or zone was
+changed. T09 focused Linux coverage remains partial: the 12-case desktop suite
+covers allocation identity/model refresh, Task edit propagation, repeatable
+completion gating, deadline/DST editing, calendar preferences and controller
+reconciliation; remaining production navigation, receipt/history presentation
+and integrated editor/action observations are assigned to H-01–H-10 and remain
+NOT RUN until interactive acceptance. Automated coverage does not substitute
+for those GUI observations.
+
+**Runtime-account review and approval boundary:** offline review of
+`docs/phase1.4/NativeRehearsal.md`, the preserved port 34142 fixture marker,
+saved grant evidence and `scripts/phase14/ProvisionFixture.py` found no
+previously provisioned schema 4 application runtime account. The recorded
+identities are `taskcompass_phase14_migrate` and `taskcompass_phase14_read`;
+`taskcompass_phase13_app` belongs to a separate schema 3 compatibility
+fixture. No live account inspection occurred. The application configuration
+now accepts the proposed `taskcompass_phase14_app` identity only for
+`taskcompass_phase14_test` on port 34142; focused storage safety tests verify
+rejection for other ports and development databases. No account or grant was
+created or changed.
+
+The separately requested minimum setup, if approved, is limited to Linux
+fixture port 34142, schema `taskcompass_phase14_test`, data directory
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`,
+and identity `taskcompass_phase14_app@127.0.0.1`. The exact proposed table
+privileges, justifications, secure owner-selected local prompt/optional
+Secret Service storage, pre-existing-account stop condition, grant/auth
+verification, backup evidence and no-restore/no-cleanup limits are documented
+in [Acceptance H Linux](../phase1.4/AcceptanceHLinux.md#runtime-account-proposal--approval-required).
+The runtime account must not use the migrator. No password is requested in
+conversation. Account setup requires separate explicit approval; GUI writes
+and GUI launch require a later separate approval.
+
+**Interactive preparation status:** `AcceptanceHLinux.md` contains the
+numbered H-01–H-11 scenario sequence, evaluation-clock mechanism, expected
+observations, preservation boundaries and a copyable result summary. It uses
+one planned GUI session and creates synthetic scenario records through the
+actions under review rather than requiring a separate fixture seeding session.
+However, no executable end-to-end setup wrapper has been reviewed or run, and
+the runtime account is unprovisioned. Therefore interactive acceptance is not
+ready to execute. Before seeking GUI approval, complete and review one
+operator-facing setup/launch procedure that performs only approved readiness,
+backup, grant verification and credential retrieval; confirm its no-replay
+and evidence behavior offline; then present the exact native write set,
+pre-session backup/hash requirements, checkpoint paths and recovery limits.
+Any account/grant setup remains a separate approval action. No Stage I work
+has begun.
+
+**Files changed in this update:** `CMakeLists.txt`,
+`src/desktop/persistent/PersistentTaskWindow.cpp`,
+`src/desktop/persistent/PersistentMain.cpp`,
+`src/infrastructure/storage/DatabaseConfig.cpp`,
+`tests/PersistentDesktopTests.cpp`, `tests/StorageSafetyTests.cpp`, new
+`tests/MissedReconciliationTests.cpp`,
+`docs/phase1.4/AcceptanceHLinux.md`, `docs/phase1.4/Verification.md`,
+`docs/Requirements.md` and `docs/Roadmap.md`. No schema, migration, fixture, account,
+credential or database record was changed.

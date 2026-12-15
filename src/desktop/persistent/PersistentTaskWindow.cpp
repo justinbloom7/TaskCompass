@@ -84,6 +84,7 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
      controller(new PersistentTaskController(std::move(factory), this)),
      timeZoneRules(std::make_shared<taskcompass::QtTimeZoneRules>()),
      calendarBoundaryTimer(new QTimer(this)) {
+   calendarBoundaryTimer->setObjectName("datasetCalendarBoundaryTimer");
    setWindowTitle("TaskCompass");
    resize(1100, 700);
    splitter = new QSplitter(Qt::Horizontal, this);
@@ -1156,7 +1157,7 @@ void PersistentTaskWindow::editCalendarPreferences() {
 void PersistentTaskWindow::scheduleCalendarBoundaryCheck() {
    if (!calendarBoundaryTimer || !controller->isReady() || renderedWorkspace.schemaVersion != 4) { return; }
    if (pollControlledClock) { calendarBoundaryTimer->start(1000); return; }
-   const QTimeZone zone(calendarZone);
+   const QTimeZone zone(QByteArray::fromStdString(renderedWorkspace.calendarZone));
    if (!zone.isValid()) { return; }
    const auto now = workClock();
    auto next = QDateTime::fromMSecsSinceEpoch(now, zone).date().addDays(1);

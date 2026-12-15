@@ -69,8 +69,10 @@ void DatabaseConfig::validate() const {
    const bool phase12 = databaseName == "taskcompass_phase12_test";
    const bool phase13 = databaseName == "taskcompass_phase13_test";
    const bool phase14 = databaseName == "taskcompass_phase14_test";
-   const bool allowedAccount = phase14 ? (port >= 34140 && port <= 34159
-      && (user == "taskcompass_phase14_migrate" || user == "taskcompass_phase14_read"))
+   const bool allowedAccount = phase14
+      ? ((port >= 34140 && port <= 34159
+          && (user == "taskcompass_phase14_migrate" || user == "taskcompass_phase14_read"))
+         || (port == 34142 && user == "taskcompass_phase14_app"))
       : phase13 ? (user == "taskcompass_phase13_test" || user == "taskcompass_phase13_app")
       : phase12 ? (user == "taskcompass_phase12_test" && port == 3306)
       : integration ? user == "taskcompass_test"

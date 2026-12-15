@@ -51,7 +51,11 @@ int main(int argc, char *argv[]) {
    PersistentTaskWindow window([clock]() {
       auto session = std::make_unique<PersistentTaskSession>();
       const auto config = taskcompass::DatabaseConfig::fromEnvironment();
-      if (config.user != "taskcompass_app" && config.user != "taskcompass_phase13_app") {
+      const bool approvedRuntime = config.user == "taskcompass_app"
+         || config.user == "taskcompass_phase13_app"
+         || (config.databaseName == "taskcompass_phase14_test"
+             && config.user == "taskcompass_phase14_app");
+      if (!approvedRuntime) {
          throw std::runtime_error("The desktop requires the configured TaskCompass runtime account.");
       }
       auto connection = std::make_shared<taskcompass::DatabaseConnection>(config);

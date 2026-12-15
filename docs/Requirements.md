@@ -13,8 +13,9 @@ and acceptance: Stages A–G are accepted at 65%; Stage F Steps 1–6 are
 accepted with documented validation deferrals. Stage G Steps 1–5 are accepted;
 focused Linux T08.01–T08.16 and T08.18–T08.19 passed, with T08.17 and T08.20
 deferred to Stage J. D-09 is resolved using existing schema 4 source/date
-fields without migration. The proposed Stage H desktop plan awaits separate
-implementation approval. Schema 4 is implemented for
+fields without migration. Stage H implementation is authorized and in progress;
+focused Linux desktop and synthetic Missed-reconciliation tests pass. H-01–H-11
+remain unrun pending runtime-account setup and separate GUI approval. Schema 4 is implemented for
 the accepted Stage C–E scope; R07 implementation has focused offline Linux
 coverage. The approved Stage F native attempt remains an original FAIL after
 writes due to an incorrect Context receipt-shape assertion; a separate offline

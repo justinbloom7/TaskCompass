@@ -67,6 +67,19 @@ int main(int argc, char *argv[]) {
       const taskcompass::DatabaseConfig ownerChosenEmpty{"127.0.0.1", 34142, "taskcompass_phase14_test",
                                                          "taskcompass_phase14_migrate", ""};
       ownerChosenEmpty.validate();
+      const taskcompass::DatabaseConfig isolatedApplication{"127.0.0.1", 34142, "taskcompass_phase14_test",
+                                                              "taskcompass_phase14_app", ""};
+      isolatedApplication.validate();
+      isolatedApplication.validateIdentity("taskcompass_phase14_test", "taskcompass_phase14_app@127.0.0.1");
+      auto applicationOnDevelopment = isolatedApplication;
+      applicationOnDevelopment.databaseName = "taskcompass_dev";
+      rejects([&]() { applicationOnDevelopment.validate(); });
+      auto applicationOnDefaultPort = isolatedApplication;
+      applicationOnDefaultPort.port = 3306;
+      rejects([&]() { applicationOnDefaultPort.validate(); });
+      auto applicationOnPeerFixture = isolatedApplication;
+      applicationOnPeerFixture.port = 34143;
+      rejects([&]() { applicationOnPeerFixture.validate(); });
       for (const auto &schema : {"taskcompass_dev", "unrelated", ""}) {
          rejects([&]() { isolated.validateIdentity(schema, "taskcompass_test@127.0.0.1"); });
          auto forbidden = isolated;

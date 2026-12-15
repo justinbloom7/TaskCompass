@@ -1,4 +1,5 @@
 #include "MemoryTaskRepository.h"
+#include "MemoryWorkspaceRepository.h"
 #include "desktop/persistent/PersistentTaskWindow.h"
 #include "desktop/persistent/PersistentTaskModel.h"
 #include "desktop/dialogs/DeadlineEditDialog.h"
@@ -25,7 +26,13 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QDateTime>
+#include <QTimeZone>
+#include <QSettings>
 #include <QUuid>
+#include <algorithm>
+#include <cstdlib>
+#include <vector>
 #include <atomic>
 
 namespace {
@@ -242,6 +249,145 @@ private slots:
       QTRY_VERIFY(controller.isReady() && !controller.isBusy() && controller.planning().localRevision == 2);
       QCOMPARE(QString::fromStdString(controller.planning().calendarZone), QString("Europe/Paris"));
       QVERIFY(reconciliations->load() >= 2);
+   }
+
+   void productionWindowUsesDatasetBoundaryAndReconcilesOnStartupResumeReload() {
+      QTemporaryDir settingsRoot;
+      QVERIFY(settingsRoot.isValid());
+      QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsRoot.path());
+
+      const auto now = QDateTime(QDate(2026, 12, 15), QTime(7, 30), QTimeZone("UTC")).toMSecsSinceEpoch();
+      const auto delayFor = [now](const QTimeZone &zone) {
+         const auto nextDate = QDateTime::fromMSecsSinceEpoch(now, zone).date().addDays(1);
+         const QDateTime boundary(nextDate, QTime(0, 0), zone);
+         return static_cast<int>(std::clamp<qint64>(boundary.toMSecsSinceEpoch() - now + 50,
+                                                   1000, 24LL * 60 * 60 * 1000));
+      };
+      const auto machineZone = QTimeZone::systemTimeZone();
+      const std::vector<QByteArray> candidates{"Asia/Tokyo", "America/Denver", "Pacific/Honolulu", "UTC"};
+      QByteArray datasetZone;
+      int expectedDelay = 0;
+      for (const auto &candidate : candidates) {
+         const QTimeZone zone(candidate);
+         if (zone.isValid() && candidate != machineZone.id()
+             && std::abs(delayFor(zone) - delayFor(machineZone)) > 60'000) {
+            datasetZone = candidate;
+            expectedDelay = delayFor(zone);
+            break;
+         }
+      }
+      QVERIFY2(!datasetZone.isEmpty(), "Test requires a valid dataset zone with a distinct boundary from the machine zone.");
+
+      const auto datasetId = uuid();
+      auto reconciliationCalls = std::make_shared<std::atomic<int>>(0);
+      auto rules = std::make_shared<taskcompass::QtTimeZoneRules>();
+      PersistentTaskWindow window([datasetId, datasetZone, now, reconciliationCalls, rules]() {
+         auto session = std::make_unique<PersistentTaskSession>();
+         auto repository = std::make_unique<MemoryWorkspaceRepository>();
+         repository->snapshot.schemaVersion = 4;
+         repository->snapshot.calendarZone = datasetZone.toStdString();
+         taskcompass::Task sharedTask;
+         sharedTask.id = uuid(); sharedTask.datasetId = datasetId; sharedTask.title = "Before edit";
+         sharedTask.status = taskcompass::TaskStatus::ACTIVE;
+         sharedTask.createdAt = sharedTask.updatedAt = 1000; sharedTask.localRevision = 1;
+         repository->snapshot.tasks.push_back(sharedTask);
+         taskcompass::Allocation first;
+         first.id = uuid(); first.datasetId = datasetId; first.taskId = sharedTask.id;
+         first.status = taskcompass::AllocationStatus::ALLOCATED; first.scheduledDate = "2026-12-15";
+         first.createdAt = first.updatedAt = 1000; first.localRevision = 1;
+         auto second = first; second.id = uuid(); second.scheduledDate = "2026-12-16";
+         repository->snapshot.allocations = {first, second};
+         auto *repositoryPointer = repository.get();
+         session->workspaceRepository = std::move(repository);
+         session->timeZoneRules = rules;
+         session->commands = std::make_unique<taskcompass::CommandService>(
+            *repositoryPointer, datasetId, [now]() { return now; }, uuid, rules.get());
+         session->datasetId = datasetId;
+         session->reconcileCurrentDay = [reconciliationCalls]() { ++*reconciliationCalls; };
+         return session;
+      }, nullptr, [now]() { return now; });
+      window.show();
+
+      auto *timer = window.findChild<QTimer *>("datasetCalendarBoundaryTimer");
+      QVERIFY(timer);
+      auto *controller = window.findChild<PersistentTaskController *>();
+      QVERIFY(controller);
+      QTRY_VERIFY(controller->isReady());
+      QTRY_VERIFY(timer->isActive());
+      QCOMPARE(timer->interval(), expectedDelay);
+      QCOMPARE(reconciliationCalls->load(), 1); // Initial session load/startup.
+      auto *table = window.findChild<QTableView *>();
+      QVERIFY(table);
+      QCOMPARE(table->model()->rowCount(), 2);
+      QCOMPARE(controller->tasks().size(), std::size_t(1));
+      QString selectedAllocationId;
+      for (int row = 0; row < table->model()->rowCount(); ++row) {
+         const auto index = table->model()->index(row, 0);
+         if (index.data(PersistentTaskModel::ALLOCATION_ID_ROLE).isValid()) {
+            selectedAllocationId = index.data(PersistentTaskModel::ALLOCATION_ID_ROLE).toString();
+         }
+      }
+      QVERIFY(!selectedAllocationId.isEmpty());
+      for (int row = 0; row < table->model()->rowCount(); ++row) {
+         if (table->model()->index(row, 0).data(PersistentTaskModel::ALLOCATION_ID_ROLE).toString() == selectedAllocationId) {
+            table->selectRow(row);
+            break;
+         }
+      }
+      taskcompass::TaskCommand edit;
+      edit.operation = taskcompass::TaskOperation::EDIT;
+      edit.taskId = controller->tasks().front().id;
+      edit.expectedRevision = controller->tasks().front().localRevision;
+      edit.title = "After edit";
+      controller->execute(edit);
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy()
+                  && controller->tasks().front().title == "After edit");
+      QCOMPARE(table->model()->rowCount(), 2);
+      for (int row = 0; row < table->model()->rowCount(); ++row) {
+         QCOMPARE(table->model()->index(row, 0).data().toString(), QString("After edit"));
+      }
+      QCOMPARE(table->currentIndex().data(PersistentTaskModel::ALLOCATION_ID_ROLE).toString(), selectedAllocationId);
+
+      controller->reload();
+      QTRY_COMPARE(reconciliationCalls->load(), 3); // Explicit reload after resume/recovery.
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy());
+      Q_EMIT qApp->applicationStateChanged(Qt::ApplicationInactive);
+      Q_EMIT qApp->applicationStateChanged(Qt::ApplicationActive);
+      QTRY_COMPARE(reconciliationCalls->load(), 4); // Platform resume/reactivation hook.
+      window.close();
+
+      const QTimeZone zone(datasetZone);
+      const auto boundaryDate = QDateTime::fromMSecsSinceEpoch(now, zone).date().addDays(1);
+      const QDateTime boundary(boundaryDate, QTime(0, 0), zone);
+      QVERIFY(boundary.isValid());
+      auto controlledNow = std::make_shared<std::atomic<qint64>>(boundary.toMSecsSinceEpoch() - 1500);
+      auto boundaryCalls = std::make_shared<std::atomic<int>>(0);
+      PersistentTaskWindow boundaryWindow([datasetId, datasetZone, controlledNow, boundaryCalls, rules]() {
+         auto session = std::make_unique<PersistentTaskSession>();
+         auto repository = std::make_unique<MemoryWorkspaceRepository>();
+         repository->snapshot.schemaVersion = 4;
+         repository->snapshot.calendarZone = datasetZone.toStdString();
+         auto *repositoryPointer = repository.get();
+         session->workspaceRepository = std::move(repository);
+         session->timeZoneRules = rules;
+         session->commands = std::make_unique<taskcompass::CommandService>(
+            *repositoryPointer, datasetId,
+            [controlledNow]() { return controlledNow->load(); }, uuid, rules.get());
+         session->datasetId = datasetId;
+         session->reconcileCurrentDay = [boundaryCalls]() { ++*boundaryCalls; };
+         return session;
+      }, nullptr, [controlledNow]() { return controlledNow->load(); }, true);
+      boundaryWindow.show();
+      auto *boundaryController = boundaryWindow.findChild<PersistentTaskController *>();
+      auto *boundaryTimer = boundaryWindow.findChild<QTimer *>("datasetCalendarBoundaryTimer");
+      QVERIFY(boundaryController);
+      QVERIFY(boundaryTimer);
+      QTRY_VERIFY(boundaryController->isReady());
+      QTRY_COMPARE(boundaryCalls->load(), 1);
+      QCOMPARE(boundaryTimer->interval(), 1000);
+      controlledNow->store(boundary.toMSecsSinceEpoch() + 1);
+      QTRY_COMPARE_WITH_TIMEOUT(boundaryCalls->load(), 2, 2500);
+      boundaryWindow.close();
    }
 
    void controllerFailureAndShutdown() {
