@@ -28,8 +28,10 @@ failures/recovery history are recorded at the end of this document. Stage E is
 formally accepted. Stage F remains accepted with its documented R07/T07
 validation deferrals; its original native FAIL and separate offline
 reconciliation PASS are preserved. Stage G is formally accepted at 65% total
-accepted progress. Stage H has a proposed plan below and awaits separate owner
-approval; no Stage H implementation has started. Later-stage Windows
+accepted progress. Stage H implementation and focused Linux validation are
+underway following owner approval; H-01–H-11 remain NOT RUN, and interactive
+preparation is BLOCKED on confirming an existing authorized least-privilege
+runtime identity for the isolated schema 4 fixture. Later-stage Windows
 validation remains on the approved schedule.
 The approved design is frozen in the
 [specification](../phase1.4/Specification.md) and
@@ -7644,3 +7646,111 @@ steps above. This request is limited to source implementation, documentation and
 focused Linux automated testing. The consolidated Linux interactive GUI
 acceptance and any protected database operation will have their own explicit
 review checkpoint. No Stage H work begins until the owner approves this plan.
+
+### Stage H implementation progress — 2026-12-14
+
+**Current status:** The owner approved Stage H Steps 1–7 for implementation,
+focused Linux automation and interactive acceptance preparation. Implementation
+and focused validation are complete for this authorized checkpoint. H-01–H-11
+have not been run; the interactive session and any associated native database
+access still require separate approval. Stage H is not accepted. Accepted
+Milestone 1.4 progress remains **65%**; Stage H's acceptance target remains 75%.
+
+**Implemented:** The schema 4 persistent desktop now presents allocations as
+distinct rows under stable Task identity, restores allocation selection across
+refreshes, propagates Task edits across representations and scopes allocation
+edits to the selected row. It retains task-deduplicated organizational counts
+and the existing organizational navigation/capture behavior. The desktop adds
+allocation create/edit, schedule/reschedule, unallocate/cancel, Done for Now,
+consumable completion/reopen, Work History, mixed undo/redo, deadline editing,
+DatasetPlanning Calendar Preferences and advisory Context capacity. Repeatable
+tasks cannot be completed through the consumable action. The deadline editor
+provides date-only, floating and fixed modes, filtered IANA zone selection and
+DST gap/fold feedback. Existing D-08 allocation reuse semantics are used when
+an explicitly requested allocation is added.
+
+Missed reconciliation uses the persisted dataset calendar zone and the
+existing authoritative allocation state. It runs at application startup,
+resume/reload, user-operation boundaries and calendar-boundary timer events;
+the owner-controlled evaluation clock supports deterministic boundary testing.
+No last-processed marker, schema field or migration was introduced. Reconciliation
+remains automatic and separate from user-command undo/redo.
+
+The final review caught and corrected a boundary-selection defect before any
+GUI or database execution: the timer initially used the machine-local display
+zone. It now schedules the boundary using `renderedWorkspace.calendarZone`,
+which is the persisted dataset zone. The focused desktop test covers controller
+reconciliation invocation and zone-save reload behavior, but the timer's actual
+cross-zone boundary firing remains NOT RUN and is an outstanding automated
+coverage item; the GUI H-11 check alone will not replace it.
+
+**Focused Linux validation performed:**
+
+```text
+cmake --build build --parallel 2 --target TaskCompass PersistentDesktopTests AllocationCreateCommandTests
+QT_QPA_PLATFORM=offscreen ./build/PersistentDesktopTests
+./build/AllocationCreateCommandTests
+git diff --check
+```
+
+The final focused build compiled and linked the corrected `PersistentTaskWindow`
+and reported success. The focused `PersistentDesktopTests` run passed 11/11
+tests, including schema 4 allocation
+identity/model behavior, repeatable completion gating, deadline/DST behavior,
+shared Calendar Preferences, controller reconciliation and selection/actions.
+`AllocationCreateCommandTests` passed deterministic reuse, intentional multiple
+commitments, unchanged Task identity, receipt and conflict/no-partial-write
+checks. `git diff --check` passed. The offscreen Qt plugin emitted its known
+`propagateSizeHints()` warnings in the task-actions test; the test passed.
+Earlier focused build iterations caught and corrected a chrono conversion,
+QtTimeZoneRules link dependency, missing includes and test-oracle expectation
+errors. No broad regression suite, native database test, Windows test or GUI
+acceptance was run.
+
+**Files changed for Stage H:** `CMakeLists.txt`; `src/application/AllocationCommand.h`,
+`CommandService.cpp`, `TaskCommand.h`; `src/desktop/persistent/PersistentMain.cpp`,
+`PersistentTaskController.cpp/.h`, `PersistentTaskFilter.cpp`,
+`PersistentTaskModel.cpp/.h`, `PersistentTaskSession.h`,
+`PersistentTaskWindow.cpp/.h`; new `src/desktop/dialogs/AllocationEditDialog.cpp/.h`,
+`CalendarPreferencesDialog.cpp/.h`, `DeadlineEditDialog.cpp/.h`; new
+`tests/AllocationCreateCommandTests.cpp`; `tests/PersistentDesktopTests.cpp`;
+`docs/Interactions.md`, `docs/Roadmap.md`, `docs/phase1.4/AcceptanceHLinux.md`
+and `docs/phase1.4/Verification.md`. No database schema or migration changed.
+
+**T09 and H coverage reconciliation:** The focused automated results above
+support portions of T09.01–T09.20, but they do not establish the complete
+acceptance of those IDs. In particular, organizational navigation preservation,
+task-deduplicated counts under real multi-allocation data, production database
+receipt/history display, preferences against persisted data, and all editor/action
+flows remain for the GUI checkpoint. H-01–H-11 are all NOT RUN. T04.27/T04.28
+and T06.07 still require focused automated confirmation of the complete
+production calendar-boundary, interruption, stale-revision and idempotence
+path; the controller callback and timer wiring alone do not mark those
+requirements PASS. Existing Stage F deferrals remain assigned to their accepted
+future checkpoints. T08.17/.20 remain deferred to Stage J. No previously
+accepted Stage C–G validation was repeated.
+
+**Interactive acceptance preparation and blocker:** The numbered H-01–H-11
+Linux checklist and owner-controlled evaluation clock are prepared in
+`docs/phase1.4/AcceptanceHLinux.md`. The complete execution command, deterministic
+fixture seeding and GUI run are not ready: the application deliberately accepts
+only `taskcompass_app` or `taskcompass_phase13_app`, while the known isolated
+Stage E fixture identities are a migrator and reader. The reader is not writable,
+and the migrator must not be used as the application runtime. No already
+authorized least-privilege runtime identity and reusable protected credential
+for the isolated schema 4 fixture has been confirmed. This work did not access
+the fixture or change credentials, accounts or grants. Before requesting GUI
+execution approval, the owner must identify an existing authorized runtime
+identity/credential or separately authorize a concrete least-privilege setup;
+the actual credential must stay in the approved local protected store and must
+never be sent through conversation. No development/user database is an
+acceptable substitute.
+
+**Remaining completion criteria:** Complete focused deterministic automated
+coverage for the production Missed reconciliation lifecycle and remaining T09
+acceptance gaps; resolve isolated runtime-account readiness without violating
+the database credential policy; then present the fully reviewed setup and
+request separate approval for one consolidated Linux H-01–H-11 GUI session and
+any precisely scoped native database writes it requires. Record every result
+as PASS, FAIL, NOT RUN or BLOCKED without upgrading unexecuted checks. Preserve
+all existing fixtures, backups, credentials, checkpoints and evidence.

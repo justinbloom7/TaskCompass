@@ -10,6 +10,10 @@
 #include "desktop/models/OrganizationTreeModel.h"
 #include "desktop/dialogs/OrganizationEditDialog.h"
 #include "desktop/dialogs/OrganizationMoveDialog.h"
+#include "desktop/dialogs/DeadlineEditDialog.h"
+#include "desktop/dialogs/AllocationEditDialog.h"
+#include "desktop/dialogs/CalendarPreferencesDialog.h"
+#include "infrastructure/calendar/QtTimeZoneRules.h"
 
 #include <QAction>
 #include <QCheckBox>
@@ -33,14 +37,19 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <QDateEdit>
+#include <QTimeEdit>
+#include <QApplication>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
 #include <QComboBox>
+#include <QRegularExpressionValidator>
+#include <QTimer>
 #include <QPushButton>
 #include <QMenu>
 #include <algorithm>
+#include <limits>
 
 namespace {
 QString subtreeImpact(const taskcompass::WorkspaceSnapshot &snapshot, const taskcompass::OrganizationKey &root) {
@@ -67,11 +76,14 @@ QString subtreeImpact(const taskcompass::WorkspaceSnapshot &snapshot, const task
 }
 
 PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFactory factory, QWidget *parent,
-                                           taskcompass::CommandService::Clock clock)
+                                           taskcompass::CommandService::Clock clock, bool controlledClock)
    : QMainWindow(parent), settings(QSettings::IniFormat, QSettings::UserScope, "TaskCompass", "Desktop"),
      workClock(clock ? std::move(clock) : [] { return QDateTime::currentMSecsSinceEpoch(); }),
+     pollControlledClock(controlledClock),
      calendarZone(settings.value("calendarZone", QTimeZone::systemTimeZoneId()).toByteArray()),
-     controller(new PersistentTaskController(std::move(factory), this)) {
+     controller(new PersistentTaskController(std::move(factory), this)),
+     timeZoneRules(std::make_shared<taskcompass::QtTimeZoneRules>()),
+     calendarBoundaryTimer(new QTimer(this)) {
    setWindowTitle("TaskCompass");
    resize(1100, 700);
    splitter = new QSplitter(Qt::Horizontal, this);
@@ -128,14 +140,14 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
    table->horizontalHeader()->setStretchLastSection(true);
    auto *header = table->horizontalHeader();
-   header->moveSection(header->visualIndex(PersistentTaskModel::DONE_TODAY_COLUMN), 1);
+   header->moveSection(header->visualIndex(PersistentTaskModel::DONE_FOR_NOW_COLUMN), 1);
    header->moveSection(header->visualIndex(PersistentTaskModel::DUE_DATE_COLUMN), 3);
    header->moveSection(header->visualIndex(PersistentTaskModel::ALLOCATION_COLUMN), 4);
    header->moveSection(header->visualIndex(PersistentTaskModel::TYPE_COLUMN), 5);
    table->setColumnWidth(0, 300);
    table->setColumnHidden(PersistentTaskModel::CONTEXT_COLUMN, true);
    table->setColumnHidden(PersistentTaskModel::PRIORITY_COLUMN, true);
-   table->setColumnHidden(PersistentTaskModel::DONE_TODAY_COLUMN, true);
+   table->setColumnHidden(PersistentTaskModel::DONE_FOR_NOW_COLUMN, true);
    table->setColumnHidden(PersistentTaskModel::DUE_DATE_COLUMN, true);
    table->setColumnHidden(PersistentTaskModel::ALLOCATION_COLUMN, true);
    table->setColumnHidden(PersistentTaskModel::TYPE_COLUMN, true);
@@ -187,8 +199,24 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
       }
    });
    completeAction->setObjectName("completeTaskAction");
-   dispositionAction = taskMenu->addAction("Done for Today", this, [this] { if (const auto task = selectedTask()) { setDoneToday(QString::fromStdString(task->id)); } });
-   dispositionAction->setObjectName("todayDispositionAction");
+   dispositionAction = taskMenu->addAction("Done for Now", this, [this] {
+      if (const auto task = selectedTask()) {
+         if (const auto *allocation = selectedAllocation()) {
+            setDoneForNow(QString::fromStdString(task->id), QString::fromStdString(allocation->id));
+         }
+      }
+   });
+   dispositionAction->setObjectName("doneForNowAction");
+   allocationCreateAction = taskMenu->addAction("Add Allocation...", this, &PersistentTaskWindow::createAllocation);
+   allocationCreateAction->setObjectName("createAllocationAction");
+   allocationEditAction = taskMenu->addAction("Edit Selected Allocation...", this, &PersistentTaskWindow::editSelectedAllocation);
+   allocationEditAction->setObjectName("editAllocationAction");
+   allocationScheduleAction = taskMenu->addAction("Schedule / Reschedule...", this, &PersistentTaskWindow::scheduleSelectedAllocation);
+   allocationScheduleAction->setObjectName("scheduleAllocationAction");
+   allocationUnallocateAction = taskMenu->addAction("Unallocate Selected Commitment", this, &PersistentTaskWindow::unallocateSelectedAllocation);
+   allocationUnallocateAction->setObjectName("unallocateAllocationAction");
+   allocationCancelAction = taskMenu->addAction("Cancel Selected Commitment", this, &PersistentTaskWindow::cancelSelectedAllocation);
+   allocationCancelAction->setObjectName("cancelAllocationAction");
    workHistoryAction = taskMenu->addAction("Work History...", this, [this] {
       if (const auto task = selectedTask()) { showWorkHistory(*task); }
    });
@@ -209,6 +237,8 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
                                           {"Move Later...", Operation::MOVE_DOWN}}) {
       contexts->addAction(label, this, [this, operation]() { changeContext(operation); });
    }
+   contextCapacityAction = contexts->addAction("Set Advisory Capacity...", this, [this]() { changeContext(Operation::SET_CAPACITY); });
+   contextCapacityAction->setObjectName("contextCapacityAction");
    auto *organize = menuBar()->addMenu("&Organize");
    for (const auto kind : {taskcompass::OrganizationKind::PILLAR, taskcompass::OrganizationKind::PROJECT, taskcompass::OrganizationKind::OBJECTIVE}) {
       const QString name = kind == taskcompass::OrganizationKind::PILLAR ? "Pillar" : kind == taskcompass::OrganizationKind::PROJECT ? "Project" : "Objective";
@@ -279,8 +309,9 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    connect(controller, &PersistentTaskController::commitResolved, this, [this](const QString &message) {
       statusBar()->showMessage(message);
    });
-   calendarZoneAction = view->addAction("Calendar Time Zone...", this, &PersistentTaskWindow::chooseCalendarZone);
-   calendarZoneAction->setObjectName("calendarZoneAction");
+   calendarPreferencesAction = view->addAction("Calendar Preferences...", this, &PersistentTaskWindow::editCalendarPreferences);
+   calendarPreferencesAction->setObjectName("calendarPreferencesAction");
+   calendarZoneAction = calendarPreferencesAction; // Keep the historical member name as an internal compatibility alias.
    auto *help = menuBar()->addMenu("&Help");
    help->addAction("&About", QKeySequence("F1"), this, [this]() {
       QMessageBox::about(this, "TaskCompass", "Persistent tasks and organization.\nGPL-3.0-or-later.\nSession undo does not survive restart.\nPlanning and synchronization are deferred.");
@@ -321,14 +352,22 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    connect(navigationMode, &QComboBox::currentIndexChanged, this, [this](int) { rebuildNavigation(); updateScope(); refresh(); });
    connect(navigation->selectionModel(), &QItemSelectionModel::currentChanged, this, [this]() { updateScope(); refresh(); });
    connect(table, &QTableView::doubleClicked, this, [this](const QModelIndex &index) {
-      if (index.column() != PersistentTaskModel::STATUS_COLUMN && index.column() != PersistentTaskModel::DONE_TODAY_COLUMN) {
+      if (index.column() != PersistentTaskModel::STATUS_COLUMN && index.column() != PersistentTaskModel::DONE_FOR_NOW_COLUMN) {
          editTask(false);
       }
    });
-   connect(model, &PersistentTaskModel::doneTodayRequested, this, &PersistentTaskWindow::setDoneToday);
+   connect(model, &PersistentTaskModel::doneForNowRequested, this, &PersistentTaskWindow::setDoneForNow);
    connect(model, &PersistentTaskModel::completionRequested, this, &PersistentTaskWindow::setCompleted);
    connect(table->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this]() { refresh(); });
    connect(controller, &PersistentTaskController::changed, this, &PersistentTaskWindow::refresh);
+   calendarBoundaryTimer->setSingleShot(true);
+   connect(calendarBoundaryTimer, &QTimer::timeout, this, [this]() {
+      if (controller->isReady() && !controller->isBusy()) { controller->reload(); }
+      scheduleCalendarBoundaryCheck();
+   });
+   connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+      if (state == Qt::ApplicationActive && controller->isReady() && !controller->isBusy()) { controller->reload(); }
+   });
    connect(controller, &PersistentTaskController::failed, this, [this](const QString &message) {
       QMessageBox::warning(this, "TaskCompass database/validation error", message + "\nUse View → Reload after resolving the problem.");
    });
@@ -348,29 +387,48 @@ std::optional<taskcompass::Task> PersistentTaskWindow::selectedTask() const {
    return model->taskAt(index.row());
 }
 
+const taskcompass::Allocation *PersistentTaskWindow::selectedAllocation() const {
+   const auto index = proxy->mapToSource(table->currentIndex());
+   return index.isValid() ? model->allocationAt(index.row()) : nullptr;
+}
+
 void PersistentTaskWindow::refresh() {
    // Avoid resetting selection merely because the worker became busy or a filter changed.
    const auto selected = selectedTask();
+   const QString selectedTaskId = selected ? QString::fromStdString(selected->id) : QString();
+   const auto *currentAllocation = selectedAllocation();
+   const QString selectedAllocationId = currentAllocation ? QString::fromStdString(currentAllocation->id) : QString();
    if (controller->isReady() && (!navigationRestored || controller->workspace() != renderedWorkspace)) {
       const QSignalBlocker block(table->selectionModel());
       const bool enableGrouping = renderedWorkspace.schemaVersion != 3 && controller->workspace().schemaVersion == 3;
       renderedWorkspace = controller->workspace();
       model->replaceWorkspace(renderedWorkspace);
       rebuildTaskGroups();
-      table->setColumnHidden(PersistentTaskModel::CONTEXT_COLUMN, renderedWorkspace.schemaVersion != 3);
-      table->setColumnHidden(PersistentTaskModel::PRIORITY_COLUMN, renderedWorkspace.schemaVersion != 3);
-      table->setColumnHidden(PersistentTaskModel::DONE_TODAY_COLUMN, renderedWorkspace.schemaVersion != 3);
-      table->setColumnHidden(PersistentTaskModel::DUE_DATE_COLUMN, renderedWorkspace.schemaVersion != 3);
-      table->setColumnHidden(PersistentTaskModel::ALLOCATION_COLUMN, renderedWorkspace.schemaVersion != 3);
-      table->setColumnHidden(PersistentTaskModel::TYPE_COLUMN, renderedWorkspace.schemaVersion != 3);
+      const bool schema3OrNewer = renderedWorkspace.schemaVersion >= 3;
+      table->setColumnHidden(PersistentTaskModel::CONTEXT_COLUMN, !schema3OrNewer);
+      table->setColumnHidden(PersistentTaskModel::PRIORITY_COLUMN, !schema3OrNewer);
+      table->setColumnHidden(PersistentTaskModel::DONE_FOR_NOW_COLUMN, renderedWorkspace.schemaVersion != 4);
+      table->setColumnHidden(PersistentTaskModel::DUE_DATE_COLUMN, !schema3OrNewer);
+      table->setColumnHidden(PersistentTaskModel::ALLOCATION_COLUMN, !schema3OrNewer);
+      table->setColumnHidden(PersistentTaskModel::TYPE_COLUMN, !schema3OrNewer);
       if (enableGrouping) { table->sortByColumn(PersistentTaskModel::CONTEXT_COLUMN, Qt::AscendingOrder); }
       rebuildNavigation(); updateScope();
+      int exactRow = -1;
+      int fallbackRow = -1;
       for (int row = 0; row < model->rowCount(); ++row) {
-         if (selected && model->taskAt(row).id == selected->id) {
-            const auto visible = proxy->mapFromSource(model->index(row, 0));
-            if (visible.isValid()) {
-               table->selectRow(visible.row());
-            }
+         const auto *allocation = model->allocationAt(row);
+         const bool sameTask = !selectedTaskId.isEmpty()
+            && QString::fromStdString(model->taskAt(row).id) == selectedTaskId;
+         if (!selectedAllocationId.isEmpty() && allocation
+             && allocation->id == selectedAllocationId.toStdString()) { exactRow = row; break; }
+         if (sameTask && fallbackRow < 0) { fallbackRow = row; }
+         if (sameTask && allocation && taskcompass::isOngoing(*allocation)) { fallbackRow = row; }
+      }
+      const int restoreRow = exactRow >= 0 ? exactRow : fallbackRow;
+      if (restoreRow >= 0) {
+         const auto visible = proxy->mapFromSource(model->index(restoreRow, 0));
+         if (visible.isValid()) {
+            table->selectRow(visible.row());
          }
       }
    }
@@ -378,18 +436,28 @@ void PersistentTaskWindow::refresh() {
    const auto task = selectedTask();
    model->setWritable(enabled);
    organizationModel->setReparentingEnabled(enabled && navigationMode->currentIndex() == 0);
-   const bool contextsEnabled = enabled && renderedWorkspace.schemaVersion == 3;
+   const bool schema4 = renderedWorkspace.schemaVersion == 4;
+   const bool contextsEnabled = enabled && renderedWorkspace.schemaVersion >= 3;
    contextMenuAction->setEnabled(contextsEnabled);
-   calendarZoneAction->setEnabled(contextsEnabled);
-   if (contextsEnabled && currentWorkDay() && !settings.contains("calendarZone")) {
-      settings.setValue("calendarZone", calendarZone);
-      settings.sync();
-   }
-   dispositionAction->setEnabled(contextsEnabled && task && task->status == taskcompass::TaskStatus::ACTIVE);
+   contextCapacityAction->setEnabled(enabled && schema4 && !taskcompass::orderedContexts(renderedWorkspace, false).empty());
+   calendarPreferencesAction->setEnabled(enabled && schema4 && controller->planning().localRevision > 0);
+   if (schema4 && !renderedWorkspace.calendarZone.empty()) { calendarZone = QByteArray::fromStdString(renderedWorkspace.calendarZone); }
+   const auto *allocation = selectedAllocation();
+   dispositionAction->setEnabled(enabled && schema4 && task && allocation
+      && task->status == taskcompass::TaskStatus::ACTIVE && taskcompass::isOngoing(*allocation));
+   allocationCreateAction->setEnabled(enabled && schema4 && task && task->status == taskcompass::TaskStatus::ACTIVE);
+   allocationEditAction->setEnabled(enabled && schema4 && allocation && task && task->status == taskcompass::TaskStatus::ACTIVE
+      && taskcompass::isOngoing(*allocation));
+   allocationScheduleAction->setEnabled(enabled && schema4 && allocation && task && task->status == taskcompass::TaskStatus::ACTIVE
+      && (taskcompass::isOngoing(*allocation) || allocation->status == taskcompass::AllocationStatus::MISSED));
+   allocationUnallocateAction->setEnabled(enabled && schema4 && allocation && task && task->status == taskcompass::TaskStatus::ACTIVE
+      && taskcompass::isOngoing(*allocation));
+   allocationCancelAction->setEnabled(enabled && schema4 && allocation && task && task->status == taskcompass::TaskStatus::ACTIVE
+      && allocation->status == taskcompass::AllocationStatus::ALLOCATED && allocation->scheduledDate.has_value());
    workHistoryAction->setEnabled(contextsEnabled && task.has_value());
    groupByContextAction->setEnabled(contextsEnabled);
-   assignContextAction->setEnabled(contextsEnabled && task.has_value());
-   priorityAction->setEnabled(contextsEnabled && task.has_value());
+   assignContextAction->setEnabled(contextsEnabled && !schema4 && task.has_value());
+   priorityAction->setEnabled(contextsEnabled && !schema4 && task.has_value());
    newAction->setEnabled(enabled);
    editAction->setEnabled(enabled && task.has_value());
    completeAction->setEnabled(enabled && task && task->type == taskcompass::TaskType::CONSUMABLE);
@@ -416,8 +484,11 @@ void PersistentTaskWindow::refresh() {
    }
    updateTaskOrdering();
    statusBar()->showMessage(controller->isBusy() ? "Working..." : enabled
-                            ? QString("%1 visible of %2 tasks — changes persist immediately").arg(proxy->rowCount()).arg(model->rowCount())
+                            ? (schema4 ? QString("%1 visible allocation rows across %2 tasks — changes persist immediately")
+                                  .arg(proxy->rowCount()).arg(controller->tasks().size())
+                                  : QString("%1 visible of %2 tasks — changes persist immediately").arg(proxy->rowCount()).arg(model->rowCount()))
                             : "Database unavailable — resolve the error, then Reload");
+   scheduleCalendarBoundaryCheck();
 }
 
 void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::TaskOwner> initialOwner) {
@@ -478,7 +549,74 @@ void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::Task
    dueDate->setCalendarPopup(true);
    dueDate->setDisplayFormat("yyyy-MM-dd");
    dueDate->setDateRange(QDate(1000, 1, 1), QDate(9999, 12, 31));
-   if (snapshot.schemaVersion == 3) {
+   std::optional<taskcompass::Deadline> editedDeadline;
+   QPushButton *deadlineButton = nullptr;
+   QComboBox *initialAllocationContext = nullptr;
+   QCheckBox *initialAllocationSchedule = nullptr;
+   QDateEdit *initialAllocationDate = nullptr;
+   if (snapshot.schemaVersion == 4) {
+      type->setCurrentIndex(original && original->type == taskcompass::TaskType::REPEATABLE ? 1 : 0);
+      type->setEnabled(!original || original->status == taskcompass::TaskStatus::ACTIVE);
+      auto current = taskcompass::Deadline{};
+      if (original) {
+         if (original->dueDate) { current.dueDate = taskcompass::parseWorkDate(*original->dueDate); }
+         if (original->dueTime) { current.dueTime = taskcompass::parseTimeOfDay(*original->dueTime); }
+         current.dueTimeMode = original->dueTimeMode;
+         current.dueTimeZone = original->dueTimeZone;
+      }
+      editedDeadline = current;
+      deadlineButton = new QPushButton("Edit Deadline…", &dialog);
+      auto *deadlineSummary = new QLabel(&dialog);
+      deadlineSummary->setObjectName("deadlineSummary");
+      auto updateDeadline = [this, deadlineSummary, &editedDeadline]() {
+         if (!editedDeadline || !editedDeadline->dueDate) { deadlineSummary->setText("No deadline"); return; }
+         auto displayDate = *editedDeadline->dueDate;
+         auto displayTime = editedDeadline->dueTime;
+         if (displayTime && editedDeadline->dueTimeMode == taskcompass::DueTimeMode::FIXED
+             && editedDeadline->dueTimeZone && timeZoneRules) {
+            const auto local = taskcompass::civilAt(*timeZoneRules, *editedDeadline->dueTimeZone,
+               taskcompass::joinUtc({*editedDeadline->dueDate, *displayTime}));
+            displayDate = local.date;
+            displayTime = local.time;
+         }
+         QString value = QString::fromStdString(taskcompass::formatWorkDate(displayDate));
+         if (displayTime) {
+            value += " " + QString::fromStdString(taskcompass::formatTimeOfDay(*displayTime));
+            value += editedDeadline->dueTimeMode == taskcompass::DueTimeMode::FLOATING ? " (floating)" : " (fixed)";
+            if (editedDeadline->dueTimeZone) { value += " · " + QString::fromStdString(*editedDeadline->dueTimeZone); }
+         } else { value += " (date only)"; }
+         deadlineSummary->setText(value);
+      };
+      connect(deadlineButton, &QPushButton::clicked, &dialog, [this, &dialog, &editedDeadline, updateDeadline]() {
+         const auto initial = *editedDeadline;
+         DeadlineEditDialog editor(initial, controller->workspace().calendarZone, timeZoneRules, &dialog);
+         if (editor.exec() == QDialog::Accepted && editor.value()) { editedDeadline = *editor.value(); updateDeadline(); }
+      });
+      form->addRow("Task type", type);
+      form->addRow("Deadline", deadlineSummary);
+      form->addRow(deadlineButton);
+      updateDeadline();
+      if (create) {
+         initialAllocationContext = new QComboBox(&dialog);
+         initialAllocationContext->setObjectName("initialAllocationContext");
+         initialAllocationContext->addItem("No context", QString());
+         for (const auto &item : snapshot.contexts) {
+            if (!item.deletedAt) { initialAllocationContext->addItem(QString::fromStdString(item.name), QString::fromStdString(item.id)); }
+         }
+         initialAllocationSchedule = new QCheckBox("Schedule on a specific date", &dialog);
+         initialAllocationSchedule->setObjectName("initialAllocationScheduled");
+         initialAllocationDate = new QDateEdit(&dialog);
+         initialAllocationDate->setObjectName("initialAllocationDate");
+         initialAllocationDate->setCalendarPopup(true);
+         initialAllocationDate->setDisplayFormat("yyyy-MM-dd");
+         initialAllocationDate->setDateRange(QDate(1000, 1, 1), QDate(9999, 12, 31));
+         if (const auto day = currentWorkDay()) { initialAllocationDate->setDate(QDate::fromString(QString::fromStdString(day->date), Qt::ISODate)); }
+         initialAllocationDate->setEnabled(false);
+         connect(initialAllocationSchedule, &QCheckBox::toggled, initialAllocationDate, &QWidget::setEnabled);
+         form->addRow("Initial allocation context", initialAllocationContext);
+         form->addRow(initialAllocationSchedule, initialAllocationDate);
+      }
+   } else if (snapshot.schemaVersion == 3) {
       type->setCurrentIndex(original && original->type == taskcompass::TaskType::REPEATABLE ? 1 : 0);
       type->setEnabled(!original || original->status == taskcompass::TaskStatus::ACTIVE);
       const auto today = currentWorkDay();
@@ -520,6 +658,17 @@ void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::Task
       command.dueDateChange.emplace(hasDueDate->isChecked()
          ? std::optional(dueDate->date().toString(Qt::ISODate).toStdString()) : std::nullopt);
    }
+   if (snapshot.schemaVersion == 4) {
+      command.typeChange = type->currentIndex() == 1 ? taskcompass::TaskType::REPEATABLE : taskcompass::TaskType::CONSUMABLE;
+      command.deadlineChange = *editedDeadline;
+      if (create) {
+         command.initialContextId = initialAllocationContext && !initialAllocationContext->currentData().toString().isEmpty()
+            ? std::optional(initialAllocationContext->currentData().toString().toStdString()) : std::optional<std::string>{};
+         if (initialAllocationSchedule && initialAllocationSchedule->isChecked() && initialAllocationDate) {
+            command.initialScheduledDate = initialAllocationDate->date().toString(Qt::ISODate).toStdString();
+         }
+      }
+   }
    if (create || owner != original->owner) {
       command.ownerChange = owner;
       if (owner.kind != taskcompass::TaskOwnerKind::INDEPENDENT || (!create && original->owner != owner)) {
@@ -542,10 +691,10 @@ void PersistentTaskWindow::setCompleted(const QString &id, bool completed) {
       if (task.id == id.toStdString()) {
          taskcompass::TaskCommand command{completed ? taskcompass::TaskOperation::COMPLETE : taskcompass::TaskOperation::REOPEN,
                                          task.id, task.localRevision, {}, {}};
-         if (renderedWorkspace.schemaVersion == 3) {
+         if (renderedWorkspace.schemaVersion >= 3) {
             command.workDay = currentWorkDay();
             if (!command.workDay) {
-               QMessageBox::information(this, "Calendar Time Zone", "Choose a valid zone under View → Calendar Time Zone.");
+               QMessageBox::information(this, "Calendar Preferences", "Choose a valid dataset calendar zone under View → Calendar Preferences.");
                return;
             }
          }
@@ -749,7 +898,7 @@ void PersistentTaskWindow::changeContext(taskcompass::ContextOperation operation
    }
    QString oldName;
    bool confirmed = false;
-   if (operation != Operation::CREATE) {
+   if (operation != Operation::CREATE && operation != Operation::SET_CAPACITY) {
       auto choices = taskcompass::orderedContexts(snapshot, true);
       if (operation == Operation::MOVE_UP && !choices.empty()) { choices.erase(choices.begin()); }
       if (operation == Operation::MOVE_DOWN && !choices.empty()) { choices.pop_back(); }
@@ -779,7 +928,24 @@ void PersistentTaskWindow::changeContext(taskcompass::ContextOperation operation
                                       .arg(oldName).arg(count)) != QMessageBox::Yes) { return; }
       }
    }
-   if (operation == Operation::CREATE || operation == Operation::RENAME) {
+   if (operation == Operation::SET_CAPACITY) {
+      bool accepted = false;
+      const auto choices = taskcompass::orderedContexts(snapshot, false);
+      const auto selected = chooseContext(this, "Context Capacity", "Context", choices, false);
+      if (!selected) { return; }
+      const auto &context = choices.at(static_cast<std::size_t>(*selected));
+      const auto text = QInputDialog::getText(this, "Context Capacity", "Positive capacity (blank clears the advisory)",
+         QLineEdit::Normal, context.dailyCapacity ? QString::number(*context.dailyCapacity) : QString(), &accepted);
+      if (!accepted) { return; }
+      std::optional<std::int64_t> capacity;
+      if (!text.trimmed().isEmpty()) {
+         capacity = taskcompass::parseTaskPriority(text.trimmed().toStdString());
+         if (!capacity) { QMessageBox::warning(this, "Context Capacity", "Enter a positive whole number."); return; }
+      }
+      command.id = context.id;
+      command.expectedRevision = context.localRevision;
+      command.dailyCapacity = capacity;
+   } else if (operation == Operation::CREATE || operation == Operation::RENAME) {
       const auto name = QInputDialog::getText(this, "Context", "Name", QLineEdit::Normal, oldName, &confirmed);
       if (!confirmed || name.trimmed().isEmpty() || name == oldName) { return; }
       command.name = name.toStdString();
@@ -967,7 +1133,10 @@ void PersistentTaskWindow::moveTaskWithKeyboard() {
 }
 
 std::optional<taskcompass::WorkDay> PersistentTaskWindow::currentWorkDay() const {
-   const QTimeZone zone(calendarZone);
+   // Dataset planning is authoritative for allocation dates. The machine-local
+   // display zone must not move the reconciliation boundary.
+   const auto datasetZone = QByteArray::fromStdString(renderedWorkspace.calendarZone);
+   const QTimeZone zone(datasetZone);
    if (!zone.isValid() || !taskcompass::validWorkZone(calendarZone.toStdString())) { return {}; }
    const auto now = workClock();
    const auto date = QDateTime::fromMSecsSinceEpoch(now, zone).date().toString(Qt::ISODate).toStdString();
@@ -975,20 +1144,30 @@ std::optional<taskcompass::WorkDay> PersistentTaskWindow::currentWorkDay() const
    return taskcompass::WorkDay{date, calendarZone.toStdString(), now};
 }
 
-void PersistentTaskWindow::chooseCalendarZone() {
-   QStringList choices;
-   for (const auto &id : QTimeZone::availableTimeZoneIds()) {
-      if (taskcompass::validWorkZone(id.toStdString())) { choices.append(QString::fromLatin1(id)); }
+void PersistentTaskWindow::editCalendarPreferences() {
+   if (!controller->isReady() || renderedWorkspace.schemaVersion != 4) { return; }
+   CalendarPreferencesDialog dialog(controller->planning(), this);
+   if (dialog.exec() != QDialog::Accepted) { return; }
+   const auto before = controller->planning();
+   try { controller->savePlanning(dialog.value(), before.localRevision); }
+   catch (const std::exception &error) { QMessageBox::warning(this, "Calendar Preferences", QString::fromUtf8(error.what())); }
+}
+
+void PersistentTaskWindow::scheduleCalendarBoundaryCheck() {
+   if (!calendarBoundaryTimer || !controller->isReady() || renderedWorkspace.schemaVersion != 4) { return; }
+   if (pollControlledClock) { calendarBoundaryTimer->start(1000); return; }
+   const QTimeZone zone(calendarZone);
+   if (!zone.isValid()) { return; }
+   const auto now = workClock();
+   auto next = QDateTime::fromMSecsSinceEpoch(now, zone).date().addDays(1);
+   QDateTime boundary(next, QTime(0, 0), zone);
+   for (int skipped = 0; skipped < 3 && !boundary.isValid(); ++skipped) {
+      next = next.addDays(1);
+      boundary = QDateTime(next, QTime(0, 0), zone);
    }
-   if (!choices.contains("UTC")) { choices.prepend("UTC"); }
-   const int current = choices.indexOf(QString::fromLatin1(calendarZone));
-   bool accepted = false;
-   const auto choice = QInputDialog::getItem(this, "Calendar Time Zone", "IANA time zone", choices,
-                                             std::max(0, current), false, &accepted);
-   if (!accepted) { return; }
-   calendarZone = choice.toLatin1();
-   settings.setValue("calendarZone", calendarZone);
-   settings.sync();
+   if (!boundary.isValid()) { return; }
+   const auto delay = std::clamp<qint64>(boundary.toMSecsSinceEpoch() - now + 50, 1000, 24LL * 60 * 60 * 1000);
+   calendarBoundaryTimer->start(static_cast<int>(delay));
 }
 
 bool PersistentTaskWindow::confirmCapturedDay(const taskcompass::WorkDay &day) {
@@ -1000,12 +1179,91 @@ bool PersistentTaskWindow::confirmCapturedDay(const taskcompass::WorkDay &day) {
       QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes;
 }
 
-void PersistentTaskWindow::setDoneToday(const QString &id) {
+void PersistentTaskWindow::setDoneForNow(const QString &, const QString &allocationId) {
    const auto day = currentWorkDay();
-   const auto found = std::ranges::find(renderedWorkspace.tasks, id.toStdString(), &taskcompass::Task::id);
-   if (!day || found == renderedWorkspace.tasks.end()) { return; }
-   taskcompass::TaskCommand command{taskcompass::TaskOperation::DONE_TODAY, found->id, found->localRevision, {}, {}};
-   command.workDay = day;
+   const auto found = std::ranges::find(renderedWorkspace.allocations, allocationId.toStdString(), &taskcompass::Allocation::id);
+   if (!day || found == renderedWorkspace.allocations.end()) { return; }
+   controller->execute(taskcompass::DoneForNowCommand{found->id, found->localRevision, *day, {}});
+}
+
+void PersistentTaskWindow::editSelectedAllocation() {
+   const auto *selected = selectedAllocation();
+   const auto task = selectedTask();
+   if (!selected || !task || !controller->isReady()) { return; }
+   const auto original = *selected;
+   AllocationEditDialog dialog(original, renderedWorkspace.contexts,
+      taskcompass::isOngoing(original) || original.status == taskcompass::AllocationStatus::MISSED, this);
+   if (dialog.exec() != QDialog::Accepted) { return; }
+   const auto context = dialog.contextId();
+   const auto date = dialog.scheduledDate();
+   const auto priority = dialog.priority();
+   const bool contextChanged = context != original.contextId;
+   const bool dateChanged = date != original.scheduledDate;
+   taskcompass::AllocationCommand command;
+   command.allocationId = original.id;
+   command.expectedRevision = original.localRevision;
+   if (((original.status == taskcompass::AllocationStatus::ALLOCATED && original.scheduledDate)
+       || original.status == taskcompass::AllocationStatus::MISSED) && (dateChanged || contextChanged)) {
+      command.operation = taskcompass::AllocationOperation::RESCHEDULE;
+      command.scheduledDate = date;
+   } else if (date && dateChanged) {
+      command.operation = taskcompass::AllocationOperation::SCHEDULE;
+      command.scheduledDate = date;
+   } else {
+      command.operation = taskcompass::AllocationOperation::EDIT;
+   }
+   if (contextChanged) { command.contextChange = context; }
+   if (priority != original.priority) { command.priority = priority; }
+   controller->execute(command);
+}
+
+void PersistentTaskWindow::createAllocation() {
+   const auto task = selectedTask();
+   if (!task || task->status != taskcompass::TaskStatus::ACTIVE || renderedWorkspace.schemaVersion != 4) { return; }
+   taskcompass::Allocation draft;
+   draft.datasetId = task->datasetId;
+   draft.taskId = task->id;
+   draft.status = taskcompass::AllocationStatus::UNALLOCATED;
+   draft.priority = 5;
+   AllocationEditDialog dialog(draft, renderedWorkspace.contexts, true, this);
+   dialog.setWindowTitle("Add Allocation");
+   if (dialog.exec() != QDialog::Accepted) { return; }
+   taskcompass::AllocationCommand command;
+   command.operation = taskcompass::AllocationOperation::CREATE;
+   command.taskId = task->id;
+   command.expectedTaskRevision = task->localRevision;
+   command.contextChange = dialog.contextId();
+   command.scheduledDate = dialog.scheduledDate();
+   command.priority = dialog.priority();
+   controller->execute(command);
+}
+
+void PersistentTaskWindow::scheduleSelectedAllocation() {
+   editSelectedAllocation();
+}
+
+void PersistentTaskWindow::unallocateSelectedAllocation() {
+   const auto *allocation = selectedAllocation();
+   if (!allocation) { return; }
+   taskcompass::AllocationCommand command;
+   command.allocationId = allocation->id;
+   command.expectedRevision = allocation->localRevision;
+   if (allocation->status == taskcompass::AllocationStatus::ALLOCATED && allocation->scheduledDate) {
+      command.operation = taskcompass::AllocationOperation::RESCHEDULE;
+      command.scheduledDate.reset();
+   } else {
+      command.operation = taskcompass::AllocationOperation::UNALLOCATE;
+   }
+   controller->execute(command);
+}
+
+void PersistentTaskWindow::cancelSelectedAllocation() {
+   const auto *allocation = selectedAllocation();
+   if (!allocation) { return; }
+   taskcompass::AllocationCommand command;
+   command.operation = taskcompass::AllocationOperation::CANCEL;
+   command.allocationId = allocation->id;
+   command.expectedRevision = allocation->localRevision;
    controller->execute(command);
 }
 

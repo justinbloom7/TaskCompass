@@ -1,6 +1,10 @@
 #include "MemoryTaskRepository.h"
 #include "desktop/persistent/PersistentTaskWindow.h"
 #include "desktop/persistent/PersistentTaskModel.h"
+#include "desktop/dialogs/DeadlineEditDialog.h"
+#include "desktop/dialogs/CalendarPreferencesDialog.h"
+#include "infrastructure/calendar/QtTimeZoneRules.h"
+#include "application/PreferenceService.h"
 
 #include <QAbstractItemModelTester>
 #include <QAction>
@@ -9,6 +13,11 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QLineEdit>
+#include <QDateEdit>
+#include <QTimeEdit>
+#include <QComboBox>
+#include <QCompleter>
+#include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -17,6 +26,7 @@
 #include <QTest>
 #include <QTimer>
 #include <QUuid>
+#include <atomic>
 
 namespace {
 std::string uuid() { return QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString(); }
@@ -54,6 +64,184 @@ private slots:
       task.completedAt = 1000;
       model.replaceTasks({task});
       QCOMPARE(model.data(index, Qt::CheckStateRole).toInt(), static_cast<int>(Qt::Checked));
+   }
+
+   void schema4ModelUsesAllocationIdentityAndTaskState() {
+      PersistentTaskModel model;
+      QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+      taskcompass::WorkspaceSnapshot workspace;
+      workspace.schemaVersion = 4;
+      workspace.calendarZone = "America/Los_Angeles";
+      taskcompass::Task task;
+      task.id = uuid(); task.datasetId = uuid(); task.title = "Shared Task";
+      task.status = taskcompass::TaskStatus::ACTIVE; task.type = taskcompass::TaskType::CONSUMABLE;
+      task.createdAt = task.updatedAt = 1000; task.localRevision = 1;
+      task.dueDate = "2026-01-01"; task.dueTime = "01:00:00.000";
+      task.dueTimeMode = taskcompass::DueTimeMode::FIXED; task.dueTimeZone = "America/New_York";
+      workspace.tasks.push_back(task);
+      taskcompass::Allocation first;
+      first.id = uuid(); first.datasetId = task.datasetId; first.taskId = task.id;
+      first.status = taskcompass::AllocationStatus::ALLOCATED; first.scheduledDate = "2026-01-02";
+      first.createdAt = first.updatedAt = 1000; first.localRevision = 1;
+      auto second = first; second.id = uuid(); second.scheduledDate = "2026-01-03";
+      workspace.allocations = {first, second};
+      model.replaceWorkspace(workspace);
+      QCOMPARE(model.rowCount(), 2);
+      QCOMPARE(model.data(model.index(0, 0), PersistentTaskModel::TASK_ID_ROLE).toString(), QString::fromStdString(task.id));
+      const auto allocationId0 = model.data(model.index(0, 0), PersistentTaskModel::ALLOCATION_ID_ROLE).toString();
+      const auto allocationId1 = model.data(model.index(1, 0), PersistentTaskModel::ALLOCATION_ID_ROLE).toString();
+      QVERIFY(allocationId0 != allocationId1);
+      QCOMPARE(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString(), QString("2025-12-31 17:00:00.000 (fixed) · America/New_York"));
+      QSignalSpy resets(&model, &QAbstractItemModel::modelAboutToBeReset);
+      workspace.tasks.front().title = "Task renamed";
+      ++workspace.tasks.front().localRevision;
+      model.replaceWorkspace(workspace);
+      QCOMPARE(resets.count(), 0);
+      QCOMPARE(model.rowCount(), 2);
+      QCOMPARE(model.data(model.index(1, 0)).toString(), QString("Task renamed"));
+      QCOMPARE(model.data(model.index(0, 0), PersistentTaskModel::ALLOCATION_ID_ROLE).toString(), allocationId0);
+      QSignalSpy done(&model, &PersistentTaskModel::doneForNowRequested);
+      model.setWritable(true);
+      QVERIFY(model.setData(model.index(0, PersistentTaskModel::DONE_FOR_NOW_COLUMN), Qt::Checked, Qt::CheckStateRole));
+      QCOMPARE(done.count(), 1);
+      QCOMPARE(done.at(0).at(1).toString(), allocationId0);
+      workspace.tasks.front().status = taskcompass::TaskStatus::COMPLETED;
+      workspace.tasks.front().completedAt = 3000;
+      model.replaceWorkspace(workspace);
+      QCOMPARE(model.rowCount(), 1);
+      QVERIFY(!model.data(model.index(0, 0), PersistentTaskModel::ALLOCATION_ID_ROLE).isValid());
+   }
+
+   void repeatableTaskCannotBeCompletedInDesktopModel() {
+      PersistentTaskModel model;
+      taskcompass::WorkspaceSnapshot workspace;
+      workspace.schemaVersion = 4;
+      taskcompass::Task task;
+      task.id = uuid(); task.datasetId = uuid(); task.title = "Repeatable";
+      task.type = taskcompass::TaskType::REPEATABLE; task.createdAt = task.updatedAt = 1000; task.localRevision = 1;
+      taskcompass::Allocation allocation;
+      allocation.id = uuid(); allocation.datasetId = task.datasetId; allocation.taskId = task.id;
+      allocation.createdAt = allocation.updatedAt = 1000; allocation.localRevision = 1;
+      workspace.tasks.push_back(task); workspace.allocations.push_back(allocation);
+      model.replaceWorkspace(workspace);
+      model.setWritable(true);
+      QVERIFY(!model.flags(model.index(0, PersistentTaskModel::STATUS_COLUMN)).testFlag(Qt::ItemIsEnabled));
+      QVERIFY(!model.setData(model.index(0, PersistentTaskModel::STATUS_COLUMN), Qt::Checked, Qt::CheckStateRole));
+   }
+
+   void deadlineEditorExplainsDstGapAndCapturesFloatingTime() {
+      auto rules = std::make_shared<taskcompass::QtTimeZoneRules>();
+      DeadlineEditDialog gap({}, "America/Los_Angeles", rules);
+      auto *date = gap.findChild<QDateEdit *>("deadlineDate");
+      auto *timed = gap.findChild<QCheckBox *>("deadlineTimeEnabled");
+      auto *clock = gap.findChild<QTimeEdit *>("deadlineTime");
+      auto *zone = gap.findChild<QComboBox *>("deadlineTimeZone");
+      auto *buttons = gap.findChild<QDialogButtonBox *>();
+      date->setDate(QDate(2026, 3, 8));
+      gap.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      timed->setChecked(true);
+      clock->setTime(QTime(2, 30));
+      zone->setCurrentText("America/New_York");
+      buttons->button(QDialogButtonBox::Save)->click();
+      QVERIFY(!gap.value());
+      QVERIFY(gap.findChild<QLabel *>("deadlineZoneFeedback")->text().contains("gap"));
+
+      DeadlineEditDialog foldDialog({}, "America/Los_Angeles", rules);
+      foldDialog.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2026, 11, 1));
+      foldDialog.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      foldDialog.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
+      foldDialog.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(1, 30));
+      auto *fixedZone = foldDialog.findChild<QComboBox *>("deadlineTimeZone");
+      fixedZone->setCurrentText("America/New_York");
+      QVERIFY(fixedZone->completer());
+      QCOMPARE(fixedZone->completer()->filterMode(), Qt::MatchContains);
+      QVERIFY(foldDialog.findChild<QLabel *>("deadlineZoneFeedback")->text().contains("Ambiguous"));
+      foldDialog.findChild<QComboBox *>("deadlineFoldOccurrence")->setCurrentIndex(1);
+      foldDialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(foldDialog.value());
+      QCOMPARE(foldDialog.value()->dueTimeMode, std::optional(taskcompass::DueTimeMode::FIXED));
+      QCOMPARE(foldDialog.value()->dueTimeZone, std::optional<std::string>("America/New_York"));
+
+      DeadlineEditDialog floating({}, "America/Los_Angeles", rules);
+      floating.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2026, 3, 8));
+      floating.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      floating.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
+      floating.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(9, 15));
+      floating.findChild<QComboBox *>("deadlineTimeMode")->setCurrentIndex(1);
+      floating.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(floating.value());
+      QCOMPARE(floating.value()->dueTimeMode, std::optional(taskcompass::DueTimeMode::FLOATING));
+      QCOMPARE(floating.value()->dueTime, std::optional<taskcompass::TimeOfDay>(std::chrono::hours(9) + std::chrono::minutes(15)));
+   }
+
+   void calendarPreferencesRemainDatasetScopedAndAdvisory() {
+      taskcompass::DatasetPlanning planning;
+      planning.datasetId = uuid(); planning.calendarZone = "America/Denver";
+      planning.firstWeekday = 7; planning.workingDayMask = 31; planning.updatedAt = 1000; planning.localRevision = 3;
+      CalendarPreferencesDialog dialog(planning);
+      dialog.findChild<QComboBox *>("calendarPreferencesZone")->setCurrentText("Europe/Paris");
+      dialog.findChild<QCheckBox *>("calendarCapacityEnabled")->setChecked(true);
+      dialog.findChild<QLineEdit *>("calendarCapacity")->setText("12");
+      const auto updated = dialog.value();
+      QCOMPARE(QString::fromStdString(updated.calendarZone), QString("Europe/Paris"));
+      QCOMPARE(updated.dailyCapacity, std::optional<std::int64_t>(12));
+      QCOMPARE(updated.localRevision, planning.localRevision);
+      QVERIFY(dialog.findChild<QLabel *>("calendarPreferencesAdvisory")->text().contains("advisory"));
+   }
+
+   void controllerRunsReconciliationAndSavesDatasetPlanning() {
+      class PlanningRepository : public taskcompass::PreferenceRepository {
+      public:
+         explicit PlanningRepository(taskcompass::DatasetPlanning value) : stored(std::move(value)) {}
+         taskcompass::ApplicationUser defaultUser() override {
+            return {taskcompass::DEFAULT_APPLICATION_USER_ID, "Default", 1, 1, {}, 1};
+         }
+         std::optional<taskcompass::ApplicationUser> user(const std::string &id) override {
+            auto value = defaultUser(); return id == value.id ? std::optional(value) : std::nullopt;
+         }
+         std::vector<taskcompass::UserPreference> preferences(const std::string &) override { return {}; }
+         void writePreferences(const std::vector<taskcompass::PreferenceMutation> &) override {}
+         taskcompass::DatasetPlanning planning(const std::string &id) override {
+            if (id != stored.datasetId) { throw std::runtime_error("planning identity mismatch"); }
+            return stored;
+         }
+         taskcompass::DatasetPlanning updatePlanning(const taskcompass::DatasetPlanning &next,
+                                                     std::int64_t expected) override {
+            if (stored.localRevision != expected || next.localRevision != expected + 1) {
+               throw std::runtime_error("stale planning revision");
+            }
+            stored = next; return stored;
+         }
+         taskcompass::DatasetPlanning stored;
+      };
+      taskcompass::DatasetPlanning planning;
+      planning.datasetId = uuid(); planning.calendarZone = "America/Denver";
+      planning.firstWeekday = 7; planning.workingDayMask = 31; planning.updatedAt = 1000; planning.localRevision = 1;
+      auto reconciliations = std::make_shared<std::atomic<int>>(0);
+      PersistentTaskController controller([planning, reconciliations]() {
+         auto session = std::make_unique<PersistentTaskSession>();
+         session->repository = std::make_unique<MemoryTaskRepository>();
+         session->service = std::make_unique<taskcompass::TaskService>(*session->repository, uuid(),
+                                                                       []() { return 1000; }, uuid);
+         session->datasetId = planning.datasetId;
+         auto repository = std::make_unique<PlanningRepository>(planning);
+         auto *repositoryPointer = repository.get();
+         session->preferenceRepository = std::move(repository);
+         session->preferences = std::make_unique<taskcompass::PreferenceService>(*repositoryPointer, uuid);
+         session->reconcileCurrentDay = [reconciliations] { ++*reconciliations; };
+         return session;
+      });
+      controller.reload();
+      QTRY_VERIFY(controller.isReady() && !controller.isBusy());
+      QCOMPARE(controller.planning().localRevision, std::int64_t(1));
+      auto next = controller.planning();
+      next.calendarZone = "Europe/Paris";
+      next.updatedAt = 2000;
+      next.localRevision = 2;
+      controller.savePlanning(next, 1);
+      QTRY_VERIFY(controller.isReady() && !controller.isBusy() && controller.planning().localRevision == 2);
+      QCOMPARE(QString::fromStdString(controller.planning().calendarZone), QString("Europe/Paris"));
+      QVERIFY(reconciliations->load() >= 2);
    }
 
    void controllerFailureAndShutdown() {

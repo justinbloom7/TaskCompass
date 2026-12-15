@@ -28,6 +28,8 @@ struct TaskCommand {
    std::optional<std::optional<std::string>> dueDateChange = {};
    std::optional<Deadline> deadlineChange = {};
    std::optional<std::string> allocationId = {};
+   std::optional<std::string> initialScheduledDate = {};
+   std::optional<std::optional<std::string>> initialContextId = {};
 };
 
 }

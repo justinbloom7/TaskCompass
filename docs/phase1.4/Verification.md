@@ -355,7 +355,7 @@ assigned later evidence is actually produced. Acceptance does not waive R07.
 | --- | --- | --- | --- |
 | T07.02 / R07.1 | Stable identity contract and persistent default identity covered offline/native; same database cross-client behavior not demonstrated. | Verify shared identity and preference visibility from a second client/device. A bidirectional synchronization service is not in Milestone 1.4. | Stage K for shared-database cross-client behavior; actual sync service remains Milestone 5. |
 | T07.03 / R07.1 | Multiple-user isolation covered by focused offline tests. | Native persistence/read isolation for distinct user identities has not been exercised; no authentication or user-management feature is implied. | Stage K native Linux and Windows matrix, using isolated records and authorized accounts only. |
-| T07.05 / R07.1 | Scope inheritance and tombstone/override removal covered in focused service tests. | Desktop preference controls and user-visible fallback after removal are not integrated or interactively verified. | Stage H desktop integration and its applicable manual acceptance; persistent cross-client behavior also Stage K. |
+| T07.05 / R07.1 | Scope inheritance and tombstone/override removal covered in focused service tests. | Stage H integrates shared DatasetPlanning controls, but does not yet expose all user/application preference overrides or their fallback UI; no interactive verification. | Remaining preference override UI and fallback behavior: later approved desktop scope; persistent cross-client behavior: Stage K. |
 | T07.06 / R07.2 | Native planning snapshot shows the updated weekday and preserved zone/mask; repository/domain behavior has focused coverage. | Cold-restart and second-client persistence of the complete calendar settings tuple is not demonstrated. | Stage K native Linux and Windows. |
 | T07.08 / R07.3 | Invalid/unknown values and fallback are covered in focused service/codec tests. | Native MariaDB denial for invalid values and durable handling of compatible unknown values are not established. | Stage K native Linux and Windows constraint/persistence probes. |
 | T07.09 / R07.3 | Sequential stale planning revision was rejected and unchanged state was verified in the reconciled native evidence. | Simultaneous competing-client preference/planning revision conflict is untested. | Stage K native concurrent-client validation. |
@@ -365,7 +365,7 @@ assigned later evidence is actually produced. Acceptance does not waive R07.
 | T07.14 / R07.4 | Explicit conflict choices are covered offline. | Native second-device conflict and proof against silent overwrite are untested. | Stage K isolated native cross-client import/conflict scenario. |
 | T07.15 / R07.4 | QSettings/local state remains separate in code and focused tests. | Desktop integration and cross-platform preservation of machine-local values are not verified. | Stage J desktop regression on Linux and Windows; reconfirm with Stage K integrated cross-platform suite. |
 | T07.16 / R07.4 | Full and row-only pre-write backups are hash-verified and preserved. | No restore or integrity comparison of preference/planning data was performed. | Stage K isolated backup/restore and post-restore integrity verification on both platforms; separate live approval required. |
-| T07.17 / R07.1 | Native evidence verifies separate planning/preference rows and all three preference scopes. | Integrated application override behavior and local presentation separation are not verified. | Stage H desktop preference integration; Stage J/K local-setting and cross-platform checks. |
+| T07.17 / R07.1 | Native evidence verifies separate planning/preference rows and all three preference scopes. Stage H implements the consolidated dataset Calendar Preferences dialog and focused controller persistence coverage. | User/application preference override behavior and interactive persistence are not verified; local presentation separation remains unverified. | Remaining preference UI: later approved desktop scope; Stage J/K local-setting and cross-platform checks. |
 | T07.18 / R07.2 | Native evidence verifies NULL-to-positive Context and dataset capacity values. | Native rejection of zero/negative capacities across both capacity owners is unverified. | Stage K native Linux and Windows constraint probes. |
 | T07.19 / R07.3 | Versioned keys and preservation of compatible unknown values have offline tests. | Actual desktop geometry persistence and native cross-platform local/shared boundary are unverified. | Stage J desktop regression on Linux/Windows, then Stage K cross-platform confirmation. |
 | T07.20 / R07.4 | Conflict-resolution choices and evidence structure are covered offline. | Actual imported conflict, selected resolution and durable evidence on a second client are untested. | Stage K isolated native import/conflict procedure on Linux and Windows. |
@@ -458,26 +458,20 @@ no migration is required. T08.17 and T08.20 remain DEFERRED to Stage J.
 Accepted Milestone 1.4 progress is 65%. This acceptance adds no native database,
 Windows or GUI evidence and preserves the Stage F validation deferrals.
 
-### Stage H proposed coverage and validation plan
+### Stage H implementation and validation status — 2026-12-14
 
-Stage H is planned but implementation is not authorized. Focused automated
-Linux coverage is planned for the T09 desktop integration behaviors, including
-stable task/allocation identity, editors, repeated allocations, lifecycle and
-history actions, shared calendar/preferences, and startup/resume Missed
-reconciliation at the calendar boundary. The existing numbered interactive
-Linux checklist H-01–H-10 remains; proposed H-11 covers production Missed
-reconciliation across a boundary and repeated resume. No desktop workload
-summary is included; T08.17/.20 remain Stage J. Native database-backed
-validation is not planned unless implementation demonstrates a specific need;
-any such operation requires a separate exact-fixture approval. Windows
-validation remains on the approved J/K/L schedule.
+The owner approved Stage H Steps 1–7. Focused Linux implementation and
+automated validation are in progress. H-01–H-11 are approved as the planned
+interactive Linux checkpoint; none has been executed. T08.17/.20 remain Stage
+J. Windows validation remains on the approved J/K/L schedule. No native
+database access or GUI execution has been authorized.
 
 | Coverage | Planned evidence | Status |
 | --- | --- | --- |
-| T09.01–T09.20 | Focused Linux automated checks and review against the unified-model/editor contract | NOT RUN; Stage H plan only |
-| T04.18–T04.24, T04.27–T04.28, T06.07 integration | Targeted Linux automation for startup/offline catch-up, idempotence, clock/zone and resume boundaries, preservation, and reconciliation conflicts; reuse existing core coverage and test new desktop orchestration only | NOT RUN; run only for demonstrated integration changes |
-| H-01–H-10 | Consolidated interactive Linux acceptance checklist | NOT RUN; existing checklist retained |
-| H-11 (proposed) | Interactive startup/resume Missed reconciliation at a calendar boundary, repeated-resume idempotence and later-commitment preservation | Proposed; not an accepted criterion until plan approval |
+| T09.01–T09.20 | Focused Linux desktop tests and implementation review | PARTIAL. Automated coverage directly exercises multi-allocation Task/Allocation identity and row refresh, task edit propagation, allocation-scoped actions, repeatable completion gating, deadline/DST editor behavior, Calendar Preferences, controller reconciliation invocation and D-08 allocation creation. Production navigation/count deduplication, persisted receipt/history display, all GUI editor/action paths and end-to-end undo/redo remain NOT RUN in H-01–H-11. |
+| T04.18–T04.24, T04.27–T04.28, T06.07 integration | Targeted Linux automation for startup/resume and calendar-boundary orchestration with persisted zone, idempotence, interruption and revision conflicts | PARTIAL. Controller startup/reload, operation-boundary and post-zone-save reconciliation invocation, plus the production boundary timer and application resume hook, are implemented. Stage H has not rerun accepted core lifecycle tests; focused end-to-end tests proving these desktop hooks persist the qualifying Missed transition, tolerate interruption/stale revisions and remain idempotent are still NOT RUN. |
+| H-01–H-11 | Consolidated interactive Linux acceptance checklist | NOT RUN; approved, pending separate execution approval and fixture/runtime-account readiness |
+| H-11 | Interactive startup/resume Missed reconciliation at the appropriate later commitment date, repeated-resume idempotence and preservation of earlier/later commitments | APPROVED; not run |
 | T08.17, T08.20 | Accessible workload summary and optional status-bar integration | DEFERRED to Stage J |
 | Applicable Windows checks | Previously approved later cross-platform checkpoints | DEFERRED to J/K/L |
 

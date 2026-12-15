@@ -9,9 +9,10 @@ the corresponding earlier proposals below. Organizational navigation continues
 from the accepted desktop. Planning periods and wizard interactions remain future.
 
 Requirements explicitly requested by the owner are confirmed. Policies labeled
-**recommendation** are reviewable design choices. None of the controls described
-here is implemented by this design phase. The Phase 0.1 sample status combo, text
-priorities, fixture tags and table sorting do not implement these rules.
+**recommendation** are reviewable design choices. Stage H implementation status
+and validation evidence are recorded in the [Milestone 1.4 record](milestones/Phase1.4.md).
+The Phase 0.1 sample status combo, text priorities, fixture tags and table
+sorting do not implement these rules.
 
 ## Organization, menus and editors
 
@@ -24,7 +25,7 @@ Context such as a work location or time block. Contexts never own tasks.
 | File | New Task/quick capture, database selection/configuration later, Exit. No requirement to organize before capture. |
 | Edit | Undo/Redo with descriptive labels (Ctrl+Z/Ctrl+Shift+Z), task editing, context management. Persistent commands commit immediately; no global Save required. |
 | Organize menu / navigation context menu | New Pillar/Subpillar/Project/Subproject/Objective where legal; Edit/Rename; Move; Archive; Restore; Show Archived. Disable illegal parent types. |
-| Task menu / toolbar / row context menu | New Task, Edit, Done for Today, Complete/Reopen, Work History, Set Context and Set Numeric Priority. Future phases add general Schedule/Reschedule. Selected-objective/project creation supplies that owner; global quick capture stays independent. |
+| Task menu / toolbar / row context menu | New Task, Edit, Done for Now on the selected allocation, Add/Edit Allocation, Schedule/Reschedule, Unallocate, Cancel, Complete/Reopen for consumables, Work History and mixed Undo/Redo. Selected-objective/project creation supplies that owner; global quick capture stays independent. |
 | View / filter bar | Group by Context, context/priority/date/status/owner filters, sort mode, Show Completed, Show Archived, clear filters. Controls expose the active mode and date reference. |
 | Planning | Select objectives for a period and inspect allocations; wizard workflows arrive in Phase 4. |
 | Preferences / Help | Calendar zone/week start, context ordering, configurable visual rules; About/license notices. |
@@ -55,7 +56,7 @@ silently. Moves into archived owners require an explicit warning/confirmation.
 Deletion of organizational parents is deferred; reject removal with live children
 until explicit reassignment. Archive/restore/move are undoable atomic commands.
 
-## Done for Today and Completed
+## Legacy Done for Today (schema 3) and Completed behavior
 
 The Phase 1.3 correction specifies two primary task-row checkboxes. Types are
 **Consumable** (default for new and legacy tasks) and **Repeatable** (daily only).
@@ -87,6 +88,33 @@ change. Existing ordering remains based on context, priority and rank.
 The future template/occurrence model supports independent instance completion,
 missed occurrence policies and advanced recurrence. Phase 1.3 advances one
 task row per action.
+
+## Schema 4 desktop allocation workflow — approved Stage H behavior
+
+The Task remains the stable task-level identity; each Allocation has its own
+stable row identity, schedule, context, priority and lifecycle. Task edits update
+every allocation representation. Allocation edits affect only the selected
+allocation. Completed Tasks use one representative row; organizational task
+counts continue to count distinct Tasks.
+
+The Add Allocation action is an explicit request for another commitment. It
+first reuses an eligible same-Task Unallocated row: matching context, then
+contextless, then another context, with allocation ID as the deterministic tie
+breaker. If none exists, it creates one new Allocation. It never creates a
+Task, silently merges a conflicting scheduled commitment, or changes another
+Allocation. Date-only, floating and fixed deadlines use the separate deadline
+editor; fixed time is the default when adding a time. Fixed DST gaps are
+rejected, folds require an occurrence choice, and floating time is interpreted
+in the dataset calendar zone.
+
+Dataset Calendar Preferences are stored in DatasetPlanning. Working days,
+dataset capacity and Context capacity are advisory only. Device presentation
+settings remain machine-local. Startup, resume and calendar-boundary handling
+call the Missed reconciliation service using the persisted dataset zone. An
+earlier unfinished allocation becomes Missed only when its applicable later
+commitment is reached; midnight alone is insufficient. Reconciliation remains
+automatic and outside user-command undo/redo. No separate last-processed
+boundary marker is introduced.
 
 ## Contexts and ordering
 

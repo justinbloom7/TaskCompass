@@ -2,15 +2,54 @@
 
 # Stage H manual acceptance — Linux
 
-This is the proposed consolidated Linux interactive checkpoint for Stage H;
-the owner has not authorized Stage H implementation or execution yet. Use it
-only after the corresponding approval. Access to a database fixture or any
-protected database operation requires separate explicit authorization.
+This is the approved consolidated Linux interactive checkpoint for Milestone
+1.4, Stage H. The owner has authorized implementation and preparation only;
+the GUI session and any native database access or writes still require a
+separate explicit approval. Do not run this checklist before that approval.
 
-Run on CentOS Stream 9. Use an isolated authorized fixture and injected evaluation instants.
-Record revision, timestamps, environment report and evidence paths. Preserve failed
-evidence. Use PASS, FAIL, NOT RUN, BLOCKED, NOT APPLICABLE or DEFERRED;
-record approval and impact for any deferral.
+Run on CentOS Stream 9 using the Stage H build and an owner-authorized isolated
+schema 4 fixture. Record revision, timestamps, environment report and evidence
+paths. Preserve failed evidence. Use PASS, FAIL, NOT RUN, BLOCKED, NOT
+APPLICABLE or DEFERRED; record approval and impact for any deferral.
+
+### Prepared setup and execution boundary
+
+The application supports an owner-controlled evaluation-clock file:
+
+```sh
+cmake --build build --parallel 2 --target TaskCompass
+printf '%s\n' '1798761540000' > /tmp/taskcompass-stage-h-clock-ms
+```
+
+Launch the app with `--evaluation-clock-file /tmp/taskcompass-stage-h-clock-ms`.
+The file contains only a positive UTC epoch-millisecond integer. Update it
+while the app is open to advance the acceptance clock; the app polls once per
+second only in this explicit test mode. This does not change the host clock or
+time zone. The clock value above is an example and must be replaced with
+reviewed instants for the scenario. `--evaluation-instant-ms <epoch-ms>` is
+available when a fixed clock is sufficient.
+
+**Execution blocker:** the application must connect using an already-authorized
+least-privilege runtime account for the schema 4 fixture. The known Stage E
+fixture identities expose a migrator and reader; the reader cannot perform
+acceptance writes, and AGENTS.md prohibits using an elevated migrator as the
+application account. No fixture or account/grant changes are authorized here.
+Before GUI approval, confirm an existing authorized runtime identity is
+available and its credential can be retrieved from the protected local store.
+If unavailable, stop; do not create an account, change grants, or put a
+password in shell history, environment files, or conversation.
+
+The complete H-01–H-11 checklist is intended as one GUI session after a
+separately reviewed isolated-fixture setup. Preserve the fixture, prior rows,
+backups and evidence. No fixture replacement, restore, cleanup, migration or
+replay of an interrupted write is part of this checklist.
+
+The final application launch command and fixture-seeding procedure remain
+blocked on runtime identity confirmation. Do not substitute a development
+database, use the migrator as the application account, or put passwords in
+shell commands. The GUI approval request will include the exact fixture,
+existing account identity, expected additive rows and backup plan only after a
+permitted runtime path is established.
 
 ## H-01 — Organization and capture
 
@@ -38,21 +77,27 @@ record approval and impact for any deferral.
 
 **Precondition.** Fixture offers a fold, gap, fractional offset and a fixed conversion crossing midnight.
 
-1. Search IANA zones; check region, recent zones and offset/DST details.
+1. Search the filtered Region/City IANA list and check offset/DST details.
 2. Try a fixed gap and both fold occurrences, then save an identical floating wall time; change dataset zone.
 
-**Expected.** Fixed gap explains rejection; fold requires choice; fixed instant and original-zone detail survive; floating retains wall time under valid gap/fold resolution.
+**Expected.** Fixed gap explains rejection; fold requires a choice; fixed instant and original-zone detail survive; floating retains wall time and is interpreted in the dataset calendar zone.
 
 **Observations.** ____________________
 
 ## H-04 — Multiple commitments
 
-**Precondition.** Two contexts and a task with one implicit commitment.
+**Precondition.** Two contexts, one task with an Unallocated row, and a second
+eligible Unallocated row in a different context.
 
-1. Add an explicit commitment in each context on the same date; try a duplicate.
+1. Add commitments through the task action, verifying matching-context,
+   contextless, then other-context Unallocated reuse. Exhaust reusable rows,
+   add one explicitly requested commitment, then try a duplicate.
 2. Edit the task title and change one allocation priority.
 
-**Expected.** Implicit row becomes Unallocated; duplicate leaves state intact; title updates all rows and priority only the selected row.
+**Expected.** Reused identity is updated to the requested context/date; remaining
+rows stay unchanged; a new row is created only after reusable rows are exhausted
+and the user explicitly adds a commitment. Duplicate rejection leaves state
+intact; title updates all rows and priority only the selected row.
 
 **Observations.** ____________________
 
@@ -121,25 +166,28 @@ record approval and impact for any deferral.
 
 **Observations.** ____________________
 
-## H-11 — Missed reconciliation across startup, resume and calendar boundary (proposed)
-
-This additional checkpoint is proposed for Stage H review; it is not yet an
-accepted acceptance criterion or authorization to run database operations.
+## H-11 — Missed reconciliation across startup, resume and calendar boundary
 
 **Precondition.** After Stage H implementation approval, prepare an explicitly
 authorized isolated fixture with an unfinished allocation and a controllable
 evaluation clock in the dataset calendar zone.
 
-1. Launch before the applicable calendar boundary and confirm the allocation
-   remains ongoing.
-2. Advance the evaluation instant across the boundary, resume the application,
-   and inspect the resulting allocation and receipt history.
-3. Close and relaunch at the same instant, then confirm reconciliation is
-   idempotent and unrelated/later commitments remain unchanged.
+1. Seed an unfinished earlier explicit allocation and a later qualifying
+   commitment for the same Task. Launch at a calendar date before the later
+   commitment is reached; confirm the earlier allocation remains ongoing.
+2. Advance the evaluation-clock file to the later commitment's date and wait
+   for the one-second poll/resume reload. Inspect the Missed transition, frozen
+   date, revision and automatic receipt.
+3. Restart at the same instant and verify idempotence. Confirm an earlier
+   allocation without a later reached commitment, the later commitment and
+   unrelated records remain unchanged.
 
-**Expected.** Reconciliation uses the dataset calendar boundary, persists one
-valid Missed transition with frozen source/date and revision history, does not
-duplicate it on repeated startup/resume, and does not rewrite later commitments.
+**Expected.** Midnight alone does not mark every earlier unfinished allocation
+Missed. Reconciliation uses the persisted dataset calendar zone and only marks
+an earlier unfinished allocation when its applicable later commitment is
+reached. It persists one valid Missed transition with frozen source/date and
+revision history, does not duplicate it on repeated startup/resume or zone
+changes, and does not rewrite later commitments.
 Automated T04.27/T06.07 coverage remains required; this GUI observation does
 not replace it.
 
@@ -162,6 +210,6 @@ H-07 = NOT RUN
 H-08 = NOT RUN
 H-09 = NOT RUN
 H-10 = NOT RUN
-H-11 = NOT RUN (proposed)
+H-11 = NOT RUN
 Failures, observations or approved deferrals =
 ```

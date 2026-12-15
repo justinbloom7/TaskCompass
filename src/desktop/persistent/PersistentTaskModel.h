@@ -1,6 +1,7 @@
 #pragma once
 
 #include "domain/Task.h"
+#include "domain/Allocation.h"
 #include "application/WorkspaceRepository.h"
 #include <QAbstractTableModel>
 #include <memory>
@@ -9,7 +10,8 @@
 class PersistentTaskModel : public QAbstractTableModel {
    Q_OBJECT
 public:
-   enum Column { TITLE_COLUMN, STATUS_COLUMN, CREATED_COLUMN, UPDATED_COLUMN, COMPLETED_COLUMN, ORGANIZATION_COLUMN, CONTEXT_COLUMN, PRIORITY_COLUMN, DONE_TODAY_COLUMN, DUE_DATE_COLUMN, ALLOCATION_COLUMN, TYPE_COLUMN, COLUMN_COUNT };
+   enum Column { TITLE_COLUMN, STATUS_COLUMN, CREATED_COLUMN, UPDATED_COLUMN, COMPLETED_COLUMN, ORGANIZATION_COLUMN, CONTEXT_COLUMN, PRIORITY_COLUMN, DONE_FOR_NOW_COLUMN, DUE_DATE_COLUMN, ALLOCATION_COLUMN, TYPE_COLUMN, COLUMN_COUNT };
+   enum Role { TASK_ID_ROLE = Qt::UserRole, ALLOCATION_ID_ROLE = Qt::UserRole + 1 };
    explicit PersistentTaskModel(QObject *parent = nullptr);
    int rowCount(const QModelIndex &parent = {}) const override;
    int columnCount(const QModelIndex &parent = {}) const override;
@@ -22,18 +24,26 @@ public:
    bool effectivelyArchived(int row) const;
    bool matchesScope(int row, const std::optional<taskcompass::OrganizationKey> &scope, bool independentOnly) const;
    const taskcompass::Task &taskAt(int row) const;
+   const taskcompass::Allocation *allocationAt(int row) const;
+   std::int64_t priorityAt(int row) const;
+   std::string contextIdAt(int row) const;
    const taskcompass::Context *contextAt(int row, bool includeArchived) const;
    void setArchivedContextsVisible(bool enabled);
    bool hasContexts() const;
    void setWritable(bool enabled);
 
 signals:
-   void doneTodayRequested(const QString &id);
+   void doneForNowRequested(const QString &taskId, const QString &allocationId);
    void completionRequested(const QString &id, bool completed);
 
 private:
+   struct Row {
+      taskcompass::Task task;
+      std::optional<taskcompass::Allocation> allocation;
+      bool operator==(const Row &) const = default;
+   };
    std::unique_ptr<taskcompass::OrganizationRules> graph;
-   std::vector<taskcompass::Task> tasks;
+   std::vector<Row> rows;
    taskcompass::WorkspaceSnapshot contextSnapshot;
    std::unordered_map<std::string, std::size_t> contextIndexes;
    bool archivedContextsVisible = false;

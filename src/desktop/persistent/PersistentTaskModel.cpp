@@ -1,4 +1,5 @@
 #include "PersistentTaskModel.h"
+#include "infrastructure/calendar/QtTimeZoneRules.h"
 
 #include <QDateTime>
 #include <QTimeZone>
@@ -6,61 +7,94 @@
 #include <algorithm>
 
 PersistentTaskModel::PersistentTaskModel(QObject *parent) : QAbstractTableModel(parent) {}
-int PersistentTaskModel::rowCount(const QModelIndex &parent) const { return parent.isValid() ? 0 : static_cast<int>(tasks.size()); }
+int PersistentTaskModel::rowCount(const QModelIndex &parent) const { return parent.isValid() ? 0 : static_cast<int>(rows.size()); }
 int PersistentTaskModel::columnCount(const QModelIndex &parent) const { return parent.isValid() ? 0 : COLUMN_COUNT; }
 
 QVariant PersistentTaskModel::data(const QModelIndex &index, int role) const {
-   if (!index.isValid() || index.row() < 0 || index.row() >= rowCount() || index.column() < 0 || index.column() >= COLUMN_COUNT) {
-      return {};
-   }
-   const auto &task = tasks.at(index.row());
-   if (role == Qt::UserRole) {
-      return QString::fromStdString(task.id);
+   if (!index.isValid() || index.row() < 0 || index.row() >= rowCount()
+       || index.column() < 0 || index.column() >= COLUMN_COUNT) { return {}; }
+   const auto &row = rows.at(static_cast<std::size_t>(index.row()));
+   const auto &task = row.task;
+   if (role == TASK_ID_ROLE) { return QString::fromStdString(task.id); }
+   if (role == ALLOCATION_ID_ROLE) {
+      return row.allocation ? QVariant(QString::fromStdString(row.allocation->id)) : QVariant();
    }
    if (role == Qt::ToolTipRole) {
-      if (index.column() == CONTEXT_COLUMN) {
-         const auto *assigned = contextAt(index.row(), true);
-         if (assigned && assigned->archivedAt) { return "Archived assignment: " + QString::fromStdString(assigned->name); }
+      if (index.column() == CONTEXT_COLUMN && row.allocation) {
+         const auto found = std::ranges::find(contextSnapshot.contexts, row.allocation->contextId.value_or(""), &taskcompass::Context::id);
+         if (row.allocation->contextId && found != contextSnapshot.contexts.end() && found->archivedAt) {
+            return "Archived assignment: " + QString::fromStdString(found->name);
+         }
       }
       return QString::fromStdString(task.notes.value_or(""));
-   }
-   if (role == Qt::CheckStateRole && index.column() == DONE_TODAY_COLUMN && hasContexts()) {
-      return Qt::Unchecked;
    }
    if (role == Qt::CheckStateRole && index.column() == STATUS_COLUMN) {
       return task.status == taskcompass::TaskStatus::COMPLETED ? Qt::Checked : Qt::Unchecked;
    }
-   if (role != Qt::DisplayRole) {
-      return {};
-   }
+   if (role != Qt::DisplayRole) { return {}; }
    auto date = [](taskcompass::Timestamp value) {
       return QDateTime::fromMSecsSinceEpoch(value, QTimeZone("UTC")).toLocalTime().toString("yyyy-MM-dd HH:mm:ss.zzz");
    };
    switch (index.column()) {
       case TITLE_COLUMN: return QString::fromStdString(task.title);
-      case DUE_DATE_COLUMN: return QString::fromStdString(task.dueDate.value_or(""));
+      case DUE_DATE_COLUMN: {
+         auto dateText = task.dueDate.value_or("");
+         auto timeText = task.dueTime.value_or("");
+         if (task.dueDate && task.dueTime && task.dueTimeMode == taskcompass::DueTimeMode::FIXED
+             && task.dueTimeZone && !contextSnapshot.calendarZone.empty()) {
+            try {
+               taskcompass::QtTimeZoneRules rules;
+               taskcompass::Deadline deadline{taskcompass::parseWorkDate(*task.dueDate),
+                  taskcompass::parseTimeOfDay(*task.dueTime), task.dueTimeMode, task.dueTimeZone};
+               if (const auto resolved = taskcompass::resolveDeadline(rules, contextSnapshot.calendarZone, deadline)) {
+                  dateText = taskcompass::formatWorkDate(resolved->displayedDate);
+                  if (resolved->displayedTime) { timeText = taskcompass::formatTimeOfDay(*resolved->displayedTime); }
+               }
+            } catch (const std::exception &) { }
+         }
+         QString value = QString::fromStdString(dateText);
+         if (!timeText.empty()) { value += " " + QString::fromStdString(timeText); }
+         if (task.dueTimeMode == taskcompass::DueTimeMode::FLOATING) { value += " (floating)"; }
+         if (task.dueTimeMode == taskcompass::DueTimeMode::FIXED && task.dueTimeZone) {
+            value += " (fixed) · " + QString::fromStdString(*task.dueTimeZone);
+         }
+         return value;
+      }
       case ALLOCATION_COLUMN:
-         if (task.status != taskcompass::TaskStatus::ACTIVE) { return QString(); }
-         return task.dueDate ? "Allocated" : "Unallocated";
+         if (row.allocation) {
+            switch (row.allocation->status) {
+               case taskcompass::AllocationStatus::UNALLOCATED: return "Unallocated";
+               case taskcompass::AllocationStatus::ALLOCATED:
+                  return row.allocation->scheduledDate
+                     ? QVariant(QString::fromStdString(*row.allocation->scheduledDate)) : QVariant(QString("Allocated"));
+               case taskcompass::AllocationStatus::SATISFIED: return "Satisfied";
+               case taskcompass::AllocationStatus::MISSED: return "Missed";
+               case taskcompass::AllocationStatus::CANCELLED: return "Cancelled";
+               case taskcompass::AllocationStatus::RESCHEDULED: return "Rescheduled";
+            }
+         }
+         return task.status == taskcompass::TaskStatus::ACTIVE ? (task.dueDate ? "Allocated" : "Unallocated") : QString();
       case TYPE_COLUMN: return task.type == taskcompass::TaskType::REPEATABLE ? "Repeatable" : "Consumable";
       case STATUS_COLUMN: return task.status == taskcompass::TaskStatus::ACTIVE ? "Active" : "Completed";
       case CREATED_COLUMN: return date(task.createdAt);
-      case UPDATED_COLUMN: return date(task.updatedAt);
+      case UPDATED_COLUMN: return date(row.allocation ? row.allocation->updatedAt : task.updatedAt);
       case COMPLETED_COLUMN: return task.completedAt ? date(*task.completedAt) : QString();
-      case PRIORITY_COLUMN: return hasContexts() ? QVariant::fromValue<qlonglong>(task.priority) : QVariant();
+      case PRIORITY_COLUMN: return QVariant::fromValue<qlonglong>(priorityAt(index.row()));
       case CONTEXT_COLUMN: {
-         const auto *context = contextAt(index.row(), archivedContextsVisible);
-         if (!context) { return "No context"; }
-         auto label = QString::fromStdString(context->name);
-         if (context->archivedAt) { label += " [archived]"; }
-         if (context->name == "No context" || std::ranges::count_if(contextSnapshot.contexts, [&](const auto &item) {
-            return !item.deletedAt && item.name == context->name;
-         }) > 1) { label += " (" + QString::fromStdString(context->id) + ")"; }
+         if (!row.allocation || !row.allocation->contextId) { return "No context"; }
+         const auto found = std::ranges::find(contextSnapshot.contexts, *row.allocation->contextId, &taskcompass::Context::id);
+         if (found == contextSnapshot.contexts.end()) { return "No context"; }
+         auto label = QString::fromStdString(found->name);
+         if (found->archivedAt) { label += " [archived]"; }
+         if (found->name == "No context" || std::ranges::count_if(contextSnapshot.contexts, [&](const auto &item) {
+            return !item.deletedAt && item.name == found->name;
+         }) > 1) { label += " (" + QString::fromStdString(found->id) + ")"; }
          return label;
       }
       case ORGANIZATION_COLUMN: {
          if (!graph || task.owner.kind == taskcompass::TaskOwnerKind::INDEPENDENT) { return "Independent"; }
-         const taskcompass::OrganizationKey owner{task.owner.kind == taskcompass::TaskOwnerKind::OBJECTIVE ? taskcompass::OrganizationKind::OBJECTIVE : taskcompass::OrganizationKind::PROJECT, task.owner.id};
+         const taskcompass::OrganizationKey owner{task.owner.kind == taskcompass::TaskOwnerKind::OBJECTIVE
+            ? taskcompass::OrganizationKind::OBJECTIVE : taskcompass::OrganizationKind::PROJECT, task.owner.id};
          QStringList parts;
          for (const auto &key : graph->path(owner)) { parts.append(QString::fromStdString(taskcompass::organizationTitle(graph->find(key)))); }
          return parts.join(" / ") + (graph->taskArchived(task) ? " [archived context]" : "");
@@ -70,101 +104,118 @@ QVariant PersistentTaskModel::data(const QModelIndex &index, int role) const {
 }
 
 QVariant PersistentTaskModel::headerData(int section, Qt::Orientation orientation, int role) const {
-   if (role != Qt::DisplayRole) {
-      return {};
-   }
-   if (orientation == Qt::Vertical) {
-      return section + 1;
-   }
-   const QStringList headers = {"Task name", "Completed", "Created", "Last modified", "Completed at", "Organization", "Context", "Priority", "Done for Today", "Due date", "Allocation", "Task type"};
+   if (role != Qt::DisplayRole) { return {}; }
+   if (orientation == Qt::Vertical) { return section + 1; }
+   const QStringList headers = {"Task name", "Status", "Created", "Last modified", "Completed at", "Organization", "Context", "Priority", "Done for Now", "Deadline", "Allocation", "Task type"};
    return section >= 0 && section < headers.size() ? QVariant(headers.at(section)) : QVariant();
 }
 
 Qt::ItemFlags PersistentTaskModel::flags(const QModelIndex &index) const {
    auto result = QAbstractTableModel::flags(index);
-   if (index.isValid() && index.column() == STATUS_COLUMN
-       && taskAt(index.row()).type == taskcompass::TaskType::REPEATABLE) {
+   if (index.isValid() && index.column() == STATUS_COLUMN && taskAt(index.row()).type == taskcompass::TaskType::REPEATABLE) {
       return result & ~Qt::ItemIsEnabled;
    }
    if (index.isValid() && writable && (index.column() == STATUS_COLUMN
-       || (index.column() == DONE_TODAY_COLUMN && hasContexts()
-           && taskAt(index.row()).status == taskcompass::TaskStatus::ACTIVE && !effectivelyArchived(index.row())))) {
-      result |= Qt::ItemIsUserCheckable;
-   }
+       || (index.column() == DONE_FOR_NOW_COLUMN && rows.at(static_cast<std::size_t>(index.row())).allocation
+           && taskcompass::isOngoing(*rows.at(static_cast<std::size_t>(index.row())).allocation)
+           && !effectivelyArchived(index.row())))) { result |= Qt::ItemIsUserCheckable; }
    return result;
 }
 
 bool PersistentTaskModel::setData(const QModelIndex &index, const QVariant &value, int role) {
    if (!writable || !index.isValid() || index.row() < 0 || index.row() >= rowCount()
        || role != Qt::CheckStateRole || !flags(index).testFlag(Qt::ItemIsUserCheckable)
-       || (value.toInt() != Qt::Checked && value.toInt() != Qt::Unchecked)) {
-      return false;
-   }
-   const auto &task = tasks.at(index.row());
-   const bool completed = value.toInt() == Qt::Checked;
-   if (index.column() == DONE_TODAY_COLUMN) {
-      if (!completed) { return false; }
-      emit doneTodayRequested(QString::fromStdString(task.id));
+       || (value.toInt() != Qt::Checked && value.toInt() != Qt::Unchecked)) { return false; }
+   const auto &row = rows.at(static_cast<std::size_t>(index.row()));
+   const bool enabled = value.toInt() == Qt::Checked;
+   if (index.column() == DONE_FOR_NOW_COLUMN) {
+      if (!enabled || !row.allocation) { return false; }
+      emit doneForNowRequested(QString::fromStdString(row.task.id), QString::fromStdString(row.allocation->id));
       return true;
    }
-   if (completed == (task.status == taskcompass::TaskStatus::COMPLETED)) {
-      return false;
-   }
-   emit completionRequested(QString::fromStdString(task.id), completed);
-   return true; // No optimistic mutation; refresh from committed result.
+   const bool completed = row.task.status == taskcompass::TaskStatus::COMPLETED;
+   if (enabled == completed || (enabled && row.task.type == taskcompass::TaskType::REPEATABLE)) { return false; }
+   emit completionRequested(QString::fromStdString(row.task.id), enabled);
+   return true;
 }
 
 void PersistentTaskModel::replaceTasks(const std::vector<taskcompass::Task> &replacement) {
-   replaceWorkspace({replacement, {}});
+   taskcompass::WorkspaceSnapshot snapshot;
+   snapshot.tasks = replacement;
+   replaceWorkspace(snapshot);
 }
+
 void PersistentTaskModel::replaceWorkspace(const taskcompass::WorkspaceSnapshot &replacement) {
    std::unique_ptr<taskcompass::OrganizationRules> replacementGraph;
    if (!replacement.organizations.empty()) {
-      replacementGraph = std::make_unique<taskcompass::OrganizationRules>(taskcompass::organizationFields(replacement.organizations.front()).datasetId, replacement.organizations);
+      replacementGraph = std::make_unique<taskcompass::OrganizationRules>(taskcompass::organizationFields(replacement.organizations.front()).datasetId,
+                                                                           replacement.organizations);
    }
-   auto incoming = replacement.tasks;
-   std::erase_if(incoming, [](const auto &task) { return task.deletedAt.has_value(); });
-   // Source rows retain identity and order for rank edits. The dynamic proxy
-   // then publishes the committed change to its sorted layout.
+   std::unordered_map<std::string, const taskcompass::Task *> tasksById;
+   for (const auto &task : replacement.tasks) {
+      if (!task.deletedAt) { tasksById.emplace(task.id, &task); }
+   }
+   std::vector<Row> incoming;
+   if (replacement.schemaVersion >= 4) {
+      for (const auto &allocation : replacement.allocations) {
+         if (allocation.deletedAt) { continue; }
+         const auto task = tasksById.find(allocation.taskId);
+         if (task != tasksById.end() && task->second->status == taskcompass::TaskStatus::ACTIVE) {
+            incoming.push_back({*task->second, allocation});
+         }
+      }
+      for (const auto &task : replacement.tasks) {
+         if (task.deletedAt || task.status != taskcompass::TaskStatus::COMPLETED) { continue; }
+         incoming.push_back({task, {}}); // One deterministic task representative; allocation history remains selectable elsewhere.
+      }
+   } else {
+      for (const auto &task : replacement.tasks) {
+         if (!task.deletedAt) { incoming.push_back({task, {}}); }
+      }
+   }
+   auto rowId = [](const Row &row) { return row.allocation ? row.allocation->id : row.task.id; };
    const bool sameRows = replacement.schemaVersion == contextSnapshot.schemaVersion
-      && std::ranges::equal(tasks, incoming, {}, &taskcompass::Task::id, &taskcompass::Task::id);
+      && std::ranges::equal(rows, incoming, {}, rowId, rowId);
    if (!sameRows) { beginResetModel(); }
    graph = std::move(replacementGraph);
-   contextSnapshot.contexts = replacement.contexts;
-   contextSnapshot.taskContexts = replacement.taskContexts;
-   contextSnapshot.schemaVersion = replacement.schemaVersion;
-   contextIndexes.clear();
-   std::unordered_map<std::string, std::size_t> contexts;
-   for (std::size_t index = 0; index < contextSnapshot.contexts.size(); ++index) {
-      const auto &context = contextSnapshot.contexts[index];
-      if (!context.deletedAt) { contexts.emplace(context.id, index); }
-   }
-   for (const auto &link : contextSnapshot.taskContexts) {
-      const auto context = contexts.find(link.contextId);
-      if (!link.deletedAt && context != contexts.end()) { contextIndexes.emplace(link.taskId, context->second); }
-   }
-   tasks = std::move(incoming);
+   contextSnapshot = replacement;
+   rows = std::move(incoming);
    if (!sameRows) { endResetModel(); }
    else if (rowCount()) { emit dataChanged(index(0, 0), index(rowCount() - 1, COLUMN_COUNT - 1)); }
 }
-bool PersistentTaskModel::effectivelyArchived(int row) const { return graph && graph->taskArchived(tasks.at(row)); }
+
+bool PersistentTaskModel::effectivelyArchived(int row) const { return graph && graph->taskArchived(taskAt(row)); }
 bool PersistentTaskModel::matchesScope(int row, const std::optional<taskcompass::OrganizationKey> &scope, bool independentOnly) const {
-   const auto &task = tasks.at(row);
+   const auto &task = taskAt(row);
    if (independentOnly) { return task.owner.kind == taskcompass::TaskOwnerKind::INDEPENDENT; }
    if (!scope) { return true; }
    if (!graph || task.owner.kind == taskcompass::TaskOwnerKind::INDEPENDENT) { return false; }
-   const taskcompass::OrganizationKey owner{task.owner.kind == taskcompass::TaskOwnerKind::OBJECTIVE ? taskcompass::OrganizationKind::OBJECTIVE : taskcompass::OrganizationKind::PROJECT, task.owner.id};
+   const taskcompass::OrganizationKey owner{task.owner.kind == taskcompass::TaskOwnerKind::OBJECTIVE
+      ? taskcompass::OrganizationKind::OBJECTIVE : taskcompass::OrganizationKind::PROJECT, task.owner.id};
    const auto ancestors = graph->path(owner);
    return std::find(ancestors.begin(), ancestors.end(), *scope) != ancestors.end();
 }
-const taskcompass::Task &PersistentTaskModel::taskAt(int row) const { return tasks.at(row); }
-const taskcompass::Context *PersistentTaskModel::contextAt(int row, bool includeArchived) const {
-   const auto found = contextIndexes.find(taskAt(row).id);
-   if (found == contextIndexes.end()) { return nullptr; }
-   const auto &context = contextSnapshot.contexts[found->second];
-   return includeArchived || !context.archivedAt ? &context : nullptr;
+const taskcompass::Task &PersistentTaskModel::taskAt(int row) const { return rows.at(static_cast<std::size_t>(row)).task; }
+const taskcompass::Allocation *PersistentTaskModel::allocationAt(int row) const {
+   const auto &value = rows.at(static_cast<std::size_t>(row)).allocation;
+   return value ? &*value : nullptr;
 }
-bool PersistentTaskModel::hasContexts() const { return contextSnapshot.schemaVersion == 3; }
+std::int64_t PersistentTaskModel::priorityAt(int row) const {
+   const auto *allocation = allocationAt(row);
+   return allocation ? allocation->priority : taskAt(row).priority;
+}
+std::string PersistentTaskModel::contextIdAt(int row) const {
+   const auto *allocation = allocationAt(row);
+   return allocation && allocation->contextId ? *allocation->contextId : std::string{};
+}
+const taskcompass::Context *PersistentTaskModel::contextAt(int row, bool includeArchived) const {
+   const auto id = contextIdAt(row);
+   if (id.empty()) { return nullptr; }
+   const auto found = std::ranges::find(contextSnapshot.contexts, id, &taskcompass::Context::id);
+   if (found == contextSnapshot.contexts.end() || (!includeArchived && found->archivedAt)) { return nullptr; }
+   return &*found;
+}
+bool PersistentTaskModel::hasContexts() const { return contextSnapshot.schemaVersion >= 3; }
 void PersistentTaskModel::setArchivedContextsVisible(bool enabled) {
    if (archivedContextsVisible == enabled) { return; }
    archivedContextsVisible = enabled;

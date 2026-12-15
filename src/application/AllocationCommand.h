@@ -6,7 +6,7 @@
 
 namespace taskcompass {
 
-enum class AllocationOperation { SCHEDULE, EDIT, UNALLOCATE, CANCEL, RESCHEDULE, DONE_FOR_NOW };
+enum class AllocationOperation { CREATE, SCHEDULE, EDIT, UNALLOCATE, CANCEL, RESCHEDULE, DONE_FOR_NOW };
 
 struct AllocationCommand {
    AllocationOperation operation = AllocationOperation::SCHEDULE;
@@ -16,6 +16,8 @@ struct AllocationCommand {
    std::optional<std::optional<std::string>> contextChange = {};
    std::optional<std::int64_t> priority = {};
    std::optional<std::string> manualOrderKey = {};
+   std::string taskId;
+   std::int64_t expectedTaskRevision = 0;
 };
 
 struct DoneForNowCommand {

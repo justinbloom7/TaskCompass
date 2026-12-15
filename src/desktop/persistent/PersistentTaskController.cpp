@@ -31,6 +31,7 @@ void PersistentTaskController::dispatch(std::function<void(PersistentTaskSession
          if (!session) {
             session = factory();
          }
+         if (session->reconcileCurrentDay) { session->reconcileCurrentDay(); }
          QString resolution;
          if (!unresolvedOperation.empty()) {
             const bool committed = session->workspaceRepository->operationCommitted(unresolvedOperation, unresolvedDataset);
@@ -45,14 +46,17 @@ void PersistentTaskController::dispatch(std::function<void(PersistentTaskSession
          const bool redo = session->commands ? session->commands->canRedo() : session->service->canRedo();
          const auto undoLabel = QString::fromStdString(session->commands ? session->commands->undoDescription() : session->service->undoDescription());
          const auto redoLabel = QString::fromStdString(session->commands ? session->commands->redoDescription() : session->service->redoDescription());
+         const auto planning = session->preferences && !session->datasetId.empty()
+            ? session->preferences->planning(session->datasetId) : taskcompass::DatasetPlanning{};
          unresolvedOperation.clear();
          unresolvedDataset.clear();
-         QMetaObject::invokeMethod(this, [receiver, undoLabel, redoLabel, resolution, result = std::move(result), workspace = std::move(workspace), undo, redo]() {
+         QMetaObject::invokeMethod(this, [receiver, undoLabel, redoLabel, resolution, result = std::move(result), workspace = std::move(workspace), planning, undo, redo]() {
             if (!receiver) {
                return;
             }
             receiver->currentTasks = result;
             receiver->currentWorkspace = workspace;
+            receiver->currentPlanning = planning;
             receiver->undoText = undoLabel;
             receiver->redoText = redoLabel;
             receiver->undoAvailable = undo;
@@ -138,6 +142,32 @@ void PersistentTaskController::execute(const taskcompass::DailyCommand &command)
       });
    }
 }
+void PersistentTaskController::execute(const taskcompass::AllocationCommand &command) {
+   if (ready) {
+      dispatch([command](PersistentTaskSession &session) {
+         if (!session.commands) { throw std::runtime_error("Allocation actions require the schema 4 workspace."); }
+         session.commands->execute(command);
+      });
+   }
+}
+void PersistentTaskController::execute(const taskcompass::DoneForNowCommand &command) {
+   if (ready) {
+      dispatch([command](PersistentTaskSession &session) {
+         if (!session.commands) { throw std::runtime_error("Done for Now requires the schema 4 workspace."); }
+         session.commands->execute(command);
+      });
+   }
+}
+void PersistentTaskController::savePlanning(const taskcompass::DatasetPlanning &planning,
+                                             std::int64_t expectedRevision) {
+   if (ready) {
+      dispatch([planning, expectedRevision](PersistentTaskSession &session) {
+         if (!session.preferences) { throw std::runtime_error("Shared Calendar Preferences require the configured preference repository."); }
+         session.preferences->savePlanning(planning, expectedRevision);
+         if (session.reconcileCurrentDay) { session.reconcileCurrentDay(); }
+      });
+   }
+}
 void PersistentTaskController::undo() {
    if (ready) {
       dispatch([](PersistentTaskSession &session) { if (session.commands) { session.commands->undo(); } else { session.service->undo(); } });
@@ -154,6 +184,7 @@ bool PersistentTaskController::canUndo() const { return ready && !busy && undoAv
 bool PersistentTaskController::canRedo() const { return ready && !busy && redoAvailable; }
 const std::vector<taskcompass::Task> &PersistentTaskController::tasks() const { return currentTasks; }
 const taskcompass::WorkspaceSnapshot &PersistentTaskController::workspace() const { return currentWorkspace; }
+const taskcompass::DatasetPlanning &PersistentTaskController::planning() const { return currentPlanning; }
 
 QString PersistentTaskController::undoDescription() const { return undoText; }
 QString PersistentTaskController::redoDescription() const { return redoText; }

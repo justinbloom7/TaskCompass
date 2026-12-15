@@ -3,6 +3,7 @@
 #include "PersistentTaskController.h"
 #include <QMainWindow>
 #include <QSettings>
+#include <memory>
 
 class PersistentTaskModel;
 class QSortFilterProxyModel;
@@ -15,6 +16,7 @@ class QAction;
 class QComboBox;
 class QMenu;
 class QLabel;
+class QTimer;
 class QListWidget;
 class PersistentTaskOrderView;
 class OrganizationTreeModel;
@@ -23,7 +25,7 @@ class PersistentTaskWindow : public QMainWindow {
    Q_OBJECT
 public:
    explicit PersistentTaskWindow(PersistentTaskController::SessionFactory factory, QWidget *parent = nullptr,
-                                 taskcompass::CommandService::Clock clock = {});
+                                 taskcompass::CommandService::Clock clock = {}, bool pollControlledClock = false);
 
 protected:
    void closeEvent(QCloseEvent *event) override;
@@ -50,19 +52,34 @@ private:
    QString navigationSelection() const;
    std::optional<taskcompass::OrganizationEntity> selectedOrganization() const;
    std::optional<taskcompass::WorkDay> currentWorkDay() const;
-   void chooseCalendarZone();
    bool confirmCapturedDay(const taskcompass::WorkDay &day);
-   void setDoneToday(const QString &id);
+   void setDoneForNow(const QString &taskId, const QString &allocationId);
    void addWorkSession();
    void showWorkHistory(const taskcompass::Task &task);
    void setCompleted(const QString &id, bool completed);
    std::optional<taskcompass::Task> selectedTask() const;
+   const taskcompass::Allocation *selectedAllocation() const;
+   void editSelectedAllocation();
+   void createAllocation();
+   void scheduleSelectedAllocation();
+   void unallocateSelectedAllocation();
+   void cancelSelectedAllocation();
+   void editCalendarPreferences();
+   void scheduleCalendarBoundaryCheck();
    QSettings settings;
    taskcompass::CommandService::Clock workClock;
+   bool pollControlledClock = false;
    QByteArray calendarZone;
    QAction *dispositionAction;
    QAction *workHistoryAction;
    QAction *calendarZoneAction;
+   QAction *allocationEditAction;
+   QAction *allocationCreateAction;
+   QAction *allocationScheduleAction;
+   QAction *allocationUnallocateAction;
+   QAction *allocationCancelAction;
+   QAction *doneForNowAction;
+   QAction *calendarPreferencesAction;
    PersistentTaskController *controller;
    PersistentTaskModel *model;
    QSortFilterProxyModel *proxy;
@@ -91,7 +108,10 @@ private:
    QAction *navigationAction;
    QAction *contextPaneAction;
    QAction *contextMenuAction;
+   QAction *contextCapacityAction;
    QAction *assignContextAction;
    QAction *priorityAction;
    QAction *groupByContextAction;
+   std::shared_ptr<const taskcompass::TimeZoneRules> timeZoneRules;
+   QTimer *calendarBoundaryTimer;
 };

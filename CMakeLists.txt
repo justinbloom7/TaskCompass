@@ -214,17 +214,24 @@ endif()
 add_library(PersistentDesktop STATIC
             src/desktop/dialogs/OrganizationEditDialog.cpp
             src/desktop/dialogs/OrganizationMoveDialog.cpp
+            src/desktop/dialogs/DeadlineEditDialog.cpp
+            src/desktop/dialogs/CalendarPreferencesDialog.cpp
+            src/desktop/dialogs/AllocationEditDialog.cpp
             src/desktop/models/OrganizationTreeModel.cpp
             src/desktop/persistent/PersistentTaskController.cpp
             src/desktop/persistent/PersistentTaskModel.cpp
             src/desktop/persistent/PersistentTaskFilter.cpp
             src/desktop/persistent/PersistentTaskOrderView.cpp
             src/desktop/persistent/PersistentTaskWindow.cpp)
-target_link_libraries(PersistentDesktop PUBLIC TaskCore Qt6::Widgets)
+target_link_libraries(PersistentDesktop PUBLIC TaskCore TaskCalendarQt Qt6::Widgets)
 add_executable(TaskCompass src/desktop/persistent/PersistentMain.cpp)
 target_link_libraries(TaskCompass PRIVATE PersistentDesktop TaskStorage)
 
 if(BUILD_TESTING)
+   add_executable(AllocationCreateCommandTests tests/AllocationCreateCommandTests.cpp)
+   target_include_directories(AllocationCreateCommandTests PRIVATE tests)
+   target_link_libraries(AllocationCreateCommandTests PRIVATE TaskCore)
+   add_test(NAME AllocationCreateCommandTests COMMAND AllocationCreateCommandTests)
    add_executable(PersistentDesktopTests tests/PersistentDesktopTests.cpp)
    target_link_libraries(PersistentDesktopTests PRIVATE PersistentDesktop Qt6::Test)
    add_test(NAME PersistentDesktopTests COMMAND PersistentDesktopTests)

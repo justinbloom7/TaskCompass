@@ -327,6 +327,9 @@ WorkspaceReceipt CommandService::execute(const TaskCommand &command) {
          prepareTaskCaptureRank(result, snapshot);
       }
       if (snapshot.schemaVersion == 4 && command.operation == TaskOperation::CREATE) {
+         if (command.initialScheduledDate && !validWorkDate(*command.initialScheduledDate)) {
+            throw std::invalid_argument("Initial allocation date is invalid.");
+         }
          auto task = std::get<Task>(result.after);
          auto next = snapshot;
          putEntity(next, result.after);
@@ -337,7 +340,11 @@ WorkspaceReceipt CommandService::execute(const TaskCommand &command) {
          allocation.createdAt = task.createdAt;
          allocation.updatedAt = task.createdAt;
          allocation.localRevision = 1;
-         if (task.dueDate) { allocation.status = AllocationStatus::ALLOCATED; }
+         if (command.initialContextId) { allocation.contextId = *command.initialContextId; }
+         if (command.initialScheduledDate) {
+            allocation.scheduledDate = command.initialScheduledDate;
+            allocation.status = AllocationStatus::ALLOCATED;
+         } else if (task.dueDate) { allocation.status = AllocationStatus::ALLOCATED; }
          WorkspacePatch patch{std::nullopt, allocation, REMOVAL};
          putEntity(next, patch.after);
          result.patches.push_back(std::move(patch));
@@ -454,6 +461,50 @@ WorkspaceReceipt CommandService::execute(const AllocationCommand &command) {
       if (snapshot.schemaVersion != 4) {
          throw std::invalid_argument("Allocation lifecycle commands require schema 4.");
       }
+      if (command.operation == AllocationOperation::CREATE) {
+         const auto taskSnapshot = requireEntity(snapshot, {EntityKind::TASK, command.taskId}, command.expectedTaskRevision);
+         const auto &task = std::get<Task>(taskSnapshot);
+         if (task.deletedAt || task.status != TaskStatus::ACTIVE) {
+            throw std::invalid_argument("An additional Allocation requires an active Task.");
+         }
+         if (command.scheduledDate && !validWorkDate(*command.scheduledDate)) {
+            throw std::invalid_argument("Scheduled date is invalid.");
+         }
+         const auto contextId = command.contextChange ? *command.contextChange : std::optional<std::string>{};
+         if (contextId && !std::ranges::any_of(snapshot.contexts, [&](const Context &context) {
+            return context.id == *contextId && context.datasetId == datasetId && !context.deletedAt;
+         })) { throw std::invalid_argument("Allocation context is unavailable."); }
+         const auto *reusable = reusableUnallocated(snapshot, task.id, contextId);
+         Allocation allocation;
+         std::optional<EntitySnapshot> before;
+         if (reusable) {
+            before = *reusable;
+            allocation = *reusable;
+         } else {
+            allocation.id = generateId();
+            allocation.datasetId = datasetId;
+            allocation.taskId = task.id;
+            allocation.createdAt = std::max(clock(), task.createdAt);
+         }
+         allocation.contextId = contextId;
+         allocation.priority = command.priority.value_or(allocation.priority);
+         allocation.manualOrderKey = command.manualOrderKey.value_or(allocation.manualOrderKey);
+         allocation.scheduledDate = command.scheduledDate;
+         allocation.status = command.scheduledDate ? AllocationStatus::ALLOCATED : AllocationStatus::UNALLOCATED;
+         allocation.resolvedAt.reset();
+         allocation.resolvedEffectiveDate.reset();
+         allocation.resolvedDateSource.reset();
+         const auto operation = reusable
+            ? (command.scheduledDate ? CommandOperation::SCHEDULE : CommandOperation::EDIT)
+            : CommandOperation::CREATE;
+         auto result = receipt(operation, before, allocation, reusable ? DUE_DATE | OWNER | PRIORITY | RANK : REMOVAL | DUE_DATE | OWNER,
+                               snapshot);
+         result.dependencies.push_back({entityKey(task), task.localRevision});
+         auto next = snapshot;
+         putEntity(next, result.after);
+         validateAllocationState(next, datasetId);
+         return result;
+      }
       const auto before = requireEntity(snapshot, {EntityKind::ALLOCATION, command.allocationId}, command.expectedRevision);
       auto allocation = std::get<Allocation>(before);
       if (allocation.deletedAt) { throw std::runtime_error("Allocation is removed."); }
@@ -569,6 +620,8 @@ WorkspaceReceipt CommandService::execute(const AllocationCommand &command) {
             operation = CommandOperation::SCHEDULE;
             fields = DUE_DATE | editFields;
             break;
+         case AllocationOperation::CREATE:
+            throw std::logic_error("Create allocation command escaped its dedicated path.");
          case AllocationOperation::EDIT:
             if (!isOngoing(allocation)) { throw std::invalid_argument("Resolved allocation history cannot be edited."); }
             if (command.scheduledDate) { throw std::invalid_argument("Initial scheduling uses Schedule; explicit date changes use Reschedule."); }

@@ -52,16 +52,22 @@ bool PersistentTaskFilter::lessThan(const QModelIndex &left, const QModelIndex &
       const auto key = [&](int row) {
          const auto *context = model->contextAt(row, includeArchived);
          const auto &task = model->taskAt(row);
+         const auto *allocation = model->allocationAt(row);
          return std::tuple{context == nullptr, context ? std::string_view(context->sortKey) : std::string_view{},
                            context ? std::string_view(context->id) : std::string_view{},
-                           task.priority, std::string_view(task.manualOrderKey), std::string_view(task.id)};
+                           model->priorityAt(row), std::string_view(allocation ? allocation->manualOrderKey : task.manualOrderKey),
+                           std::string_view(allocation ? allocation->id : task.id)};
       };
       return sortOrder() == Qt::AscendingOrder ? key(left.row()) < key(right.row()) : key(right.row()) < key(left.row());
    }
    if (left.column() == PersistentTaskModel::PRIORITY_COLUMN && model->hasContexts()) {
-      const auto &a = model->taskAt(left.row());
-      const auto &b = model->taskAt(right.row());
-      return std::tie(a.priority, a.id) < std::tie(b.priority, b.id);
+      const auto *aAllocation = model->allocationAt(left.row());
+      const auto *bAllocation = model->allocationAt(right.row());
+      const auto a = std::tuple{model->priorityAt(left.row()), aAllocation ? std::string_view(aAllocation->id)
+                                                                          : std::string_view(model->taskAt(left.row()).id)};
+      const auto b = std::tuple{model->priorityAt(right.row()), bAllocation ? std::string_view(bAllocation->id)
+                                                                           : std::string_view(model->taskAt(right.row()).id)};
+      return a < b;
    }
    const int comparison = QString::compare(left.data().toString(), right.data().toString(), Qt::CaseInsensitive);
    return comparison == 0 ? left.data(Qt::UserRole).toString() < right.data(Qt::UserRole).toString() : comparison < 0;
