@@ -8380,3 +8380,44 @@ replay. If any result is uncertain, the operator stops and preserves the
 fixture/evidence for separate review. Stage H remains unaccepted; accepted
 Milestone 1.4 progress remains 65% pending this interactive checkpoint and
 formal Stage H acceptance.
+
+### Stage H approved GUI launch attempt blocked by restricted netlink — 2026-12-16
+
+The owner approved the consolidated H-01–H-11 interactive checkpoint and the
+initial command. Codex invoked the exact command once from its restricted
+execution environment:
+
+```text
+python3 scripts/phase14/stage-h/linux-acceptance.py --launch-gui --remember-credentials
+```
+
+The runner stopped at fixture readiness with exit 1:
+
+```text
+Fixture process/listener state is ambiguous; preserve evidence and stop:
+Listener state for port 34142 is indeterminate (ss exit 0): Cannot open netlink socket: Operation not permitted
+```
+
+This was an execution-environment permission failure, not evidence that the
+fixture is stopped or unhealthy. The fail-closed shared guard correctly did
+not archive markers or start MariaDB. The command stopped before credential
+retrieval, backups, GUI launch, or application writes. No GUI checklist item
+was run; H-01–H-11 remain NOT RUN. The original prior readiness, recovery,
+account, preservation and offline test evidence is unchanged. The command was
+not retried. A new launch attempt requires fresh explicit owner authorization
+and an execution environment with permission to inspect the local listener.
+Accepted Milestone 1.4 progress remains 65%.
+
+The owner subsequently approved one fresh execution of the initial launch
+command from a host-level environment. On 2026-12-17 UTC, readiness for the
+same existing port 34142 fixture returned `starting-existing-fixture` and then
+`restarted-and-verified`; later readiness checks returned `already-running`.
+The existing runtime/reader credentials authenticated, and the runner captured
+the pre-session full-schema and row-only backups with hashes. The application
+was launched with the controlled Dec 15 evaluation clock. Its private run
+directory is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261217T020652Z-11809`.
+At this record update the GUI session remains in progress and no H-item result
+has been reported. No H status is claimed PASS. The original restricted
+netlink failure remains preserved; no account, grant, password, schema or
+fixture replacement operation occurred.

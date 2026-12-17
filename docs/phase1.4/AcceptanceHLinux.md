@@ -15,6 +15,25 @@ APPLICABLE or DEFERRED; record approval and impact for any deferral.
 
 ### Prepared setup and execution boundary
 
+**Execution attempt on 2026-12-16:** The approved initial command was invoked
+from the Codex restricted execution environment and stopped before credential
+retrieval, backup capture or GUI launch. The shared readiness guard reported
+port 34142 listener state indeterminate because `ss` could not open a netlink
+socket (`Operation not permitted`). It did not rename markers or start another
+MariaDB instance. No GUI acceptance action was performed. The command was not
+retried; any new launch attempt requires a fresh explicit authorization after
+the execution environment can inspect listener state.
+
+**Approved launch started:** After the owner approved a fresh host-level
+invocation, the same initial command passed fixture readiness. It classified
+port 34142 as `starting-existing-fixture`, restarted and verified the existing
+fixture, authenticated the existing accounts, captured the pre-session
+backups, and launched the application. The private run directory is
+`/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261217T020652Z-11809`.
+The GUI session is in progress; no H-item result has been reported yet. Close
+the application normally after the initial-session checklist and let the
+runner record its post-session snapshot. Do not start another initial session.
+
 **Authorized target prepared for approval:** the existing isolated Linux
 fixture at `127.0.0.1:34142`, schema `taskcompass_phase14_test`, data directory
 `/home/justin/repo/TaskCompass/build-phase14-native-resume.H0VIHFwa/r/34142/data`.
@@ -78,6 +97,16 @@ Dec 16 boundary while the app remains open:
 printf '%s\n' '1797447600000' > '/absolute/evidence/path/evaluation-clock-ms.txt'
 ```
 
+For the other date-driven checks, replace the path with the exact clock-file
+path printed by the first command and use these values:
+
+```bash
+printf '%s\n' '1797534000000' > '/absolute/evidence/path/evaluation-clock-ms.txt'  # 2026-12-17 12:00 America/Denver (H-05)
+printf '%s\n' '1797620400000' > '/absolute/evidence/path/evaluation-clock-ms.txt'  # 2026-12-18 12:00 America/Denver (H-05/H-06)
+printf '%s\n' '1797706800000' > '/absolute/evidence/path/evaluation-clock-ms.txt'  # 2026-12-19 12:00 America/Denver (H-09)
+printf '%s\n' '1797793200000' > '/absolute/evidence/path/evaluation-clock-ms.txt'  # 2026-12-20 12:00 America/Denver (H-09 redo)
+```
+
 Inspect the timer-triggered Missed transition. Then close the app normally,
 wait for the first-session snapshot and evidence-directory report, and use the
 one-time resume command below.
@@ -106,9 +135,9 @@ America/Denver, use the listed noon values to avoid midnight and DST ambiguity.
 | Checklist items | Scenario built in the same session |
 | --- | --- |
 | H-01–H-03 | Create an independent Consumable and an owned Consumable. Reuse the independent task for date-only, fixed, floating, DST gap/fold and zone-conversion edits. |
-| H-04–H-05 | Create two Contexts and one task with contextless and context-bound Unallocated rows. Exercise deterministic D-08 reuse, then schedule three same-Task commitments on consecutive dates to inspect reached/unreached Missed behavior, rescheduling and history. |
-| H-06–H-07 | Create one Repeatable and two Consumables, one with multiple ongoing allocations. Use separate titles and inspect each row's identity, work history, completion and reopening. |
-| H-08–H-10 | Record work for a planned task on another actual date; reuse the same task for mixed undo/redo. Change Calendar Preferences and create a nonworking-day allocation. |
+| H-04–H-05 | Create two Contexts and one task with contextless and context-bound Unallocated rows. Exercise deterministic D-08 reuse, then schedule three same-Task commitments on Dec 16, 17 and 18, 2026. Advance the clock to Dec 17 and Dec 18 to inspect reached/unreached Missed behavior, reschedule and history. |
+| H-06–H-07 | At Dec 18, create one Repeatable and two Consumables, one with a same-context Dec 20 commitment, and one with multiple ongoing allocations. Use separate titles and inspect each row's identity, work history, completion and reopening. |
+| H-08–H-10 | Record work dated Dec 18 for a planned Dec 20 task; use a separate task for mixed undo/redo on Dec 19–20. Change Calendar Preferences and create a nonworking-day allocation. |
 | H-11 | Create an earlier unfinished commitment and a later same-Task commitment. Advance the clock while the app is running to test the calendar-boundary timer, close normally, then use the one-time resume command at the same instant to test startup and idempotence. |
 
 The only records added by GUI actions or automatic reconciliation are synthetic
@@ -260,8 +289,12 @@ fall back to a plaintext file and future sessions prompt again.
 
 **Precondition.** Active task with one allocation and a valid dataset zone.
 
-1. Set a date-only deadline; enable time and enter midnight.
-2. Change the fixed date, then disable time and finally date; edit the title separately.
+1. Set a date-only deadline of **2026-12-18**; confirm no time is present.
+2. Enable time. Confirm the editor defaults to Fixed, set **09:30** in
+   `America/Denver`, and save. Change the date to **2026-12-19**; verify 09:30
+   remains. Disable time and verify the date remains; clear the date and verify
+   all deadline fields clear. Set the deadline again, edit the title, and verify
+   the deadline is unchanged.
 
 **Expected.** Fixed is the timed default; changes convert the date and time together; clearing time preserves date, clearing date removes all deadline fields, title edits preserve deadline.
 
@@ -271,8 +304,19 @@ fall back to a plaintext file and future sessions prompt again.
 
 **Precondition.** Fixture offers a fold, gap, fractional offset and a fixed conversion crossing midnight.
 
-1. Search the filtered Region/City IANA list and check offset/DST details.
-2. Try a fixed gap and both fold occurrences, then save an identical floating wall time; change dataset zone.
+1. Search the filtered Region/City list for `Asia/Kathmandu`; verify its
+   fractional **UTC+05:45** offset. Select `America/Denver` as the dataset zone.
+2. Try Fixed **2027-03-14 02:30 America/Denver** and verify the DST gap is
+   rejected with an explanation. Then use Fixed **2027-11-07 01:30
+   America/Denver**; save the first fold occurrence, edit and save the second,
+   and verify the displayed offsets/instants differ by one hour.
+3. Set the same displayed wall time as Floating and save. Change the dataset
+   zone to `Asia/Kathmandu`; verify the floating wall time remains 01:30 while
+   its interpretation follows the dataset zone. Restore `America/Denver` for
+   the later date-driven checks.
+4. For fixed date conversion, use **2026-12-16 00:30 Pacific/Kiritimati**,
+   then select `America/Adak`; verify the displayed local date crosses back to
+   **2026-12-15** while the fixed instant stays the same.
 
 **Expected.** Fixed gap explains rejection; fold requires a choice; fixed instant and original-zone detail survive; floating retains wall time and is interpreted in the dataset calendar zone.
 
@@ -283,7 +327,8 @@ fall back to a plaintext file and future sessions prompt again.
 **Precondition.** Two contexts, one task with an Unallocated row, and a second
 eligible Unallocated row in a different context.
 
-1. Add commitments through the task action, verifying matching-context,
+1. Create Contexts `H-04 Context A` and `H-04 Context B`. Add commitments
+   through the task action, verifying matching-context,
    contextless, then other-context Unallocated reuse. Exhaust reusable rows,
    add one explicitly requested commitment, then try a duplicate.
 2. Edit the task title and change one allocation priority.
@@ -299,8 +344,17 @@ intact; title updates all rows and priority only the selected row.
 
 **Precondition.** An Unallocated row and a seeded Missed row.
 
-1. Schedule the Unallocated row, move its explicit date and remove the schedule.
-2. Reschedule the Missed row and inspect history and IDs.
+1. Schedule an Unallocated row on **2026-12-16**, reschedule it to **2026-12-17**,
+   then unallocate it. Confirm scheduling keeps its allocation ID and history
+   retains the rescheduled source.
+2. For a separate task, create same-context Allocated commitments dated
+   **2026-12-16**, **2026-12-17** and **2026-12-18**. At the initial Dec 15
+   clock all remain ongoing. Set the evaluation clock to **Dec 17 noon**
+   (`1797534000000`) and wait for the timer: the Dec 16 source should become
+   Missed because the Dec 17 commitment is reached. Advance to **Dec 18 noon**
+   (`1797620400000`): the Dec 17 source should become Missed; the Dec 18 later
+   commitment stays ongoing. Reschedule one Missed source to **2026-12-20**;
+   verify the historical source stays Missed and links to its successor.
 
 **Expected.** Initial scheduling keeps ID; explicit changes preserve Rescheduled history and prior dates; the Missed row stays historical.
 
@@ -310,8 +364,13 @@ intact; title updates all rows and priority only the selected row.
 
 **Precondition.** Repeatable and two consumable variants, with and without same-context future commitments.
 
-1. Invoke Done for Now on one row per variant; inspect current and historical rows.
-2. Advance the fixture to the next day.
+1. Set the evaluation clock to **Dec 18, 2026 noon** (`1797620400000`). Create
+   a Repeatable with one allocation and a Consumable with one allocation and
+   no later same-context commitment. Invoke Done for Now on each selected row.
+2. Create a second Consumable with a selected allocation and another same-
+   context Allocated commitment on **2026-12-20**. Invoke Done for Now on the
+   selected row. Inspect active, historical and outstanding rows for all three
+   cases; do not advance to Dec 20 during H-06.
 
 **Expected.** Source becomes Satisfied, other commitments remain, successor follows type/context rule and inherits priority when new; no deadline edit or automatic reactivation.
 
@@ -321,7 +380,9 @@ intact; title updates all rows and priority only the selected row.
 
 **Precondition.** Consumable with multiple ongoing allocations and a repeatable control.
 
-1. Attempt repeatable completion; complete consumable from a selected row.
+1. Create a Repeatable and verify Complete is unavailable or rejected. Create
+   a Consumable with two ongoing allocations in different contexts, then
+   complete it from one selected allocation.
 2. Inspect completed view, then reopen.
 
 **Expected.** Repeatable stays active; consumable source Satisfied, others Cancelled, one completed representative; reopen creates Unallocated with source context/priority and retained deadline.
@@ -332,7 +393,9 @@ intact; title updates all rows and priority only the selected row.
 
 **Precondition.** A task with linked work on a date different from its planned date.
 
-1. Inspect the linked entry; Record Work independently; correct an eligible entry.
+1. Create a task with an allocation scheduled **2026-12-20**. Record work on
+   **2026-12-18** and inspect the linked entry. Correct an eligible entry and
+   verify the original work record remains in history.
 
 **Expected.** Actual date/zone and planning date are distinct; independent work and correction remain available.
 
@@ -342,8 +405,15 @@ intact; title updates all rows and priority only the selected row.
 
 **Precondition.** Action history starts empty and fixture clock can advance.
 
-1. Edit a deadline, reschedule, and Done for Now; undo the sequence.
-2. Advance day and redo the sequence, comparing snapshots.
+1. Set the evaluation clock to **Dec 19, 2026 noon** (`1797706800000`). On a
+   dedicated task, set a deadline to **2026-12-20 09:30 America/Denver**;
+   schedule an allocation for **2026-12-21**, reschedule it to **2026-12-22**,
+   then invoke Done for Now on it. Note the Task and Allocation IDs and visible
+   states after each operation.
+2. Undo three times in reverse order and verify the task deadline and original
+   allocation state/date return. Set the clock to **Dec 20 noon**
+   (`1797793200000`) and redo three times in original order. Verify the same IDs
+   and logical states return, and the Done for Now effective date remains Dec 19.
 
 **Expected.** Each user action is one unit, with exact logical state restoration and absolute replay.
 
@@ -353,8 +423,12 @@ intact; title updates all rows and priority only the selected row.
 
 **Precondition.** Existing work, explicit schedule and date-only deadline.
 
-1. Change zone, week start and working days independently.
-2. Schedule work on a nonworking day and inspect prior records.
+1. Change the calendar zone to `America/Denver`, set week start to Monday, and
+   choose Monday–Friday as working days. Save and reopen the consolidated dialog
+   to verify persistence; compare a fixed deadline and a floating deadline.
+2. Create an allocation for **2026-12-19** (Saturday), which is nonworking under
+   that mask. Schedule it and verify the advisory does not block the action or
+   rewrite prior allocation dates.
 
 **Expected.** One consolidated dialog and correct relative date behavior; changes preserve historical/explicit dates, and advisory days allow all actions.
 
