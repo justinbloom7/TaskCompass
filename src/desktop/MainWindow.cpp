@@ -116,7 +116,7 @@ void MainWindow::createNavigation() {
    auto *taskCompass = addItem(study, "TaskCompass (project)", "project:taskcompass");
    addItem(taskCompass, "Desktop notes (subproject)", "project:notes");
    addItem(taskCompass, "Complete desktop prototype (objective)", "objective:prototype");
-   addItem(root, "Inbox (independent)", "inbox");
+   addItem(root, "Independent tasks", "independent");
 
    // Alternate view nodes reuse fixture keys and the same task model rows.
    auto *objectives = addItem(root, "Objectives (alternate view)", "objectives");
@@ -180,8 +180,8 @@ void MainWindow::createActions() {
 
 void MainWindow::newTask() {
    SampleTask task;
-   task.organizationContext = "Inbox (independent)";
-   task.navigationTags = {"inbox"};
+   task.organizationContext = "Independent tasks";
+   task.navigationTags = {"independent"};
    TaskEditDialog dialog(task, this);
    dialog.setWindowTitle("New sample task — memory only");
    if (dialog.exec() == QDialog::Accepted) {

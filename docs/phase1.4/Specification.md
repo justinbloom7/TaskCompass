@@ -219,7 +219,7 @@ presentation-filter state.
   and stable Allocation IDs, with no separate lists or UNION of representations.
   Propagate task edits to all its rows. Allocation edits touch the selected
   commitment. Preserve organizational navigation, counts, pillar/subpillar,
-  project, objective, inbox, standalone behavior and context-menu conventions.
+  project, objective, independent-task behavior and context-menu conventions.
 - **R09.2** Integrate the deadline and allocation editors, initial scheduling,
   rescheduling, unallocation, additional commitments, Done for Now, Completed,
   work history and Calendar Preferences. Update schema gates deliberately.

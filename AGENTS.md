@@ -28,6 +28,15 @@ and operator-facing output:
   Step 7.1.1. Add decimal subdivisions as needed without introducing another
   named progression level.
 
+### Task navigation terminology
+
+Use **All tasks** for the view containing every task and **Independent tasks**
+for tasks without a Project or Objective owner. Do not label that view or its
+tasks with a separate entity or task state; it is the independent-task scope.
+Use these terms in current GUI labels, documentation, tests and operator
+instructions. Preserve old labels only when accurately quoting historical
+UI/evidence or a machine-readable legacy identifier.
+
 When recording earlier material that used different labels, identify those
 labels as historical terminology and map them to this hierarchy. Preserve
 historical evidence and machine-readable names, requirement identifiers,

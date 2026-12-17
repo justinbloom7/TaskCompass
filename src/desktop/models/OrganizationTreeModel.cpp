@@ -160,7 +160,7 @@ void OrganizationTreeModel::replace(const WorkspaceSnapshot &snapshot, bool show
       auto item = std::make_unique<Node>(); item->title = std::move(title); item->scope = scope; item->parent = &root;
       root.children.push_back(item.get()); nodes.push_back(std::move(item));
    };
-   add("All tasks", 0); add("Inbox — independent tasks", 1);
+   add("All tasks", 0); add("Independent tasks", 1);
    add("──────── Pillars ────────", -1);
    for (const auto &entity : snapshot.organizations) {
       const auto &fields = organizationFields(entity);

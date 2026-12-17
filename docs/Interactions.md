@@ -366,7 +366,7 @@ archived/global selections offer no organizational children. New Pillar means a
 root pillar; creation dialogs still allow choosing another valid parent. Context
 edit/move/archive/restore actions follow the creation section.
 
-All Tasks and Inbox precede a nonselectable Organization separator. Every entity
+All tasks and Independent tasks precede a nonselectable Organization separator. Every entity
 has a persistent visible Pillar/Subpillar/Project/Subproject/Objective type prefix,
 type/path/UUID tooltip and selected-type/path details. Siblings group pillars,
 projects and objectives, then sort raw titles case-insensitively with typed UUID

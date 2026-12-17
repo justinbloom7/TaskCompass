@@ -470,7 +470,7 @@ void PersistentTaskWindow::refresh() {
    reloadAction->setEnabled(!controller->isBusy());
    const auto organization = selectedOrganization();
    selectionDetails->setText(organization ? navigation->currentIndex().data(OrganizationTreeModel::TYPE_ROLE).toString()
-      + " — " + navigation->currentIndex().data(OrganizationTreeModel::PATH_ROLE).toString() : "All tasks / Independent inbox");
+      + " — " + navigation->currentIndex().data(OrganizationTreeModel::PATH_ROLE).toString() : "All tasks / Independent tasks");
    selectionDetails->setToolTip(organization ? QString::fromStdString(taskcompass::organizationFields(*organization).id) : QString());
    for (std::size_t index = 0; index < organizationActions.size(); ++index) {
       bool allowed = enabled && (index < 3 || organization.has_value());
@@ -543,13 +543,8 @@ void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::Task
    auto *type = new QComboBox(&dialog);
    type->setObjectName("taskType");
    type->addItems({"Consumable", "Repeatable (daily)"});
-   auto *hasDueDate = new QCheckBox("Set due date", &dialog);
-   hasDueDate->setObjectName("hasDueDate");
-   auto *dueDate = new QDateEdit(&dialog);
-   dueDate->setObjectName("dueDate");
-   dueDate->setCalendarPopup(true);
-   dueDate->setDisplayFormat("yyyy-MM-dd");
-   dueDate->setDateRange(QDate(1000, 1, 1), QDate(9999, 12, 31));
+   QCheckBox *hasDueDate = nullptr;
+   QDateEdit *dueDate = nullptr;
    std::optional<taskcompass::Deadline> editedDeadline;
    QPushButton *deadlineButton = nullptr;
    QComboBox *initialAllocationContext = nullptr;
@@ -618,6 +613,13 @@ void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::Task
          form->addRow(initialAllocationSchedule, initialAllocationDate);
       }
    } else if (snapshot.schemaVersion == 3) {
+      hasDueDate = new QCheckBox("Set due date", &dialog);
+      hasDueDate->setObjectName("hasDueDate");
+      dueDate = new QDateEdit(&dialog);
+      dueDate->setObjectName("dueDate");
+      dueDate->setCalendarPopup(true);
+      dueDate->setDisplayFormat("yyyy-MM-dd");
+      dueDate->setDateRange(QDate(1000, 1, 1), QDate(9999, 12, 31));
       type->setCurrentIndex(original && original->type == taskcompass::TaskType::REPEATABLE ? 1 : 0);
       type->setEnabled(!original || original->status == taskcompass::TaskStatus::ACTIVE);
       const auto today = currentWorkDay();
@@ -630,8 +632,6 @@ void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::Task
       form->addRow(hasDueDate, dueDate);
    } else {
       type->hide();
-      hasDueDate->hide();
-      dueDate->hide();
    }
    layout->addLayout(form);
    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);

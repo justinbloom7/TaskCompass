@@ -525,7 +525,7 @@ Stage coverage: H. Existing regression anchors: PersistentDesktopTests, Organiza
 | T09.17 | R09.2 | Schema gates |
 | T09.18 | R09.1 | Organizational count remains task-deduplicated when rows multiply |
 | T09.19 | R09.2 | Unallocation and additional commitments available from appropriate task/allocation actions |
-| T09.20 | R09.1 | Preserve archive, inbox and independent capture conventions |
+| T09.20 | R09.1 | Preserve archive and independent-task capture conventions |
 
 ## T10 — Filters and ordering
 

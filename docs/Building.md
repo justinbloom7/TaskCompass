@@ -218,7 +218,7 @@ The pillar tree demonstrates Family → Household project → Family outing obje
 Council → Service focus objective directly under the pillar; and Learning → Study
 subpillar → TaskCompass project → Desktop notes subproject / Complete desktop
 prototype objective. Household and Desktop notes expose direct project tasks;
-objectives expose their tasks; Inbox exposes an independent capture.
+objectives expose their tasks; Independent tasks exposes unowned tasks.
 
 The alternate Objectives and Sprints branches reuse the same fixture keys and task
 rows. Complete desktop prototype appears in November and December 2026 selections
@@ -226,7 +226,7 @@ without changing its TaskCompass ownership context. These are static presentatio
 fixtures, not planning-period records, task scheduling or production ownership
 logic. The Organization context column and ancestor tags are hand-authored display
 values; the future domain will derive those paths from the documented parents.
-New samples are always independent inbox captures, regardless of the selected view;
+New samples are always independent tasks, regardless of the selected view;
 the UI returns to All sample tasks to show the new row. The dialog does not edit
 ownership, priorities or context labels. There is no manual drag ordering, Done for
 Today operation, recurrence, planning or lifecycle enforcement yet.

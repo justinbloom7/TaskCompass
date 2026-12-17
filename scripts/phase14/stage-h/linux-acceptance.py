@@ -44,10 +44,31 @@ TABLE_PRIVILEGES = {
    "CommandRecord": "SELECT, INSERT",
    "LocalChange": "SELECT, INSERT",
    "DatasetPlanning": "SELECT, UPDATE",
+   "LegacyTaskContext": "SELECT",
+   "ApplicationUser": "SELECT",
+   "UserPreference": "SELECT",
 }
 GRANTS = tuple(
    f"GRANT {privileges} ON `{SCHEMA}`.`{table}` TO '{APP}'@'127.0.0.1'"
    for table, privileges in TABLE_PRIVILEGES.items()
+)
+PRE_GRANT_TABLE_PRIVILEGES = {
+   table: privileges for table, privileges in TABLE_PRIVILEGES.items()
+   if table not in {"LegacyTaskContext", "ApplicationUser", "UserPreference"}
+}
+PRE_GRANTS = tuple(
+   f"GRANT {privileges} ON `{SCHEMA}`.`{table}` TO '{APP}'@'127.0.0.1'"
+   for table, privileges in PRE_GRANT_TABLE_PRIVILEGES.items()
+)
+SCHEMA4_TABLES = tuple(sorted(table.lower() for table in {
+   "SchemaMigration", "Dataset", "Task", "CommandRecord", "LocalChange",
+   "MigrationAttempt", "Pillar", "Project", "Objective", "Context",
+   "LegacyTaskContext", "WorkEntry", "Allocation", "DatasetPlanning",
+   "ApplicationUser", "UserPreference",
+}))
+SCHEMA_INSPECTION_GRANTS = tuple(
+   f"GRANT SELECT ON `{SCHEMA}`.`{table}` TO '{APP}'@'127.0.0.1'"
+   for table in ("LegacyTaskContext", "ApplicationUser", "UserPreference")
 )
 
 
@@ -134,11 +155,11 @@ def redact_text(value: str, secret: str) -> str:
    return value
 
 
-def verify_app_grants(raw: str) -> str:
+def verify_app_grants(raw: str, *, expected_grants=GRANTS) -> str:
    lines = [line.strip() for line in raw.splitlines() if line.strip()]
    normalized = {normalize_grant(line) for line in lines}
    expected = {normalize_grant("GRANT USAGE ON *.* TO " + APP + "@127.0.0.1"),
-               *(normalize_grant(grant) for grant in GRANTS)}
+               *(normalize_grant(grant) for grant in expected_grants)}
    if normalized != expected or len(lines) != len(expected) or any("GRANT OPTION" in line.upper() for line in lines):
       raise RuntimeError("Runtime account grants differ from the exact Stage H table-level grant set; preserve them.")
    provision = module("stage_h_provision_grants", REPO / "scripts/phase14/ProvisionFixture.py")
@@ -181,6 +202,11 @@ def account_setup_decision(events: list[dict]) -> str:
    if events[-1].get("event") == "PREFLIGHT_COMPLETE":
       return "START"  # Only read-only preflight/backups have completed; no account write was checkpointed.
    raise RuntimeError("Prior account setup is partial or uncertain; do not replay it.")
+
+
+def has_complete_app_account_checkpoint(events: list[dict]) -> bool:
+   return any(event.get("event") == "COMPLETE"
+              and event.get("account") == f"{APP}@127.0.0.1" for event in events)
 
 
 def reader_reset_decision(events: list[dict]) -> str:
@@ -246,10 +272,10 @@ def provision_account(journal: Path, evidence: Path, app_password: str, *, creat
       append_event(journal, "GRANT_COMPLETE", index=index, table=table)
 
 
-def create_evidence_dir() -> Path:
+def create_evidence_dir(prefix="account-setup") -> Path:
    ensure_private_evidence_root()
    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-   path = EVIDENCE / "evidence" / f"account-setup-{stamp}-{os.getpid()}"
+   path = EVIDENCE / "evidence" / f"{prefix}-{stamp}-{os.getpid()}"
    path.mkdir(mode=0o700, parents=True, exist_ok=False)
    return path
 
@@ -423,6 +449,83 @@ def setup_account(args) -> int:
    return 0
 
 
+def schema_grant_decision(events: list[dict]) -> str:
+   if not events:
+      return "START"
+   if events[-1].get("event") == "COMPLETE":
+      return "COMPLETE"
+   raise RuntimeError("Schema-inspection grants are partial or uncertain; preserve evidence and do not replay.")
+
+
+def add_schema_inspection_grants(args) -> int:
+   db, provision, credential_module = fixture_modules()
+   ensure_private_evidence_root()
+   journal = EVIDENCE / "schema-inspection-grants.jsonl"
+   require(not journal.is_symlink(), "Unsafe schema-inspection grant journal; preserve and stop.")
+   events = read_events(journal)
+   decision = schema_grant_decision(events)
+   if decision == "COMPLETE":
+      print(f"Stage H schema-inspection grant checkpoint already complete: {journal}", flush=True)
+      return 0
+
+   report = subprocess.run([str(REPO / "scripts/environment-report.sh")], cwd=REPO,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           encoding="utf-8", check=False)
+   require(report.returncode == 0, "Environment report failed; grant operation did not start.")
+   print(report.stdout.rstrip(), flush=True)
+   print(f"Stage H grant correction: verifying only the approved port {PORT} fixture.", flush=True)
+   target = db.Instance(FIXTURE_ROOT, PORT)
+   target.guard()
+   identity = validate_fixture(db, target)
+   store = credential_module.CredentialStore(EVIDENCE / "credential-cache")
+   credentials = store.preflight(
+      FIXTURE_LABEL, (APP,), lambda account, secret: target.identify(account, secret),
+      remember=False)
+   app_password = credentials[APP]
+   grants_before = command_output(target, "SHOW GRANTS;", account=APP, secret=app_password)
+   redacted_before = verify_app_grants(grants_before, expected_grants=PRE_GRANTS)
+   visible_before = command_output(
+      target, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME;",
+      account=APP, secret=app_password).splitlines()
+   expected_before = sorted(table.lower() for table in PRE_GRANT_TABLE_PRIVILEGES)
+   require(sorted(name.lower() for name in visible_before) == expected_before,
+           "App-visible table set differs from the exact pre-change grant set; preserve and stop.")
+
+   evidence = create_evidence_dir("schema-inspection-grants")
+   write_evidence_text(evidence / "fixture-identity.json", json.dumps(identity, indent=2) + "\n")
+   write_redacted(evidence / "app-grants-before.txt", redacted_before)
+   write_evidence_text(evidence / "visible-tables-before.txt", "\n".join(visible_before) + "\n")
+   write_evidence_text(evidence / "environment-report.stdout", report.stdout)
+   append_event(journal, "STARTED", evidenceDirectory=str(evidence), port=PORT, schema=SCHEMA,
+                datadir=str(DATADIR), account=f"{APP}@127.0.0.1",
+                priorGrantSha256=hashlib.sha256(redacted_before.encode("utf-8")).hexdigest(),
+                visibleTablesBefore=visible_before, grants=["LegacyTaskContext", "ApplicationUser", "UserPreference"])
+
+   for index, (table, grant) in enumerate(zip(
+         ("LegacyTaskContext", "ApplicationUser", "UserPreference"), SCHEMA_INSPECTION_GRANTS), start=1):
+      append_event(journal, "GRANT_STARTED", evidenceDirectory=str(evidence), index=index, table=table)
+      command_output(target, grant, admin=True, schema=False)
+      append_event(journal, "GRANT_COMPLETE", evidenceDirectory=str(evidence), index=index, table=table)
+
+   grants_after = command_output(target, "SHOW GRANTS;", account=APP, secret=app_password)
+   redacted_after = verify_app_grants(grants_after)
+   visible_after = command_output(
+      target, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME;",
+      account=APP, secret=app_password).splitlines()
+   require(sorted(name.lower() for name in visible_after) == list(SCHEMA4_TABLES),
+           "App-visible schema table set still differs after grants; preserve and stop.")
+   for table in ("LegacyTaskContext", "ApplicationUser", "UserPreference"):
+      command_output(target, f"SHOW CREATE TABLE `{table}`;", account=APP, secret=app_password)
+   write_redacted(evidence / "app-grants-after.txt", redacted_after)
+   write_evidence_text(evidence / "visible-tables-after.txt", "\n".join(visible_after) + "\n")
+   append_event(journal, "COMPLETE", evidenceDirectory=str(evidence),
+                grantSha256=hashlib.sha256(redacted_after.encode("utf-8")).hexdigest(),
+                visibleTablesAfter=visible_after)
+   print(f"PASS: three approved SELECT grants verified; all {len(SCHEMA4_TABLES)} schema tables are visible. Evidence: {evidence}",
+         flush=True)
+   return 0
+
+
 def reset_reader_password(args) -> int:
    db, provision, credential_module = fixture_modules()
    target = db.Instance(FIXTURE_ROOT, PORT)
@@ -570,7 +673,7 @@ def launch_gui(args) -> int:
    db, provision, credential_module = fixture_modules()
    journal = EVIDENCE / "account-setup.jsonl"
    events = read_events(journal)
-   require(events and events[-1].get("event") == "COMPLETE",
+   require(has_complete_app_account_checkpoint(events),
            "Stage H runtime account setup has no complete verified checkpoint.")
    print(f"Stage H GUI setup: verifying isolated runtime on port {PORT} before launch.", flush=True)
    target = db.Instance(FIXTURE_ROOT, PORT)
@@ -650,8 +753,8 @@ def resume_gui(args) -> int:
    ensure_private_evidence_root()
    journal = EVIDENCE / "account-setup.jsonl"
    events = read_events(journal)
-   require(any(event.get("event") == "COMPLETE" and event.get("account") == f"{APP}@127.0.0.1"
-               for event in events), "Stage H runtime-account setup has no complete verified checkpoint.")
+   require(has_complete_app_account_checkpoint(events),
+           "Stage H runtime-account setup has no complete verified checkpoint.")
    evidence = Path(args.resume_gui)
    start_record, clock = verify_gui_resume_checkpoint(evidence, events)
    print(f"Stage H H-11 resume: verifying the same isolated runtime on port {PORT}.", flush=True)
@@ -720,6 +823,7 @@ def main() -> int:
    mode = parser.add_mutually_exclusive_group(required=True)
    mode.add_argument("--offline-plan", action="store_true")
    mode.add_argument("--execute-account-setup", action="store_true")
+   mode.add_argument("--add-schema-inspection-select-grants", action="store_true")
    mode.add_argument("--reset-reader-password", action="store_true")
    mode.add_argument("--verify-account-data-preservation", action="store_true")
    mode.add_argument("--launch-gui", action="store_true")
@@ -736,6 +840,8 @@ def main() -> int:
          return 0
       if args.execute_account_setup:
          return setup_account(args)
+      if args.add_schema_inspection_select_grants:
+         return add_schema_inspection_grants(args)
       if args.reset_reader_password:
          return reset_reader_password(args)
       if args.verify_account_data_preservation:

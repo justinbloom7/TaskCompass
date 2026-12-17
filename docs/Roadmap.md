@@ -234,7 +234,7 @@ interactive desktop review remain pending; Phase 1.1 has not started.
 The current hierarchy decisions supersede the earlier many-to-many organizational
 link proposal. The in-memory tree now nests projects and objectives under their
 owners, includes direct pillar objectives and project tasks, and shows independent
-inbox work. Objective and sprint branches reference the same fixture keys/rows;
+independent-task captures. Objective and sprint branches reference the same fixture keys/rows;
 one objective is selected in two static sprint views. New samples are independent
 captures rather than inheriting an arbitrary navigation filter as ownership.
 

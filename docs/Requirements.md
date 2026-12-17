@@ -60,7 +60,7 @@ filters and guided planning remain future work.
 | Custom fields | Future task-first typed definitions/options/values for text/integer/decimal/date/boolean/single/multichoice; optional editors/columns/sort/filter; no physical Task column per user field. |
 | License | GPL-3.0-or-later for project-owned work; dependency notices and release obligations retained; future iOS distribution needs specific review. |
 | Separation | Task lifecycle, allocation status, deadline, schedule, actual work and completion are distinct. Unallocated is an ongoing allocation status in Phase 1.4. |
-| Capture | Fast inbox entry; future mobile voice capture independent of speech provider. |
+| Capture | Fast independent-task entry; future mobile voice capture independent of speech provider. |
 | Long term | Someday/long-term work stays available without cluttering daily planning. |
 | Current iteration | Phase 1.3 was formally accepted on 2026-12-04 on Linux and native Windows. Phase 1.4 implementation and acceptance are tracked in the [milestone](milestones/Phase1.4.md). |
 
@@ -79,7 +79,7 @@ filters and guided planning remain future work.
 | Period relationships | Strict quarter→sprint→week→day tree; independent intervals | Independent date intervals because weeks/sprints cross quarter boundaries. Associations derived by overlap; no forced parent. |
 | Session undo | QUndoStack as domain engine; receipt adapter; custom controller | Recommend shared CommandService + commit-gated desktop history adapter; evaluate QUndoStack bookkeeping only. Session stack default 100 commands, durable audit retained separately. |
 | Archive/move with children | Mutate every descendant; inherited effective archive | Recommend parent-reference moves and effective descendant archive; preserve descendant explicit flags/history. Restore never silently unarchives ancestors/children. |
-| Inbox/someday | Lifecycle statuses; organizational attributes | Inbox as triage attribute; someday as planning visibility. Both independent of active/completed status and allocation. |
+| Independent tasks/someday | Lifecycle status; organizational ownership | Independent tasks have no Project or Objective owner and are not a separate task state. Someday is planning visibility, independent of active/completed status and allocation. |
 | Dependencies | Hard blocking; warning; general relation graph | Completion dependencies block suggested “next actions”; explicit manual scheduling still allowed with a warning. Non-blocking related links separate. |
 | Wizard persistence | Ephemeral pages; saved draft | Saved resumable draft; explicit confirmation applies changes atomically, and revalidates changed tasks. |
 | Hosting | Managed provider; user-operated endpoint; local network | MariaDB default; configurable HTTPS endpoint with self-hosted/managed server storage. Alternative service adapters remain possible; no sync service now. |

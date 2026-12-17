@@ -21,8 +21,8 @@ TaskTableModel::TaskTableModel(QObject *parent) : QAbstractTableModel(parent) {
       {"Arrange family outing", "Task in Family outing, an objective owned by Household.",
        "Active", "High", today.addDays(3), "Family / Household / Family outing",
        {"pillars", "pillar:family", "project:household", "objectives", "objective:familyOuting"}},
-      {"Capture an idea", "Independent inbox task; no objective, project or pillar owner.",
-       "Active", "Normal", {}, "Inbox (independent)", {"inbox"}}
+      {"Capture an idea", "Independent task; no objective, project or pillar owner.",
+       "Active", "Normal", {}, "Independent tasks", {"independent"}}
    };
 }
 

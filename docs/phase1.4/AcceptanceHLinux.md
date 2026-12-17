@@ -6,7 +6,9 @@ This is the prepared consolidated Linux interactive checkpoint for Milestone
 1.4, Stage H. The account setup and read-only application-row preservation
 check are complete and accepted by the owner. The GUI session and its expected
 application-data writes still require separate explicit approval. Do not run
-the commands below until that approval is given.
+the commands below until that approval is given. Current status and the grant
+correction are recorded in the final addendum below; earlier sections preserve
+the chronology of the first failed startup.
 
 Run on CentOS Stream 9 using the Stage H build and an owner-authorized isolated
 schema 4 fixture. Record revision, timestamps, environment report and evidence
@@ -33,6 +35,53 @@ backups, and launched the application. The private run directory is
 The GUI session is in progress; no H-item result has been reported yet. Close
 the application normally after the initial-session checklist and let the
 runner record its post-session snapshot. Do not start another initial session.
+
+**Initial session closed with startup failure:** The owner reported the GUI
+warning `Uninitialized, partial, or unexpected schema. Use the reviewed
+migration/recovery procedure. Use View → Reload after resolving the problem.`
+This warning is not expected for the Stage H schema 4 application. No H
+checklist action was performed. The owner dismissed the warning and closed the
+window normally. The runner exited 0 and wrote the post-session row snapshot;
+the full-schema backup SHA-256 is
+`51b568d7ca866aa2f18fbb7b88561fc17b72370e5a619756695f6f9c3e6c6c19`, and
+both before/after row-only snapshots have SHA-256
+`7d3b25fe791ec5077ff191836b9671a98e528c78c96dc673d763d8141d94d8d0`.
+Application stdout/stderr are empty. Treat H-01 as FAIL/BLOCKED at startup;
+H-02–H-11 remain NOT RUN. Preserve this run and do not reload, migrate, repair,
+or relaunch pending a separate diagnosis and authorization.
+
+**Offline root-cause review:** The preserved schema 4 backup contains the 16
+expected tables, while the approved app grant snapshot contains only 13
+table-level grants. It has no privilege on `LegacyTaskContext`,
+`ApplicationUser`, or `UserPreference`. The app's startup calls
+`MigrationRunner::verify()`, whose schema-shape check expects all 16 names
+from `information_schema.TABLES`; its subsequent structural/fingerprint
+checks also issue `SHOW CREATE TABLE` for every expected table. MariaDB
+filters table listings to objects for which the account has a privilege, and
+`SHOW CREATE TABLE` requires `SELECT`. Thus the exact startup message is
+explained by the verified 13-versus-16 visibility mismatch. No evidence
+indicates partial DDL or an application write; the before/after row snapshot
+hashes match.
+
+**Resolution requires approval:** The source verifier's full-schema check
+cannot run under the current 13-table grant set. The least disruptive
+integrity-preserving correction is three additive table-level `SELECT`
+grants for the existing `taskcompass_phase14_app@127.0.0.1` account on this
+isolated fixture:
+
+```sql
+GRANT SELECT ON `taskcompass_phase14_test`.`LegacyTaskContext` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT ON `taskcompass_phase14_test`.`ApplicationUser` TO 'taskcompass_phase14_app'@'127.0.0.1';
+GRANT SELECT ON `taskcompass_phase14_test`.`UserPreference` TO 'taskcompass_phase14_app'@'127.0.0.1';
+```
+
+These grants would allow the runtime account to read those three tables' rows
+as well as inspect their schemas. `ApplicationUser` and `UserPreference` are
+also the approved shared-preference storage path; `LegacyTaskContext` is
+needed only because the verifier validates the complete retained schema.
+No DML, DDL, global or grant-option privilege is proposed. The prior GUI
+approval explicitly excluded account/grant changes, so none were executed.
+Any authorization to apply the statements and verify them must be separate.
 
 **Authorized target prepared for approval:** the existing isolated Linux
 fixture at `127.0.0.1:34142`, schema `taskcompass_phase14_test`, data directory
@@ -201,7 +250,10 @@ UserPreference would permit reads but not preference creation, revisioned
 updates or tombstones. Since Stage H exposes no UserPreference UI, the exact
 Stage H minimum omits both UserPreference and ApplicationUser privileges. Any
 later UI using shared user/application preference scopes needs a separate
-privilege review. The exact grant SQL printed by `--offline-plan` is:
+privilege review. This was the initial grant proposal; the startup failure
+later established that the migration runner also inspects the complete
+schema-4 table set and requires `SHOW CREATE TABLE` access. The final approved
+grant set is documented in the addendum below.
 
 ```sql
 GRANT SELECT ON `taskcompass_phase14_test`.`SchemaMigration` TO 'taskcompass_phase14_app'@'127.0.0.1';
@@ -218,6 +270,81 @@ GRANT SELECT, INSERT ON `taskcompass_phase14_test`.`CommandRecord` TO 'taskcompa
 GRANT SELECT, INSERT ON `taskcompass_phase14_test`.`LocalChange` TO 'taskcompass_phase14_app'@'127.0.0.1';
 GRANT SELECT, UPDATE ON `taskcompass_phase14_test`.`DatasetPlanning` TO 'taskcompass_phase14_app'@'127.0.0.1';
 ```
+
+### Final addendum — schema-verifier grant correction and current status
+
+On 2026-12-17, after the owner-reported startup failure, the owner explicitly
+approved exactly three additional read-only grants. The approved command
+completed successfully against only the existing Linux fixture at
+`127.0.0.1:34142`, schema `taskcompass_phase14_test`:
+
+```text
+python3 scripts/phase14/stage-h/linux-acceptance.py --add-schema-inspection-select-grants
+```
+
+The runner first checked the exact prior 13 grants and corresponding visible
+table set, then added `SELECT` on `LegacyTaskContext`, `ApplicationUser`, and
+`UserPreference`. It verified the exact final 16 grants, all 16 expected
+schema tables visible to the runtime account, and successful `SHOW CREATE
+TABLE` for each newly visible table. The protected journal and evidence are
+preserved at the evidence root; the operation evidence directory is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/schema-inspection-grants-20261217T031109Z-18794`.
+The change added no write, DDL, global or grant-option privilege and changed no
+application data or password. The original 13-grant snapshot and failed GUI
+startup artifacts remain intact.
+
+The grant correction fixes the identified metadata-visibility blocker, but it
+does not establish GUI acceptance. The prior GUI session remains H-01
+FAIL/BLOCKED at startup and H-02–H-11 NOT RUN. No GUI relaunch was performed
+under the grant approval. A fresh consolidated GUI session, including its
+pre-session backups and evidence journal, requires separate approval. All
+application-row snapshots from the failed initial attempt remain equal.
+
+The read grants on `ApplicationUser` and `UserPreference` are limited to
+schema verification and the approved Stage H runtime table set; they do not
+authorize or enable preference writes. Any expanded user-preference write
+surface must undergo its own application-path and least-privilege review.
+
+### Current GUI session after grant correction
+
+The owner approved one fresh GUI acceptance session after the grant correction.
+The initial invocation exposed a runner checkpoint bug: the account-setup
+`COMPLETE` event was present, but subsequent failed-session events meant it was
+not the journal's last event. The code now searches for the verified app
+account completion event in the append-only journal, consistent with the
+resume checkpoint verifier. The focused regression and all 18 offline tests
+pass; compilation and `git diff --check` pass.
+
+The corrected command is running the application against the same verified
+fixture and runtime account. Its evidence is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261217T031343Z-19068`.
+It has completed preflight and captured fresh pre-session full-schema and
+row-only backups. The controlled clock starts at `1797361200000`
+(2026-12-15 12:00 America/Denver). Complete the approved H-01–H-10 checks in
+this single session; use the exact clock values in the corresponding checklist
+sections for H-05/H-06/H-09/H-11. Keep the app open through H-11's live boundary
+check. If any check fails or is uncertain, stop, close normally if possible,
+preserve the session and evidence, and do not replay or clean up. After the
+initial session and its post-session evidence are verified, the separately
+authorized one-time H-11 resume command may be used. No H result is marked
+PASS until owner results and preserved snapshots are reconciled.
+
+**Session closed at the H-01 precondition:** The owner confirmed the schema
+warning was gone, but the workspace showed no existing Pillars. They closed
+the application normally without performing H-item actions. The runner exited
+0 and recorded the post-session row snapshot. Before/after row-only hashes
+match exactly at
+`7d3b25fe791ec5077ff191836b9671a98e528c78c96dc673d763d8141d94d8d0`; no
+application rows changed. Mark H-01 BLOCKED (required organizational test
+fixtures are absent) and H-02–H-11 NOT RUN. The preserved session directory is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261217T031343Z-19068`.
+
+The currently approved expected writes cover Task, Context, Allocation,
+WorkEntry, CommandRecord, LocalChange, DatasetPlanning and automatic Missed
+transitions. They do not explicitly include creating Pillar, Project or
+Objective records. Do not create those records or relaunch the app until this
+fixture-preparation scope is clarified and authorized. This session does not
+count as GUI acceptance.
 
 ### Existing reader credential reset — separately authorized
 
@@ -276,14 +403,48 @@ fall back to a plaintext file and future sessions prompt again.
 
 ## H-01 — Organization and capture
 
-**Precondition.** Active pillar/subpillar, project, objective, inbox and independent fixtures.
+**Fixture preparation.** If these entries are absent, create the synthetic
+organization hierarchy through the GUI: **Organize → New Pillar…** named
+`H-01 Acceptance Pillar`; select it and right-click → **New Subpillar…** named
+`H-01 Acceptance Subpillar`; select the Pillar and choose **Organize → New
+Project…** named `H-01 Acceptance Project`; select that Project and choose
+**Organize → New Objective…** named `H-01 Acceptance Objective`. Confirm the
+Project is under the Pillar and the Objective is under the Project. Leave
+descriptions blank. Pillars/Subpillars are navigation containers; tasks are
+owned by Projects/Objectives.
 
-1. Navigate each branch and use its New Task entry point.
-2. Create an owned and an independent task; inspect menus and counts.
+1. Select the Project and choose **Organize → New Task Under Selection…**.
+   Create `H-01 Project Task` as **Consumable**, with no deadline, **No
+   context**, and **Schedule on a specific date** unchecked. Confirm its owner
+   is the Project and it has one initial Unallocated allocation.
+2. Select the Objective and create `H-01 Objective Task` with the same type and
+   initial allocation settings. Confirm the Objective owner.
+3. Select **Independent tasks** and choose **Task → New Task…**.
+   Create `H-01 Independent Deadline Task` with the same settings. Confirm it
+   appears in the independent view. Reuse this task for H-02/H-03 and leave it
+   with a date-only deadline for H-10.
+4. Navigate the Pillar, Subpillar, Project, Objective, **All tasks**, and
+   **Independent tasks** views.
+   Inspect the New Task/organization menus where available and verify task
+   counts remain deduplicated by Task identity.
 
-**Expected.** Ownership defaults, inbox and counts follow existing rules; each new task has an initial allocation.
+**Expected.** Ownership defaults, independent-task capture and counts follow
+existing rules; each new task has an initial allocation.
 
 **Observations.** ____________________
+
+**Count verification moved to H-04.** The count assertion that multiple
+allocations for one Task do not inflate organizational task counts is tested
+in H-04 after multiple commitments exist. This moves the verification point; it
+does not waive the requirement.
+
+**Owner-reported result — 2026-12-17: PASS.** All 17 applicable checks passed:
+organizational navigation, task creation and ownership defaults, initial
+Allocations, context menus, correct view placement, independent-task behavior
+and organizational counts. The report's “Inbox” entry refers to the same
+Independent tasks view, not a separate view. The multiple-Allocation count
+assertion is deferred to H-04 solely because that scenario creates the needed
+multiple commitments; coverage is not waived. H-02 is next.
 
 ## H-02 — Deadline editing
 
@@ -332,11 +493,15 @@ eligible Unallocated row in a different context.
    contextless, then other-context Unallocated reuse. Exhaust reusable rows,
    add one explicitly requested commitment, then try a duplicate.
 2. Edit the task title and change one allocation priority.
+3. Compare the organizational task count before and after adding multiple
+   commitments for this same Task. Confirm it contributes one organizational
+   task, while its separate Allocations remain distinct commitments.
 
 **Expected.** Reused identity is updated to the requested context/date; remaining
 rows stay unchanged; a new row is created only after reusable rows are exhausted
 and the user explicitly adds a commitment. Duplicate rejection leaves state
-intact; title updates all rows and priority only the selected row.
+intact; title updates all rows and priority only the selected row. Multiple
+commitments for one Task do not increase its organizational task count.
 
 **Observations.** ____________________
 
@@ -493,3 +658,34 @@ H-10 = [PASS / FAIL / NOT RUN / BLOCKED]
 H-11 = [PASS / FAIL / NOT RUN / BLOCKED]
 Failures, observations or approved deferrals =
 ```
+
+## Latest H-01 fixture attempt and Task dialog correction — 2026-12-17
+
+The owner authorized the missing synthetic organizational entries and a new
+GUI session. During that session the owner created the Pillar, Subpillar,
+Project and Objective, and saved an Objective-owned task and an independent
+task. The attempted Project-owned task was not saved; the owner reported that
+the form remained blank and supplied a screenshot showing a stray `2000-01-01`
+date editor at the upper-left, overlapping the Title label. The exact session
+directory is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261217T032227Z-19447`.
+The row-only snapshot comparison confirms additions of 2 Pillar, 1 Project, 1
+Objective, 2 Task, 2 Allocation, 6 CommandRecord and 6 LocalChange rows; no
+Project-owned task or its receipt was added. All pre-existing rows are present
+in the after snapshot. Preserve these synthetic records and both snapshots;
+do not replay, remove or restore them.
+
+The screenshot exposed a schema-4 Task dialog defect: the legacy schema-3 due
+date editor was constructed with the dialog as parent but never inserted in
+the schema-4 form layout, so Qt displayed it at the origin over the Title
+label. The editor and checkbox are now constructed only in the schema-3 branch.
+A focused Qt regression asserts one correctly laid out date editor and
+successful Project ownership/initial Allocation creation. Validation passed:
+`cmake --build build --parallel 2 --target PersistentDesktopTests` and
+`QT_QPA_PLATFORM=offscreen ./build/PersistentDesktopTests schema4ProjectTaskDialogDoesNotShowOrphanedDateEditor`
+(targeted test PASS), plus `git diff --check`.
+
+The session ended before H-01 could be completed. H-01 remains BLOCKED pending
+one fresh GUI session on the same fixture to create the Project-owned task and
+continue the acceptance checklist. That launch requires separate approval;
+all saved H-01 entries and their history remain preserved.

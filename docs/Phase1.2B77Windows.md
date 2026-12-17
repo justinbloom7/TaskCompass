@@ -83,7 +83,7 @@ scripts/phase12/b77/03-launch.sh --approved --platform windows --qa-dir "$qaDire
     saving check Owner ends in Project outcome. Save.
 12. Click QA **Project**. **+ → New Task**; paste **Direct task**. Before saving
     check Owner ends in Project (not Subproject or Project outcome). Save.
-13. Click **Inbox — independent tasks**. **+ → New Task**; paste **Independent
+13. Click **Independent tasks**. **+ → New Task**; paste **Independent
     task**. Owner must read Independent. Save.
 
 Expected tree (all names include the full QA prefix; icons supply entity types):
@@ -99,7 +99,7 @@ Root A (2)
     Subpillar outcome (0)
   Pillar outcome (0)
 Root B (0)
-[Independent task is in Inbox, not in this hierarchy]
+[Independent task is outside this hierarchy]
 ```
 
 Sibling display is alphabetical within type groups, so the diagram describes
@@ -139,7 +139,7 @@ launch command and keep the QA search filter.
 5. Under QA Root A create Objective with full **Duplicate** title. Under QA Root B
    create another Objective with the **same full Duplicate** title. Expect distinct
    records with type/path/UUID disambiguation, each count0. Do not rename originals.
-6. Open New Task from Inbox: empty/only-spaces title disables OK. Enter the full
+6. Open New Task from Independent tasks: empty/only-spaces title disables OK. Enter the full
    generated Stale task title, then cancel: no record is created in this step.
    Optional oversized UTF-8 title/notes rejection is not implied passed; record
    NOT EXECUTED if omitted. Never use an original task for invalid-input tests.
@@ -203,7 +203,7 @@ Wait for PASS before relaunch03. Do not skip this checkpoint.
    (count2). Complete it again and **leave Direct task completed**.
 7. Archive QA Subproject again and **leave it archived**. Root B/Project now count0;
    Objective task is active but effectively archived. Independent task stays active
-   in Inbox. Toggle Show Completed/Archived separately to verify these distinctions.
+   in Independent tasks. Toggle Show Completed/Archived separately to verify these distinctions.
 
 ### 6. Mandatory before-restart checkpoint (G07) — CLOSE GUI NOW
 
@@ -248,7 +248,7 @@ Open two UCRT64 terminals A/B, both with the same actual Windows qaDirectory.
 Use the step7 launch command in each; in both GUIs keep search set to qaPrefix.
 Use F5 to reload when instructed. Wait for Working… to clear after every save.
 
-1. **Stale edit:** A selects Inbox, creates the full **Stale task** title,
+1. **Stale edit:** A selects Independent tasks, creates the full **Stale task** title,
    Independent. B reloads. A opens Stale task editor and enters notes `session A`
    without saving. B edits that same QA task notes to `session B` and saves. A then
    saves: expect rejection. A reloads and sees session B. Never substitute an

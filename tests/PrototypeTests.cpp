@@ -214,8 +214,8 @@ private slots:
       window.findChild<QAction *>("newTaskAction")->trigger();
       QCOMPARE(model->rowCount(), 7);
       QCOMPARE(proxy->rowCount(), 7);
-      QCOMPARE(model->taskAt(6).navigationTags, QStringList({"inbox"}));
-      QCOMPARE(model->taskAt(6).organizationContext, QString("Inbox (independent)"));
+      QCOMPARE(model->taskAt(6).navigationTags, QStringList({"independent"}));
+      QCOMPARE(model->taskAt(6).organizationContext, QString("Independent tasks"));
       QCOMPARE(table->currentIndex().data().toString(), QString("Added via action"));
       window.close();
    }

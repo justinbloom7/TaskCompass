@@ -142,7 +142,7 @@ Shared columns above are omitted from this table.
 | Pillar | parentPillarId?, name, description, archivedAt? | Self FK; reject self-parenting and cycles; no arbitrary depth cap. |
 | Objective | pillarId?, projectId?, title, description, lifecycleStatus, targetStartDate?, targetEndDate?, completedAt?, archivedAt? | Proposed active/onHold/completed/cancelled; date range valid when provided. Exactly one of pillarId/projectId; flat, with no parent-objective reference. No period ownership. |
 | Project | pillarId?, parentProjectId?, title, description, lifecycleStatus, archivedAt? | Exactly one of pillarId/parentProjectId; acyclic parent chain terminating at a pillar; may be long-running. Project completion rules independent of child completion pending review. |
-| Task | objectiveId?, directProjectId?, title, notes, taskKind, lifecycleStatus, triageStatus, planningVisibility, dueDate?, estimatedMinutes?, priority, manualOrderKey, completedAt?, archivedAt?, captureSource?, captureReference? | kind oneTime/continuing/recurring; proposed lifecycle active/onHold/completed/cancelled; triage inbox/organized; visibility normal/someday; estimate nonnegative; priority positive integer with approved default 5; hidden manual key independent of due date. At most one of objectiveId/directProjectId; both null allowed. No stored pillarId or derived projectId. Source metadata optional, provider-neutral. |
+| Task | objectiveId?, directProjectId?, title, notes, taskKind, lifecycleStatus, planningVisibility, dueDate?, estimatedMinutes?, priority, manualOrderKey, completedAt?, archivedAt?, captureSource?, captureReference? | kind oneTime/continuing/recurring; proposed lifecycle active/onHold/completed/cancelled; visibility normal/someday; estimate nonnegative; priority positive integer with approved default 5; hidden manual key independent of due date. At most one of objectiveId/directProjectId; both null means independent ownership. No stored pillarId or derived projectId. Source metadata optional, provider-neutral. |
 | Context | name, description, sortKey, archivedAt? | Entirely user-defined; persistent fractional order, stable UUID ties. Name case/uniqueness policy remains to be reviewed. |
 | TaskContext | taskId, contextId, isPrimary | Approved initial at most one live row per task, isPrimary=true; optional assignment. Unique live pair; future multiple live rows must retain exactly one primary. No organizational ownership meaning. |
 | TaskDependency | predecessorTaskId, successorTaskId, dependencyKind | Unique live directed pair/kind; proposed kind finishToStart; reject self-links and directed cycles. |
@@ -177,7 +177,7 @@ many-to-many organizational membership.
 - A task under an objective derives **all** pillar/project context from that
   objective. Store only objectiveId for ownership; do not also store a project or
   pillar reference. A direct-project task derives context from directProjectId.
-  A task with both references null is independent, including inbox captures.
+  A task with both references null is independent, including independent-task captures.
   Recurring occurrences derive organization from their Task template; they do not
   acquire independent organizational parents.
 - Compute navigation paths when querying/presenting records. Any later cache must
@@ -196,7 +196,7 @@ for concurrent sync edits under the existing conflict protocol. Historical path
 snapshots remain a future choice, not redundant editable task ownership.
 
 A task is unallocated when no applicable live allocation exists; it is not a task
-status. Inbox tasks can already have dates, and someday tasks can be explicitly
+status. Independent tasks can already have dates, and someday tasks can be explicitly
 scheduled. Default planning queries hide someday/archive but permit including them.
 Completing a project/objective must never silently complete its tasks or other goals.
 
@@ -333,7 +333,7 @@ explicitly scheduled date until the user skips, completes, or reschedules it.
 
 ## Operation examples and invariants
 
-- **Capture:** insert active Task with inbox triage and no required project/pillar/
+- **Capture:** insert active Task with no Project/Objective owner and no required pillar/
   allocation. Voice recognition supplies editable text and optional generic source
   reference; no speech vendor belongs in the relational core.
 - **Done for Today (Phase 1.3 correction):** clear a Consumable task's nullable
@@ -388,7 +388,7 @@ Definition edits, option removal and value changes are versioned/undoable. Rejec
 incompatible type changes with existing values until an explicit validated migration
 is reviewed; archive definitions instead of dropping columns/data. Required fields
 must not break quick capture: validate at organized/editor completion, with a
-missing-field indicator for preexisting/inbox tasks. Option renames retain IDs.
+missing-field indicator for preexisting/independent tasks. Option renames retain IDs.
 Choice count/required semantics must be enforced on save as a unit.
 
 Dialogs can render controls from definitions; table columns reference field UUIDs.

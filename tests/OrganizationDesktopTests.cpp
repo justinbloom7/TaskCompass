@@ -208,7 +208,7 @@ private slots:
          }
          return QModelIndex{};
       };
-      const auto done = [&] { return taskIndex(PersistentTaskModel::DONE_TODAY_COLUMN); };
+      const auto done = [&] { return taskIndex(PersistentTaskModel::DONE_FOR_NOW_COLUMN); };
       QVERIFY(done().flags().testFlag(Qt::ItemIsUserCheckable));
       QVERIFY(!taskIndex(PersistentTaskModel::STATUS_COLUMN).flags().testFlag(Qt::ItemIsEnabled));
       QVERIFY(!model->setData(taskIndex(PersistentTaskModel::STATUS_COLUMN), Qt::Checked, Qt::CheckStateRole));
@@ -576,6 +576,10 @@ private slots:
       QTRY_VERIFY(controller->isReady() && !controller->isBusy());
       auto *tree = window.findChild<QTreeView *>("organizationTree");
       auto *model = qobject_cast<OrganizationTreeModel *>(tree->model());
+      QCOMPARE(model->index(0, 0).data().toString(), QString("All tasks"));
+      QCOMPARE(model->index(1, 0).data().toString(), QString("Independent tasks"));
+      QCOMPARE(window.findChild<QLabel *>("selectionDetails")->text(),
+               QString("All tasks / Independent tasks"));
       QVERIFY(!window.findChild<QCheckBox *>("showArchived")->isChecked());
       QVERIFY(!model->indexFor(organizationKey(archived)).isValid());
       auto *toolbar = window.findChild<QToolBar *>("persistentToolbar");

@@ -2,6 +2,7 @@
 #include "MemoryWorkspaceRepository.h"
 #include "desktop/persistent/PersistentTaskWindow.h"
 #include "desktop/persistent/PersistentTaskModel.h"
+#include "desktop/models/OrganizationTreeModel.h"
 #include "desktop/dialogs/DeadlineEditDialog.h"
 #include "desktop/dialogs/CalendarPreferencesDialog.h"
 #include "infrastructure/calendar/QtTimeZoneRules.h"
@@ -27,6 +28,7 @@
 #include <QTest>
 #include <QTimer>
 #include <QDateTime>
+#include <QTreeView>
 #include <QTimeZone>
 #include <QSettings>
 #include <QUuid>
@@ -435,6 +437,58 @@ private slots:
       QTRY_VERIFY(controller.isReady() && !controller.isBusy());
       QCOMPARE(controller.tasks().size(), std::size_t(2));
       QVERIFY(!controller.canUndo());
+   }
+
+   void schema4ProjectTaskDialogDoesNotShowOrphanedDateEditor() {
+      const auto datasetId = uuid();
+      taskcompass::Pillar pillar;
+      pillar.id = uuid(); pillar.datasetId = datasetId; pillar.name = "Acceptance Pillar";
+      pillar.createdAt = pillar.updatedAt = 1000; pillar.localRevision = 1;
+      taskcompass::Project project;
+      static_cast<taskcompass::OrganizationFields &>(project) = pillar;
+      project.id = uuid(); project.title = "Acceptance Project"; project.pillarId = pillar.id;
+      PersistentTaskWindow window([datasetId, pillar, project]() {
+         auto session = std::make_unique<PersistentTaskSession>();
+         auto repository = std::make_unique<MemoryWorkspaceRepository>();
+         repository->snapshot.schemaVersion = 4;
+         repository->snapshot.calendarZone = "UTC";
+         repository->snapshot.organizations = {pillar, project};
+         auto *repositoryPointer = repository.get();
+         session->workspaceRepository = std::move(repository);
+         session->commands = std::make_unique<taskcompass::CommandService>(
+            *repositoryPointer, datasetId, []() { return 1797361200000LL; }, uuid);
+         session->datasetId = datasetId;
+         return session;
+      }, nullptr, []() { return 1797361200000LL; });
+      window.show();
+      auto *controller = window.findChild<PersistentTaskController *>();
+      auto *tree = window.findChild<QTreeView *>("organizationTree");
+      auto *treeModel = qobject_cast<OrganizationTreeModel *>(tree->model());
+      QVERIFY(controller && treeModel);
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy());
+      tree->setCurrentIndex(treeModel->indexFor({taskcompass::OrganizationKind::PROJECT, project.id}));
+      auto *create = window.findChild<QAction *>("newOwnedTaskAction");
+      QVERIFY(create && create->isEnabled());
+      QTimer::singleShot(0, []() {
+         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+         QVERIFY(dialog);
+         auto *title = dialog->findChild<QLineEdit *>("titleEdit");
+         const auto dateEditors = dialog->findChildren<QDateEdit *>();
+         QCOMPARE(dateEditors.size(), 1);
+         QVERIFY(title);
+         QVERIFY(!dateEditors.front()->geometry().intersects(title->geometry()));
+         title->setText("Project-owned task");
+         dialog->accept();
+      });
+      create->trigger();
+      QTRY_VERIFY(!controller->isBusy());
+      const auto workspace = controller->workspace();
+      QCOMPARE(workspace.tasks.size(), std::size_t(1));
+      QCOMPARE(workspace.tasks.front().title, std::string("Project-owned task"));
+      QCOMPARE(workspace.tasks.front().owner.kind, taskcompass::TaskOwnerKind::PROJECT);
+      QCOMPARE(workspace.tasks.front().owner.id, project.id);
+      QCOMPARE(workspace.allocations.size(), std::size_t(1));
+      window.close();
    }
 
    void taskActionsFilteringAndSelection() {

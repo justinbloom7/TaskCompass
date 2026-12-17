@@ -34,8 +34,13 @@ class StageHLinuxAcceptanceTests(unittest.TestCase):
       verified = STAGE_H.verify_app_grants(raw)
       self.assertNotIn("REDACTED_HASH", verified)
       self.assertNotIn("DELETE", " ".join(STAGE_H.GRANTS))
-      self.assertNotIn("UserPreference", " ".join(STAGE_H.GRANTS))
+      self.assertIn("UserPreference", " ".join(STAGE_H.GRANTS))
       self.assertIn("DatasetPlanning", " ".join(STAGE_H.GRANTS))
+      for table in ("LegacyTaskContext", "ApplicationUser", "UserPreference"):
+         grant = next(value for value in STAGE_H.GRANTS if f"`{table}`" in value)
+         self.assertEqual(grant, STAGE_H.SCHEMA_INSPECTION_GRANTS[
+            ("LegacyTaskContext", "ApplicationUser", "UserPreference").index(table)])
+         self.assertEqual(grant.split(" ON ", 1)[0], "GRANT SELECT")
 
    def test_grant_verification_rejects_extra_privilege_or_missing_table(self):
       usage = "GRANT USAGE ON *.* TO 'taskcompass_phase14_app'@'127.0.0.1'\n"
@@ -45,6 +50,31 @@ class StageHLinuxAcceptanceTests(unittest.TestCase):
             "GRANT DELETE ON `taskcompass_phase14_test`.`Task` TO 'taskcompass_phase14_app'@'127.0.0.1'\n")
       with self.assertRaisesRegex(RuntimeError, "exact Stage H table-level grant set"):
          STAGE_H.verify_app_grants(usage + "\n".join(STAGE_H.GRANTS[:-1]) + "\n")
+
+   def test_prechange_grants_match_exact_baseline_and_grant_journal_blocks_replay(self):
+      usage = "GRANT USAGE ON *.* TO 'taskcompass_phase14_app'@'127.0.0.1'\n"
+      raw = usage + "\n".join(STAGE_H.PRE_GRANTS) + "\n"
+      STAGE_H.verify_app_grants(raw, expected_grants=STAGE_H.PRE_GRANTS)
+      self.assertEqual(len(STAGE_H.PRE_GRANTS), 13)
+      self.assertEqual(len(STAGE_H.GRANTS), 16)
+      self.assertEqual(len(STAGE_H.SCHEMA_INSPECTION_GRANTS), 3)
+      self.assertEqual(STAGE_H.schema_grant_decision([]), "START")
+      self.assertEqual(STAGE_H.schema_grant_decision([{"event": "COMPLETE"}]), "COMPLETE")
+      with self.assertRaisesRegex(RuntimeError, "do not replay"):
+         STAGE_H.schema_grant_decision([
+            {"event": "STARTED"}, {"event": "GRANT_STARTED", "table": "ApplicationUser"}])
+
+   def test_gui_checkpoint_survives_later_session_journal_events(self):
+      events = [
+         {"event": "COMPLETE", "account": "taskcompass_phase14_app@127.0.0.1"},
+         {"event": "GUI_SESSION_STARTED"},
+         {"event": "GUI_SESSION_EXITED", "exit": 0},
+         {"event": "GUI_POST_SNAPSHOT_COMPLETE"},
+      ]
+      self.assertTrue(STAGE_H.has_complete_app_account_checkpoint(events))
+      self.assertFalse(STAGE_H.has_complete_app_account_checkpoint([
+         {"event": "COMPLETE", "account": "other@127.0.0.1"}]))
+      self.assertFalse(STAGE_H.has_complete_app_account_checkpoint([]))
 
    def test_sql_password_quoting_accepts_owner_values_without_length_policy(self):
       value = " owner\\'chosen ; -- "
