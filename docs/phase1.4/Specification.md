@@ -47,7 +47,8 @@ coverage IDs to individual behaviors.
   at their instant. Completed tasks are excluded. Actual deadline sort uses this
   instant calculation for date-only deadlines as well.
 - **R02.3** Editor offers optional date and time, fixed (default on enabling
-  time) and floating modes, searchable IANA regions/locations, recent zones,
+  time) and floating modes, separate dependent Region and City IANA selectors,
+  city search/filtering, recent zones,
   date-specific offset/DST details, “Same in any time zone” for floating, and
   original fixed-zone details in tooltip or equivalent. Choose fixed zone
   before interpreting local input. Date edits recompute fixed UTC using

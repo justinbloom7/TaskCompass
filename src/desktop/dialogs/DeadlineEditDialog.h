@@ -6,11 +6,14 @@
 #include <QDialog>
 #include <optional>
 #include <memory>
+#include <vector>
+#include <QString>
 
 class QCheckBox;
 class QComboBox;
 class QDateEdit;
 class QLabel;
+class QLineEdit;
 class QTimeEdit;
 
 class DeadlineEditDialog : public QDialog {
@@ -20,7 +23,13 @@ public:
    std::optional<taskcompass::Deadline> value() const;
 
 private:
+   struct ZoneChoice {
+      QString region;
+      QString city;
+      QString identifier;
+   };
    void updatePreview();
+   void populateCities();
    bool capture();
    std::string calendarZone;
    std::shared_ptr<const taskcompass::TimeZoneRules> rules;
@@ -29,7 +38,12 @@ private:
    QCheckBox *timeEnabled;
    QTimeEdit *time;
    QComboBox *mode;
-   QComboBox *zone;
+   std::vector<ZoneChoice> availableZones;
+   QComboBox *region;
+   QComboBox *city;
+   QLineEdit *cityFilter;
+   QString selectedZoneId;
+   bool zoneSelectionPending = false;
    QComboBox *fold;
    QLabel *feedback;
    std::optional<taskcompass::Deadline> result;

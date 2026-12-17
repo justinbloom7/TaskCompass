@@ -155,7 +155,7 @@ Stage coverage: Stage B core; Stage E atomic deadline/allocation coordination (T
 | T02.18 | R02.3 | Time clearing |
 | T02.19 | R02.3 | Unrelated edit preservation |
 | T02.20 | R02.3 | Fixed default, choose the zone before interpreting the local input and recompute UTC on date edit |
-| T02.21 | R02.3 | Region/location, recent zones, date-specific offset and DST detail, floating explanation and original-zone tooltip |
+| T02.21 | R02.3 | Separate dependent Region/City selectors, city search/filtering, full IANA identity restoration, recent zones, date-specific offset/DST detail, floating explanation and original-zone tooltip |
 | T02.22 | R02.2 | Date-only actual-sort expiration and safe range edges |
 | T02.23 | R02.1 | Fixed UTC authoritative even when conversion changes the displayed date |
 | T02.24 | R02.2 | Explicit occurrence required for fixed folds and fixed gaps rejected |

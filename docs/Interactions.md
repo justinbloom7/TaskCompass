@@ -105,7 +105,9 @@ Task, silently merges a conflicting scheduled commitment, or changes another
 Allocation. Date-only, floating and fixed deadlines use the separate deadline
 editor; fixed time is the default when adding a time. Fixed DST gaps are
 rejected, folds require an occurrence choice, and floating time is interpreted
-in the dataset calendar zone.
+in the dataset calendar zone. Fixed-zone editing uses separate dependent Region
+and City selectors with city filtering; the full IANA identifier remains the
+stored value, and offset/DST feedback is calculated for the selected date.
 
 Dataset Calendar Preferences are stored in DatasetPlanning. Working days,
 dataset capacity and Context capacity are advisory only. Device presentation

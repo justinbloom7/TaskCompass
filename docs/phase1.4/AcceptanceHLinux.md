@@ -467,29 +467,41 @@ the planned **09:30** example; midnight was retained after save/reopen, and
 date, time and zone were preserved during the subsequent date/title edits.
 Disabling time retained the date, and disabling the date cleared all deadline
 fields. No test-value deviation remains. No corrective work is required before
-H-03 based on this report.
+H-03 based on this report. The owner reports all 16 applicable H-02 checks
+completed without issues.
 
 ## H-03 — Floating and fixed zones
 
 **Precondition.** Fixture offers a fold, gap, fractional offset and a fixed conversion crossing midnight.
 
-1. Search the filtered Region/City list for `Asia/Kathmandu`; verify its
-   fractional **UTC+05:45** offset. Select `America/Denver` as the dataset zone.
+1. In Calendar Preferences select dataset zone `America/Denver`. In the fixed
+   deadline editor, verify Region and City are separate controls and the City
+   choices depend on Region. Type `Kathmandu` in the city filter, select Region
+   `Asia` and City `Kathmandu`, and confirm the full identifier is
+   `Asia/Kathmandu` with fractional **UTC+05:45** offset.
 2. Try Fixed **2027-03-14 02:30 America/Denver** and verify the DST gap is
-   rejected with an explanation. Then use Fixed **2027-11-07 01:30
-   America/Denver**; save the first fold occurrence, edit and save the second,
-   and verify the displayed offsets/instants differ by one hour.
+   rejected with an explanation. Select Region `America`, City `Denver`. Then
+   use Fixed **2027-11-07 01:30 America/Denver**; save the first fold
+   occurrence, edit and save the second, and verify the displayed offsets/
+   instants differ by one hour.
 3. Set the same displayed wall time as Floating and save. Change the dataset
    zone to `Asia/Kathmandu`; verify the floating wall time remains 01:30 while
    its interpretation follows the dataset zone. Restore `America/Denver` for
    the later date-driven checks.
-4. For fixed date conversion, use **2026-12-16 00:30 Pacific/Kiritimati**,
-   then select `America/Adak`; verify the displayed local date crosses back to
-   **2026-12-15** while the fixed instant stays the same.
+4. For fixed date conversion, select Region `Pacific`, City `Kiritimati` and
+   use **2026-12-16 00:30**. Then select Region `America`, City `Adak`; verify
+   the displayed local date crosses back to **2026-12-15** while the fixed
+   instant stays the same.
 
 **Expected.** Fixed gap explains rejection; fold requires a choice; fixed instant and original-zone detail survive; floating retains wall time and is interpreted in the dataset calendar zone.
 
 **Observations.** ____________________
+
+**Owner-reported result — 2026-12-17: FAIL.** The owner reports that the
+implementation exposed one combined editable zone selector instead of separate
+Region and City controls, had no filtering, and crashed when a key was pressed
+while using the selector. Preserve the partial attempt; H-03 is not complete.
+The checklist above is corrected to exercise the separate controls and filter.
 
 ## H-04 — Multiple commitments
 
@@ -655,7 +667,7 @@ Fixture and user / timestamp =
 Evidence paths =
 H-01 = [PASS / FAIL / NOT RUN / BLOCKED]
 H-02 = [PASS / FAIL / NOT RUN / BLOCKED] (owner-reported; timed values 00:00 and 09:30)
-H-03 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-03 = [FAIL / PASS / NOT RUN / BLOCKED] (owner-reported FAIL; correction pending)
 H-04 = [PASS / FAIL / NOT RUN / BLOCKED]
 H-05 = [PASS / FAIL / NOT RUN / BLOCKED]
 H-06 = [PASS / FAIL / NOT RUN / BLOCKED]

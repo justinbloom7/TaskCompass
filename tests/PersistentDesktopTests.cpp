@@ -38,6 +38,16 @@
 #include <atomic>
 
 namespace {
+class ThrowingTimeZoneRules final : public taskcompass::TimeZoneRules {
+public:
+   taskcompass::ZoneOffset offsetAt(std::string_view, taskcompass::CalendarInstant) const override {
+      throw std::runtime_error("Synthetic unavailable zone");
+   }
+   std::vector<taskcompass::ZoneTransition> transitions(std::string_view, taskcompass::CalendarInstant,
+                                                        taskcompass::CalendarInstant) const override {
+      throw std::runtime_error("Synthetic unavailable zone");
+   }
+};
 std::string uuid() { return QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString(); }
 PersistentTaskController::SessionFactory factory() {
    return []() {
@@ -144,13 +154,15 @@ private slots:
       auto *date = gap.findChild<QDateEdit *>("deadlineDate");
       auto *timed = gap.findChild<QCheckBox *>("deadlineTimeEnabled");
       auto *clock = gap.findChild<QTimeEdit *>("deadlineTime");
-      auto *zone = gap.findChild<QComboBox *>("deadlineTimeZone");
+      auto *region = gap.findChild<QComboBox *>("deadlineTimeZoneRegion");
+      auto *city = gap.findChild<QComboBox *>("deadlineTimeZoneCity");
       auto *buttons = gap.findChild<QDialogButtonBox *>();
       date->setDate(QDate(2026, 3, 8));
       gap.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
       timed->setChecked(true);
       clock->setTime(QTime(2, 30));
-      zone->setCurrentText("America/New_York");
+      region->setCurrentIndex(region->findData("America"));
+      city->setCurrentIndex(city->findData("America/New_York"));
       buttons->button(QDialogButtonBox::Save)->click();
       QVERIFY(!gap.value());
       QVERIFY(gap.findChild<QLabel *>("deadlineZoneFeedback")->text().contains("gap"));
@@ -160,10 +172,11 @@ private slots:
       foldDialog.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
       foldDialog.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
       foldDialog.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(1, 30));
-      auto *fixedZone = foldDialog.findChild<QComboBox *>("deadlineTimeZone");
-      fixedZone->setCurrentText("America/New_York");
-      QVERIFY(fixedZone->completer());
-      QCOMPARE(fixedZone->completer()->filterMode(), Qt::MatchContains);
+      auto *fixedRegion = foldDialog.findChild<QComboBox *>("deadlineTimeZoneRegion");
+      auto *fixedCity = foldDialog.findChild<QComboBox *>("deadlineTimeZoneCity");
+      QCOMPARE(fixedRegion->currentData().toString(), QString("America"));
+      QCOMPARE(fixedCity->currentData().toString(), QString("America/Los_Angeles"));
+      fixedCity->setCurrentIndex(fixedCity->findData("America/New_York"));
       QVERIFY(foldDialog.findChild<QLabel *>("deadlineZoneFeedback")->text().contains("Ambiguous"));
       foldDialog.findChild<QComboBox *>("deadlineFoldOccurrence")->setCurrentIndex(1);
       foldDialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
@@ -181,6 +194,75 @@ private slots:
       QVERIFY(floating.value());
       QCOMPARE(floating.value()->dueTimeMode, std::optional(taskcompass::DueTimeMode::FLOATING));
       QCOMPARE(floating.value()->dueTime, std::optional<taskcompass::TimeOfDay>(std::chrono::hours(9) + std::chrono::minutes(15)));
+   }
+
+   void deadlineZoneSelectorsFilterKeyboardSafelyAndPreserveIdentity() {
+      const auto dateValue = taskcompass::CivilDate{std::chrono::year{2026}/std::chrono::December/std::chrono::day{18}};
+      auto rules = std::make_shared<taskcompass::QtTimeZoneRules>();
+      const auto initial = taskcompass::fixedDeadline(*rules, "America/New_York",
+         {dateValue, std::chrono::hours(9) + std::chrono::minutes(30)});
+      DeadlineEditDialog dialog(initial, "America/Denver", rules);
+      auto *region = dialog.findChild<QComboBox *>("deadlineTimeZoneRegion");
+      auto *city = dialog.findChild<QComboBox *>("deadlineTimeZoneCity");
+      auto *filter = dialog.findChild<QLineEdit *>("deadlineTimeZoneSearch");
+      QVERIFY(region && city && filter);
+      QVERIFY(!region->isEditable());
+      QVERIFY(!city->isEditable());
+      QCOMPARE(region->currentData().toString(), QString("America"));
+      QCOMPARE(city->currentData().toString(), QString("America/New_York"));
+      QVERIFY(city->count() > 1);
+
+      dialog.show();
+      region->setFocus();
+      QTest::keyClick(region, Qt::Key_End);
+      QVERIFY(region->currentData().toString() != QString("America"));
+      region->setCurrentIndex(region->findData("America"));
+      city->setFocus();
+      QTest::keyClick(city, Qt::Key_Down);
+      QVERIFY(!city->currentData().toString().isEmpty());
+      city->setCurrentIndex(city->findData("America/New_York"));
+      filter->setFocus();
+      QTest::keyClicks(filter, "los_angeles");
+      QVERIFY(city->count() >= 2);
+      QCOMPARE(city->itemData(city->currentIndex()).toString(), QString());
+      QTest::keyClick(filter, Qt::Key_A);
+      QTest::keyClick(filter, Qt::Key_Backspace);
+      filter->clear();
+      QCOMPARE(region->currentData().toString(), QString("America"));
+      QCOMPARE(city->currentData().toString(), QString("America/New_York"));
+      QVERIFY(initial.dueTimeZone == std::optional<std::string>("America/New_York"));
+
+      DeadlineEditDialog unchanged(initial, "America/Denver", rules);
+      auto *unchangedFilter = unchanged.findChild<QLineEdit *>("deadlineTimeZoneSearch");
+      unchangedFilter->setFocus();
+      QTest::keyClicks(unchangedFilter, "los_angeles");
+      unchanged.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(unchanged.value());
+      QCOMPARE(unchanged.value()->dueDate, initial.dueDate);
+      QCOMPARE(unchanged.value()->dueTime, initial.dueTime);
+      QCOMPARE(unchanged.value()->dueTimeMode, initial.dueTimeMode);
+      QCOMPARE(unchanged.value()->dueTimeZone, initial.dueTimeZone);
+
+      region->setCurrentIndex(region->findData("Asia"));
+      QVERIFY(dialog.findChild<QLabel *>("deadlineZoneFeedback")->text().contains("Choose a city"));
+      filter->setText("Kathmandu");
+      const int kathmandu = city->findData("Asia/Kathmandu");
+      QVERIFY(kathmandu > 0);
+      city->setCurrentIndex(kathmandu);
+      QVERIFY(dialog.findChild<QLabel *>("deadlineZoneFeedback")->text().contains("UTC+05:45"));
+      dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(dialog.value());
+      QCOMPARE(dialog.value()->dueTimeZone, std::optional<std::string>("Asia/Kathmandu"));
+   }
+
+   void deadlinePreviewContainsUnavailableZoneRuleErrors() {
+      auto rules = std::make_shared<ThrowingTimeZoneRules>();
+      DeadlineEditDialog dialog({}, "America/Denver", rules);
+      dialog.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      dialog.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
+      const auto message = dialog.findChild<QLabel *>("deadlineZoneFeedback")->text();
+      QVERIFY(message.contains("Time-zone rules are unavailable"));
+      QVERIFY(message.contains("Synthetic unavailable zone"));
    }
 
    void calendarPreferencesRemainDatasetScopedAndAdvisory() {

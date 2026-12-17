@@ -3,12 +3,13 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QCompleter>
 #include <QDateEdit>
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QSignalBlocker>
 #include <QTimeEdit>
 #include <QVBoxLayout>
 #include <QTimeZone>
@@ -16,6 +17,8 @@
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
+#include <tuple>
+#include <algorithm>
 
 namespace {
 QDate qDate(taskcompass::CivilDate date) {
@@ -56,20 +59,35 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
    mode = new QComboBox(this);
    mode->setObjectName("deadlineTimeMode");
    mode->addItems({"Fixed to an IANA time zone", "Floating in the dataset calendar zone"});
-   zone = new QComboBox(this);
-   zone->setObjectName("deadlineTimeZone");
-   zone->setEditable(true);
-   zone->setInsertPolicy(QComboBox::NoInsert);
-   zone->setMaxVisibleItems(16);
-   zone->addItem(QString::fromStdString(calendarZone));
+   region = new QComboBox(this);
+   region->setObjectName("deadlineTimeZoneRegion");
+   region->setMaxVisibleItems(16);
+   city = new QComboBox(this);
+   city->setObjectName("deadlineTimeZoneCity");
+   city->setMaxVisibleItems(16);
+   cityFilter = new QLineEdit(this);
+   cityFilter->setObjectName("deadlineTimeZoneSearch");
+   cityFilter->setPlaceholderText("Filter cities or time-zone names");
+   selectedZoneId = QString::fromStdString(calendarZone);
    for (const auto &id : QTimeZone::availableTimeZoneIds()) {
       const auto value = QString::fromLatin1(id);
-      if (value != zone->itemText(0) && taskcompass::validIanaZoneName(value.toStdString())) { zone->addItem(value); }
+      if (!taskcompass::validIanaZoneName(value.toStdString())) { continue; }
+      const auto parts = value.split('/');
+      availableZones.push_back({parts.size() > 1 ? parts.front() : QString("Other"),
+         parts.size() > 1 ? parts.mid(1).join('/') : value, value});
    }
-   auto *completer = new QCompleter(zone->model(), zone);
-   completer->setFilterMode(Qt::MatchContains);
-   completer->setCaseSensitivity(Qt::CaseInsensitive);
-   zone->setCompleter(completer);
+   if (taskcompass::validIanaZoneName(calendarZone)
+       && std::ranges::none_of(availableZones, [&](const auto &item) { return item.identifier == selectedZoneId; })) {
+      const auto parts = selectedZoneId.split('/');
+      availableZones.push_back({parts.size() > 1 ? parts.front() : QString("Other"),
+         parts.size() > 1 ? parts.mid(1).join('/') : selectedZoneId, selectedZoneId});
+   }
+   std::ranges::sort(availableZones, [](const auto &left, const auto &right) {
+      return std::tie(left.region, left.city, left.identifier) < std::tie(right.region, right.city, right.identifier);
+   });
+   for (const auto &item : availableZones) {
+      if (region->findData(item.region) < 0) { region->addItem(item.region, item.region); }
+   }
    fold = new QComboBox(this);
    fold->setObjectName("deadlineFoldOccurrence");
    fold->addItem("First occurrence", 0);
@@ -86,7 +104,7 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
       if (initial.dueTimeMode == taskcompass::DueTimeMode::FIXED && initial.dueTimeZone && rules) {
          local = taskcompass::civilAt(*rules, *initial.dueTimeZone,
             taskcompass::joinUtc({*initial.dueDate, parsed}));
-         zone->setCurrentText(QString::fromStdString(*initial.dueTimeZone));
+         selectedZoneId = QString::fromStdString(*initial.dueTimeZone);
       } else if (initial.dueTimeMode == taskcompass::DueTimeMode::FLOATING) {
          mode->setCurrentIndex(1);
       }
@@ -98,11 +116,21 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
    timeEnabled->setEnabled(dateEnabled->isChecked());
    time->setEnabled(timeEnabled->isChecked() && dateEnabled->isChecked());
    mode->setEnabled(timeEnabled->isChecked() && dateEnabled->isChecked());
-   zone->setEnabled(timeEnabled->isChecked() && dateEnabled->isChecked() && mode->currentIndex() == 0);
+   const auto selectedParts = selectedZoneId.split('/');
+   const auto initialRegion = selectedParts.size() > 1 ? selectedParts.front() : QString("Other");
+   const int regionIndex = region->findData(initialRegion);
+   region->setCurrentIndex(regionIndex >= 0 ? regionIndex : 0);
+   populateCities();
+   const bool fixedEnabled = timeEnabled->isChecked() && dateEnabled->isChecked() && mode->currentIndex() == 0;
+   region->setEnabled(fixedEnabled);
+   city->setEnabled(fixedEnabled);
+   cityFilter->setEnabled(fixedEnabled);
    form->addRow(dateEnabled, date);
    form->addRow(timeEnabled, time);
    form->addRow("Time behavior", mode);
-   form->addRow("Fixed time zone", zone);
+   form->addRow("Region", region);
+   form->addRow("City", city);
+   form->addRow("Filter cities", cityFilter);
    form->addRow("DST fold", fold);
    layout->addLayout(form);
    layout->addWidget(feedback);
@@ -114,17 +142,36 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
       updatePreview();
    });
    connect(timeEnabled, &QCheckBox::toggled, this, [this](bool enabled) {
-      time->setEnabled(enabled); mode->setEnabled(enabled); zone->setEnabled(enabled && mode->currentIndex() == 0);
+      time->setEnabled(enabled); mode->setEnabled(enabled);
+      const bool fixed = enabled && dateEnabled->isChecked() && mode->currentIndex() == 0;
+      region->setEnabled(fixed); city->setEnabled(fixed); cityFilter->setEnabled(fixed);
       if (enabled && mode->currentIndex() != 1) { mode->setCurrentIndex(0); }
       updatePreview();
    });
    connect(mode, &QComboBox::currentIndexChanged, this, [this](int index) {
-      zone->setEnabled(timeEnabled->isChecked() && index == 0); fold->setVisible(index == 0);
+      const bool fixed = dateEnabled->isChecked() && timeEnabled->isChecked() && index == 0;
+      region->setEnabled(fixed); city->setEnabled(fixed); cityFilter->setEnabled(fixed);
+      fold->setVisible(index == 0);
       updatePreview();
    });
+   connect(region, &QComboBox::currentIndexChanged, this, [this]() {
+      const auto parts = selectedZoneId.split('/');
+      const auto currentZoneRegion = parts.size() > 1 ? parts.front() : QString("Other");
+      zoneSelectionPending = region->currentData().toString() != currentZoneRegion;
+      populateCities();
+      updatePreview();
+   });
+   connect(city, &QComboBox::currentIndexChanged, this, [this](int index) {
+      const auto identifier = city->itemData(index).toString();
+      if (!identifier.isEmpty()) {
+         selectedZoneId = identifier;
+         zoneSelectionPending = false;
+      }
+      updatePreview();
+   });
+   connect(cityFilter, &QLineEdit::textChanged, this, [this]() { populateCities(); });
    connect(date, &QDateEdit::dateChanged, this, &DeadlineEditDialog::updatePreview);
    connect(time, &QTimeEdit::timeChanged, this, &DeadlineEditDialog::updatePreview);
-   connect(zone, &QComboBox::currentTextChanged, this, &DeadlineEditDialog::updatePreview);
    connect(fold, &QComboBox::currentIndexChanged, this, &DeadlineEditDialog::updatePreview);
    connect(buttons, &QDialogButtonBox::accepted, this, [this]() { if (capture()) { accept(); } });
    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -133,6 +180,23 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
 }
 
 std::optional<taskcompass::Deadline> DeadlineEditDialog::value() const { return result; }
+
+void DeadlineEditDialog::populateCities() {
+   const auto selected = selectedZoneId;
+   const auto selectedRegion = region->currentData().toString();
+   const auto filter = cityFilter->text().trimmed();
+   const QSignalBlocker blocker(city);
+   city->clear();
+   city->addItem("Choose a city…", QString());
+   for (const auto &item : availableZones) {
+      if (item.region != selectedRegion) { continue; }
+      if (!filter.isEmpty() && !item.city.contains(filter, Qt::CaseInsensitive)
+          && !item.identifier.contains(filter, Qt::CaseInsensitive)) { continue; }
+      city->addItem(item.city, item.identifier);
+   }
+   const int index = city->findData(selected);
+   city->setCurrentIndex(index >= 0 ? index : 0);
+}
 
 void DeadlineEditDialog::updatePreview() {
    if (!dateEnabled->isChecked()) {
@@ -151,7 +215,12 @@ void DeadlineEditDialog::updatePreview() {
       fold->setVisible(false);
       return;
    }
-   const auto zoneId = zone->currentText().trimmed().toStdString();
+   if (zoneSelectionPending) {
+      feedback->setText("Choose a city in the selected region. The saved time zone has not changed.");
+      fold->setVisible(false);
+      return;
+   }
+   const auto zoneId = selectedZoneId.toStdString();
    if (!rules || !taskcompass::validIanaZoneName(zoneId)) {
       feedback->setText("Choose a valid Region/City IANA time zone.");
       fold->setVisible(true);
@@ -159,25 +228,30 @@ void DeadlineEditDialog::updatePreview() {
    }
    const auto local = taskcompass::CivilDateTime{civilDate(date->date()),
       std::chrono::milliseconds(time->time().msecsSinceStartOfDay())};
-   const auto resolution = taskcompass::resolveLocalTime(*rules, zoneId, local);
-   if (resolution.occurrences.empty()) {
+   try {
+      const auto resolution = taskcompass::resolveLocalTime(*rules, zoneId, local);
+      if (resolution.occurrences.empty()) {
+         fold->setVisible(false);
+         feedback->setText("This local time falls in a daylight-saving gap and cannot be saved as fixed. Choose a valid time.");
+         return;
+      }
+      if (resolution.occurrences.size() > 1) {
+         fold->setVisible(true);
+         const auto firstOffset = rules->offsetAt(zoneId, resolution.occurrences.front());
+         const auto secondOffset = rules->offsetAt(zoneId, resolution.occurrences.back());
+         feedback->setText(QString("Ambiguous daylight-saving fold. Select the intended occurrence: %1 (%2) or %3 (%4).")
+            .arg(time->time().toString("HH:mm:ss"), offsetText(firstOffset.total),
+                 time->time().toString("HH:mm:ss"), offsetText(secondOffset.total)));
+         return;
+      }
       fold->setVisible(false);
-      feedback->setText("This local time falls in a daylight-saving gap and cannot be saved as fixed. Choose a valid time.");
-      return;
+      const auto offset = rules->offsetAt(zoneId, resolution.occurrences.front());
+      feedback->setText(QString("Fixed instant: %1 %2 in %3.").arg(time->time().toString("HH:mm:ss"),
+         offsetText(offset.total), QString::fromStdString(zoneId)));
+   } catch (const std::exception &error) {
+      fold->setVisible(false);
+      feedback->setText(QString("Time-zone rules are unavailable: %1").arg(QString::fromUtf8(error.what())));
    }
-   if (resolution.occurrences.size() > 1) {
-      fold->setVisible(true);
-      const auto firstOffset = rules->offsetAt(zoneId, resolution.occurrences.front());
-      const auto secondOffset = rules->offsetAt(zoneId, resolution.occurrences.back());
-      feedback->setText(QString("Ambiguous daylight-saving fold. Select the intended occurrence: %1 (%2) or %3 (%4).")
-         .arg(time->time().toString("HH:mm:ss"), offsetText(firstOffset.total),
-              time->time().toString("HH:mm:ss"), offsetText(secondOffset.total)));
-      return;
-   }
-   fold->setVisible(false);
-   const auto offset = rules->offsetAt(zoneId, resolution.occurrences.front());
-   feedback->setText(QString("Fixed instant: %1 %2 in %3.").arg(time->time().toString("HH:mm:ss"),
-      offsetText(offset.total), QString::fromStdString(zoneId)));
 }
 
 bool DeadlineEditDialog::capture() {
@@ -191,7 +265,8 @@ bool DeadlineEditDialog::capture() {
             next.dueTime = local.time;
             next.dueTimeMode = taskcompass::DueTimeMode::FLOATING;
          } else {
-            const auto zoneId = zone->currentText().trimmed().toStdString();
+            if (zoneSelectionPending) { throw std::invalid_argument("Choose a city in the selected region."); }
+            const auto zoneId = selectedZoneId.toStdString();
             if (!rules || !taskcompass::validIanaZoneName(zoneId)) { throw std::invalid_argument("Choose a valid IANA zone."); }
             const auto localResolution = taskcompass::resolveLocalTime(*rules, zoneId, local);
             if (localResolution.occurrences.empty()) { throw std::invalid_argument("The selected fixed local time falls in a daylight-saving gap."); }
