@@ -8605,3 +8605,16 @@ progress remains 65%.
 ### Owner-reported H-01 PASS and H-04 verification redistribution — 2026-12-17
 
 The owner reports all 17 applicable H-01 Organization and capture checks passed: organizational navigation, owned/independent task creation, ownership defaults, initial Allocations, context menus, view placement, independent-task behavior and organizational counts. “Inbox” in the report refers to the same Independent tasks view, not a distinct concept. The check that multiple Allocations do not inflate organizational Task counts moved to H-04, where the multiple-commitment scenario exists. This is a test-sequence redistribution, not a failure or waiver. H-01 is PASS by owner report; H-02 is next and H-03–H-11 remain NOT RUN. Stage H remains pending and accepted Milestone 1.4 progress remains 65%.
+
+### Owner-reported H-02 Deadline editing — 2026-12-17
+
+The owner reports H-02 PASS for date-only deadlines, timed deadline default
+mode (Fixed), saving/reopening midnight (00:00), changing the fixed date while
+preserving time, title-only edits preserving deadline date/time/zone, disabling
+time while retaining the date, and clearing the date and all deadline fields.
+The owner clarified that both midnight (00:00) and the checklist's 09:30 value
+were tested; the earlier recorded test-value deviation is superseded. No
+corrective work is identified before H-03. H-01 and H-02 are PASS by owner
+report; H-03 is next and
+H-04–H-11 remain NOT RUN. Stage H remains pending; accepted Milestone 1.4
+progress remains 65%.

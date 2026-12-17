@@ -461,6 +461,14 @@ multiple commitments; coverage is not waived. H-02 is next.
 
 **Observations.** ____________________
 
+**Owner-reported result — 2026-12-17: PASS.** The owner reports all date-only,
+timed, preservation and clearing checks passed. They tested both **00:00** and
+the planned **09:30** example; midnight was retained after save/reopen, and
+date, time and zone were preserved during the subsequent date/title edits.
+Disabling time retained the date, and disabling the date cleared all deadline
+fields. No test-value deviation remains. No corrective work is required before
+H-03 based on this report.
+
 ## H-03 — Floating and fixed zones
 
 **Precondition.** Fixture offers a fold, gap, fractional offset and a fixed conversion crossing midnight.
@@ -646,7 +654,7 @@ Revision / environment report =
 Fixture and user / timestamp =
 Evidence paths =
 H-01 = [PASS / FAIL / NOT RUN / BLOCKED]
-H-02 = [PASS / FAIL / NOT RUN / BLOCKED]
+H-02 = [PASS / FAIL / NOT RUN / BLOCKED] (owner-reported; timed values 00:00 and 09:30)
 H-03 = [PASS / FAIL / NOT RUN / BLOCKED]
 H-04 = [PASS / FAIL / NOT RUN / BLOCKED]
 H-05 = [PASS / FAIL / NOT RUN / BLOCKED]
