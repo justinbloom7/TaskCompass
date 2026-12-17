@@ -40,6 +40,13 @@ QVariant PersistentTaskModel::data(const QModelIndex &index, int role) const {
       case DUE_DATE_COLUMN: {
          auto dateText = task.dueDate.value_or("");
          auto timeText = task.dueTime.value_or("");
+         if (task.dueTime) {
+            try {
+               const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(taskcompass::parseTimeOfDay(*task.dueTime)).count();
+               timeText = QTime(0, 0).addMSecs(static_cast<int>(milliseconds))
+                  .toString(use24HourTime ? QStringLiteral("HH:mm") : QStringLiteral("h:mm AP")).toStdString();
+            } catch (const std::exception &) { }
+         }
          if (task.dueDate && task.dueTime && task.dueTimeMode == taskcompass::DueTimeMode::FIXED
              && task.dueTimeZone && !contextSnapshot.calendarZone.empty()) {
             try {
@@ -48,7 +55,11 @@ QVariant PersistentTaskModel::data(const QModelIndex &index, int role) const {
                   taskcompass::parseTimeOfDay(*task.dueTime), task.dueTimeMode, task.dueTimeZone};
                if (const auto resolved = taskcompass::resolveDeadline(rules, contextSnapshot.calendarZone, deadline)) {
                   dateText = taskcompass::formatWorkDate(resolved->displayedDate);
-                  if (resolved->displayedTime) { timeText = taskcompass::formatTimeOfDay(*resolved->displayedTime); }
+                  if (resolved->displayedTime) {
+                     const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(*resolved->displayedTime).count();
+                     const auto display = QTime(0, 0).addMSecs(static_cast<int>(milliseconds));
+                     timeText = display.toString(use24HourTime ? QStringLiteral("HH:mm") : QStringLiteral("h:mm AP")).toStdString();
+                  }
                }
             } catch (const std::exception &) { }
          }
@@ -222,3 +233,8 @@ void PersistentTaskModel::setArchivedContextsVisible(bool enabled) {
    if (rowCount()) { emit dataChanged(index(0, CONTEXT_COLUMN), index(rowCount() - 1, CONTEXT_COLUMN)); }
 }
 void PersistentTaskModel::setWritable(bool enabled) { writable = enabled; }
+void PersistentTaskModel::setUse24HourTime(bool enabled) {
+   if (use24HourTime == enabled) { return; }
+   use24HourTime = enabled;
+   if (!rows.empty()) { emit dataChanged(index(0, DUE_DATE_COLUMN), index(rowCount() - 1, DUE_DATE_COLUMN), {Qt::DisplayRole}); }
+}

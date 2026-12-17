@@ -31,6 +31,7 @@ public:
    void setArchivedContextsVisible(bool enabled);
    bool hasContexts() const;
    void setWritable(bool enabled);
+   void setUse24HourTime(bool enabled);
 
 signals:
    void doneForNowRequested(const QString &taskId, const QString &allocationId);
@@ -48,4 +49,5 @@ private:
    std::unordered_map<std::string, std::size_t> contextIndexes;
    bool archivedContextsVisible = false;
    bool writable = false;
+   bool use24HourTime = false;
 };

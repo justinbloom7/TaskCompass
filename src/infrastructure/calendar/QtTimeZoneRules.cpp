@@ -26,23 +26,26 @@ QDateTime utcDateTime(CalendarInstant instant) {
    return QDateTime::fromMSecsSinceEpoch(instant.time_since_epoch().count(), UTC_ZONE);
 }
 
-ZoneOffset zoneOffset(const QTimeZone::OffsetData &data) {
+ZoneOffset zoneOffset(const QTimeZone &zone, const QTimeZone::OffsetData &data) {
    if (!data.atUtc.isValid()) { throw std::runtime_error("Time-zone offset data is unavailable."); }
-   return {std::chrono::seconds{data.offsetFromUtc}, std::chrono::seconds{data.daylightTimeOffset}};
+   return {std::chrono::seconds{data.offsetFromUtc}, std::chrono::seconds{data.daylightTimeOffset},
+           zone.isDaylightTime(data.atUtc)};
 }
 
 }
 
 ZoneOffset QtTimeZoneRules::offsetAt(std::string_view zone, CalendarInstant instant) const {
-   return zoneOffset(timeZone(zone).offsetData(utcDateTime(instant)));
+   const auto zoneValue = timeZone(zone);
+   return zoneOffset(zoneValue, zoneValue.offsetData(utcDateTime(instant)));
 }
 
 std::vector<ZoneTransition> QtTimeZoneRules::transitions(std::string_view zone, CalendarInstant from,
                                                         CalendarInstant to) const {
-   const auto transitions = timeZone(zone).transitions(utcDateTime(from), utcDateTime(to));
+   const auto zoneValue = timeZone(zone);
+   const auto transitions = zoneValue.transitions(utcDateTime(from), utcDateTime(to));
    std::vector<ZoneTransition> result;
    for (const auto &transition : transitions) {
-      const auto offset = zoneOffset(transition);
+      const auto offset = zoneOffset(zoneValue, transition);
       const CalendarInstant instant(TimeOfDay{transition.atUtc.toMSecsSinceEpoch()});
       if (instant > from) {
          result.push_back({instant, offset});

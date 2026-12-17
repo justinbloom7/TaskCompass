@@ -472,28 +472,66 @@ completed without issues.
 
 ## H-03 — Floating and fixed zones
 
-**Precondition.** Fixture offers a fold, gap, fractional offset and a fixed conversion crossing midnight.
+**Precondition.** Use the existing independent timed task from H-02. Do not
+create a replacement fixture or alter operating-system time/time zone. Run
+these fixed-time checks first; proceed to floating checks only if all fixed
+checks pass.
 
-1. In Calendar Preferences select dataset zone `America/Denver`. In the fixed
-   deadline editor, verify Region and City are separate controls and the City
-   choices depend on Region. Type `Kathmandu` in the city filter, select Region
-   `Asia` and City `Kathmandu`, and confirm the full identifier is
-   `Asia/Kathmandu` with fractional **UTC+05:45** offset.
-2. Try Fixed **2027-03-14 02:30 America/Denver** and verify the DST gap is
-   rejected with an explanation. Select Region `America`, City `Denver`. Then
-   use Fixed **2027-11-07 01:30 America/Denver**; save the first fold
-   occurrence, edit and save the second, and verify the displayed offsets/
-   instants differ by one hour.
-3. Set the same displayed wall time as Floating and save. Change the dataset
-   zone to `Asia/Kathmandu`; verify the floating wall time remains 01:30 while
-   its interpretation follows the dataset zone. Restore `America/Denver` for
-   the later date-driven checks.
-4. For fixed date conversion, select Region `Pacific`, City `Kiritimati` and
-   use **2026-12-16 00:30**. Then select Region `America`, City `Adak`; verify
-   the displayed local date crosses back to **2026-12-15** while the fixed
-   instant stays the same.
+1. **Region, City, search and keyboard.** Open the deadline editor. Confirm
+   separate Region and City controls. Select Region `Asia`; verify City options
+   are restricted to Asia. Filter for `Kathmandu`, select `Asia/Kathmandu`,
+   clear the filter and confirm the full identifier is still selected. Type
+   and navigate with the keyboard in both selectors without a crash or an
+   unintended deadline change. Repeat with Region `America`, City `Denver`.
+2. **Date-specific offset and DST status.** Set a fixed deadline to
+   `America/Denver`, **2027-03-14 03:30 AM**. Confirm the preview names the
+   selected IANA zone, reports **UTC−06:00**, and says daylight saving time is
+   in effect. Change to **2027-01-14 03:30 AM** and confirm **UTC−07:00** and
+   daylight saving time is not in effect. The displayed status must follow the
+   selected deadline date, not today's date.
+3. **Fixed DST gap.** Set **2027-03-14 02:30 AM America/Denver**. Confirm an
+   understandable gap explanation, Save is rejected, and no invalid deadline
+   is saved.
+4. **Fixed DST fold.** Set **2027-11-07 01:30 AM America/Denver**. Confirm
+   both occurrences are shown: first **UTC−06:00** with DST in effect and
+   second **UTC−07:00** with DST not in effect. Select the first occurrence,
+   save, reopen and verify it remains selected. Then select the second, save,
+   reopen and verify the second remains selected. Confirm the two instants
+   differ by one hour.
+5. **Fractional offset and 12-hour time.** Set **2026-12-20 12:00 PM
+   Asia/Kathmandu**. Confirm **UTC+05:45**, successful save/reopen, and exact
+   preservation of date, time and zone. Verify the default 12-hour format shows
+   noon as `12:00 PM` and midnight as `12:00 AM`.
+6. **Fixed-zone conversion.** Save **2026-12-20 11:30 PM America/Denver**.
+   Reopen and change only the deadline zone to `America/New_York`. Confirm the
+   displayed value converts to **2026-12-21 1:30 AM**, the selected zone is
+   `America/New_York`, and the fixed instant is unchanged. Save/reopen to
+   verify date rollover and zone persistence. Separately change only the
+   dataset Calendar Preferences zone; confirm the fixed instant and its
+   selected `America/New_York` zone remain unchanged while the task's dataset
+   calendar display converts appropriately.
+7. **Display preference and precision.** In View, enable `Use 24-hour time`;
+   verify the deadline editor and task deadline display use `13:30` rather than
+   `1:30 PM`, then switch back to the preferred 12-hour format. Set a new time
+   with the minute controls and verify no seconds or milliseconds are exposed.
+   For an automated/evidence-backed check, explicitly enter `12:00 PM`, save,
+   and confirm the persisted deadline seconds and milliseconds are zero; keep
+   the separate date-only task unset to distinguish no time from midnight.
+   Do not rewrite existing higher-precision deadlines merely by opening or
+   changing their zone.
+8. **Floating checks, only after fixed checks pass.** Select Floating and set
+   `2027-03-14 02:30` and `2027-11-07 01:30`. Confirm the explanation says the
+   value is a wall-clock time in the dataset calendar zone. Save/reopen. Change
+   the dataset zone to `Asia/Kathmandu`; confirm the floating date/time remains
+   unchanged while its interpretation changes. Confirm the approved gap and
+   fold behavior without changing the saved wall-clock value.
 
-**Expected.** Fixed gap explains rejection; fold requires a choice; fixed instant and original-zone detail survive; floating retains wall time and is interpreted in the dataset calendar zone.
+**Expected.** Fixed-zone selection preserves the established instant and
+converts displayed local date/time. Explicit date/time edits resolve a new
+instant. Dataset-zone changes preserve a fixed instant and its own selected
+zone. Floating retains wall-clock values. All displayed/editable deadline
+times are minute precision; new or explicitly time-edited values store zero
+seconds and milliseconds.
 
 **Observations.** ____________________
 
@@ -502,6 +540,22 @@ implementation exposed one combined editable zone selector instead of separate
 Region and City controls, had no filtering, and crashed when a key was pressed
 while using the selector. Preserve the partial attempt; H-03 is not complete.
 The checklist above is corrected to exercise the separate controls and filter.
+
+**Owner corrective findings — 2026-12-17:** H-03 remains FAIL. The owner
+specifically observed no date-dependent daylight-saving indication and that
+changing the selected zone retained the same local time, changing the fixed
+instant. The required conversion example is **2026-12-20 11:30 PM
+America/Denver** to **2026-12-21 1:30 AM America/New_York**, preserving the
+instant. The owner intentionally stopped before floating-time testing.
+
+The other newly requested individual GUI outcomes (Denver DST gap/fold,
+Kathmandu fractional offset, saved fold occurrence, 12/24 display behavior and
+minute storage) had no separately recorded owner result and remain
+**NOT RECORDED**. The earlier Region/City, filtering and keyboard crash defects
+have focused offline regression coverage and their source fixes are present;
+that does not mark their new GUI verification PASS. The consolidated
+corrective checklist above is the continuation procedure. All H-04–H-11 remain
+NOT RUN.
 
 ## H-04 — Multiple commitments
 

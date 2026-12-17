@@ -8636,3 +8636,205 @@ The latest complete session, `account-setup-20261217T070242Z-28976`, exited 0, n
 `QT_QPA_PLATFORM=offscreen ./build/PersistentDesktopTests deadlinePreviewContainsUnavailableZoneRuleErrors` also passed. Its injected time-zone-rule exception is contained in the dialog feedback, verifying that rule failures cannot escape the preview signal path and terminate the application.
 
 **Next checkpoint:** H-03 requires a new native GUI launch on the existing authorized port 34142 fixture, after a fresh pre-session backup/checkpoint. Continue only H-03; do not repeat H-01/H-02, do not undo the preserved Task edit, and stop on any unexpected result. The launch can update DatasetPlanning when changing the dataset calendar zone and can write the tested Task deadline through its CommandRecord/LocalChange path. No account, grant, password, migration, restore, fixture replacement, or cleanup operation is included. Separate approval is requested before that GUI launch.
+
+### H-03 corrective findings D04–D07 and offline corrections — 2026-12-17
+
+**Owner-reported result and status:** H-01 remains PASS (17/17) and H-02
+remains PASS (16/16). H-03 remains FAIL; the owner intentionally stopped
+before floating-time verification because fixed-time behavior was incorrect.
+The owner observed (D04) no date-specific DST-state indication and (D05) a
+deadline time-zone change that retained the wall-clock values and changed the
+fixed instant. The required conversion example is Dec 20, 2026 11:30 PM
+`America/Denver` to Dec 21, 2026 1:30 AM `America/New_York`, preserving the
+instant. No separate result is recorded for the requested Denver gap/fold,
+Kathmandu, 12/24, or minute-storage observations; they remain NOT RECORDED.
+All H-04–H-11 remain NOT RUN. H-03 is not accepted and accepted Milestone 1.4
+progress remains 65%.
+
+**Preserved latest-session evidence:** The evidence directory
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261217T073231Z-32599`
+contains hashed before/after schema and row-only snapshots. The row-only
+SHA-256 files match their corresponding SQL snapshots:
+
+- Before rows: `85487e2473a0346e341f5bcef6770f0fde024dfb9ddd53bf8ad66c784420967b`.
+- After rows: `9d1396b263f69902313324cac85fc73a1076bc9684405756bd8539e227a4caf9`.
+- Semantic line comparison shows four added CommandRecord rows, four added
+  LocalChange rows, and one existing Task update (Task
+  `def06736-3a1c-4b03-9bb2-f76484b097d0`, revision 10 to 14). No rows were
+  added or removed; all other serialized row lines compare unchanged. The
+  resulting Task deadline is `2027-11-07 08:30:00.000` fixed in
+  `America/Denver`. Preserve this saved user data and its four receipts; do not
+  undo, replay or clean it up. This row evidence does not identify which
+  individual GUI interaction produced each receipt.
+
+**Architecture review:** R02.1 stores one authoritative fixed UTC date/time
+and the original IANA zone; the editor can preserve and convert the displayed
+local values without a migration, additional persisted representation or
+schema change. Dataset calendar-zone changes are separate: they continue to
+change the calendar display only, leaving the stored fixed instant and its own
+zone untouched. D06 uses the already implemented per-user
+`UserPreference` application scope (`taskcompass`) and does not require a
+machine-local setting or migration. The default is 12-hour display; an
+application-scoped preference selects 24-hour display across devices sharing
+the stable application-user identity. D07 applies minute precision only to
+deadline time entry, display, ordering and overdue resolution. Explicitly
+entered times are truncated toward the start of the minute. Existing
+higher-precision deadline fields remain stored until explicitly edited; their
+deadline comparisons resolve to the containing minute. No bulk database write
+is performed. Non-deadline system, revision and work-history timestamps are
+not passed through deadline precision normalization.
+
+**Root causes:** D04 was a presentation omission: feedback showed only the
+total offset and did not expose Qt's date-specific daylight-saving state. D05
+was a conversion-state defect: choosing a new City replaced the zone ID, while
+Save interpreted the unchanged displayed local date/time in that new zone and
+therefore calculated a different instant. D06 was not connected to the
+existing shared preference repository; only dataset planning was loaded by
+the persistent controller. D07 exposed `HH:mm:ss.zzz` in the editor and
+formatted the full stored time, while fixed/floating resolution used hidden
+seconds and milliseconds in sorting and overdue comparisons.
+
+**Corrections implemented:**
+
+- Fixed-zone feedback now includes the complete selected IANA identifier,
+  date-specific UTC offset and whether DST is in effect. It updates when the
+  date, time, zone or fold occurrence changes. Fold feedback identifies the
+  selected first/second occurrence and both corresponding offsets/states.
+- An established fixed deadline tracks its authoritative instant. Changing
+  its selected deadline zone converts the date and time shown by the controls
+  from that instant, including midnight rollover, and saves the same instant
+  with the new original zone. A new timed deadline continues to use its
+  selected local wall time when its initial zone is chosen. Local date/time
+  edits resolve a new fixed instant. Existing saved fold occurrence is
+  restored on reopen.
+- The deadline editor defaults to 12-hour `h:mm AP`; View → Use 24-hour time
+  toggles `HH:mm`. The choice is revision-saved and loaded through the existing
+  per-user application preference scope and applied to deadline editing,
+  summaries and Task deadline displays. It does not change instants.
+- Deadline entry/display hides seconds and milliseconds. Explicit fixed or
+  floating time edits and newly entered fixed deadlines truncate seconds and
+  milliseconds to zero. Untouched legacy fixed deadline instants survive
+  opening/saving or zone conversion exactly. Domain deadline resolution uses
+  the containing minute for displayed deadline time, sorting, and overdue
+  comparison, without rewriting the stored Task. Date-only/no-time remains
+  distinct from midnight. General timestamps retain their full precision.
+- The prior separate Region/City, dependent City list, filtering and safe
+  keyboard-input corrections remain in place. Rule lookup errors are caught
+  in the preview and shown rather than escaping a Qt signal handler.
+
+**Focused verification performed (offline):**
+
+`cmake --build build --parallel 2 --target PersistentDesktopTests CalendarTests TaskCompass`
+passed. `./build/CalendarTests` passed, including legacy sub-minute stored
+deadlines preserving their stored values while resolving to minute-level
+comparison values, and explicit fixed deadline construction truncating to
+the minute. The following focused QtTest cases each passed with the listed
+command pattern `QT_QPA_PLATFORM=offscreen ./build/PersistentDesktopTests
+<case>`:
+
+- `fixedDeadlineZoneConversionPreservesInstantAcrossMidnight` — Denver to New
+  York date rollover and identical UTC instant.
+- `deadlinePreviewReportsDateSpecificDstAndFoldOffsets` — Denver summer DST,
+  fixed spring gap rejection, 2027 fold offsets/statuses, saving the second
+  occurrence and restoring it on reopen.
+- `deadlineUsesSharedDisplayPreferenceAndMinutePrecision` — 12/24 display,
+  AM/PM midnight/noon, Kathmandu UTC+05:45, explicit second/millisecond
+  truncation, legacy fixed instant preservation, date-only unset time.
+- `deadlineEditorExplainsDstGapAndCapturesFloatingTime` — fixed gap/fold and
+  floating capture; floating wall-clock date/time stays the same across
+  dataset-zone changes, and explicit floating time input truncates.
+- `deadlineZoneSelectorsFilterKeyboardSafelyAndPreserveIdentity` — Region and
+  City, keyboard/filter behavior and no deadline mutation from filter-only
+  edits.
+- `deadlinePreviewContainsUnavailableZoneRuleErrors` — rule failure is shown
+  safely.
+- `timeDisplayPreferencePersistsInSharedApplicationScope` — application-scope
+  per-user setting, revision save, and reload.
+- `schema4ModelUsesAllocationIdentityAndTaskState` — 12/24 Task deadline
+  display and dataset-zone conversion while preserving the stored deadline
+  instant and selected IANA zone; non-deadline timestamp milliseconds remain.
+
+`git diff --check` passed. No database access, fixture operation, account
+change, native GUI launch, migration or live write was performed during these
+corrections.
+
+**Current per-check status:** Offline source tests for Region/City, filtering,
+keyboard safety, date-specific offset/DST indication, fixed gap, both fold
+occurrences, Kathmandu offset, fixed-zone conversion, dataset-zone conversion,
+floating wall-time resolution, 12/24 display, minute precision and shared
+preference persistence pass. The owner-reported GUI results D04 and D05 remain
+failures from the prior build and require fresh interactive verification after
+the correction. No new GUI result is claimed. Floating acceptance remains
+unrun until fixed behavior passes. Historical GUI failures and the four
+preserved user edits remain intact.
+
+### H-03 next approval checkpoint
+
+**Approval Requested — one fresh Linux GUI session, H-03 only.** Proposed
+operator command:
+
+`python3 scripts/phase14/stage-h/linux-acceptance.py --launch-gui --remember-credentials`
+
+The runner will rebuild the current application, verify the already-authorized
+isolated Linux fixture on `127.0.0.1:34142` / schema
+`taskcompass_phase14_test`, reuse the protected existing credentials, create a
+new evidence directory, capture/hash before and after row-only snapshots, set
+the H-11 start evaluation clock, and launch one GUI instance. It will not
+recreate the fixture, change accounts/grants/passwords, restore, migrate or
+clean data. Expected writes are limited to user-performed H-03 Task deadline
+edits and their existing CommandRecord/LocalChange records; changing Calendar
+Preferences can update DatasetPlanning and trigger the already-authorized
+automatic Missed reconciliation. Preserve all resulting records and journals.
+Stop and retain evidence on any failed/uncertain check; do not replay or
+repair. Test fixed DST/offset/conversion/precision behavior first. Only if all
+fixed checks pass, continue with the listed floating behavior. H-04 remains
+blocked until H-03 passes and is separately reported.
+
+### H-03 corrective review addendum — 2026-12-17
+
+The final focused review added the R02.3 recent-zone control to the deadline
+editor, backed by existing local desktop settings. It is enabled only for
+fixed timed deadlines, offers only valid IANA identifiers from the recent
+list, and restores the dependent Region and City when selected. The list is
+bounded to eight most-recently used zones. The selected complete IANA ID
+continues to be saved on the deadline. The shared 12/24-hour setting remains
+in the database-backed per-user application preference scope; recent-zone
+history is a local convenience and is not synced.
+
+The final precision review also covered an untouched legacy deadline whose
+stored time includes seconds and milliseconds. Opening and saving it without
+editing its time, changing only its date, and converting its zone preserve the
+stored sub-minute components. An explicit time edit or a newly entered time
+truncates toward the minute. Sorting, display and overdue comparisons use
+minute precision. This avoids bulk rewriting existing deadline values while
+keeping the approved minute-level behavior.
+
+After these additions, the focused build
+`cmake --build build --parallel 2 --target PersistentDesktopTests CalendarTests QtTimeZoneRulesTests TaskCompass`
+passed. `./scripts/environment-report.sh` passed and recorded
+`build/validation-notes/environment-2026-12-17T171207.062257_0000-8d309909.json`
+(CentOS Stream 9, Qt Widgets 6.10.3; database server not queried). The final
+run passed `./build/CalendarTests`, `./build/QtTimeZoneRulesTests`, and these
+offscreen Qt tests:
+
+- `deadlineZoneSelectorsFilterKeyboardSafelyAndPreserveIdentity`
+- `recentDeadlineZoneRestoresDependentRegionAndCity`
+- `deadlinePreviewReportsDateSpecificDstAndFoldOffsets`
+- `fixedDeadlineZoneConversionPreservesInstantAcrossMidnight`
+- `deadlineUsesSharedDisplayPreferenceAndMinutePrecision`
+- `deadlineEditorExplainsDstGapAndCapturesFloatingTime`
+- `deadlinePreviewContainsUnavailableZoneRuleErrors`
+- `timeDisplayPreferencePersistsInSharedApplicationScope`
+- `schema4ModelUsesAllocationIdentityAndTaskState`
+
+Each command returned exit 0; every selected QtTest case passed.
+`git diff --check` is part of final package review. The test for selecting a
+zone on a new deadline confirms the entered wall time is interpreted in that
+zone; changing an established fixed deadline converts from the prior instant.
+The date-only edit test confirms legacy sub-minute preservation; an explicit
+time edit test confirms truncation.
+
+No GUI was launched and no database, account, credential or fixture operation
+was performed. These tests establish correction logic, not owner-visible GUI
+acceptance. H-03 remains FAIL pending a separately approved Linux GUI session.
+Fixed-time checks must pass before floating checks begin; H-04 remains blocked.

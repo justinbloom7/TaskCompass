@@ -110,8 +110,12 @@ and City selectors with city filtering; the full IANA identifier remains the
 stored value, and offset/DST feedback is calculated for the selected date.
 
 Dataset Calendar Preferences are stored in DatasetPlanning. Working days,
-dataset capacity and Context capacity are advisory only. Device presentation
-settings remain machine-local. Startup, resume and calendar-boundary handling
+dataset capacity and Context capacity are advisory only. The 12-hour/24-hour
+deadline display choice is an application-scoped per-user preference shared
+across devices; unrelated machine-specific presentation settings remain local.
+Recent deadline-zone choices are retained in local desktop settings only and
+do not replace the shared full IANA zone stored with a deadline.
+Startup, resume and calendar-boundary handling
 call the Missed reconciliation service using the persisted dataset zone. An
 earlier unfinished allocation becomes Missed only when its applicable later
 commitment is reached; midnight alone is insufficient. Reconciliation remains

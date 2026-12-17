@@ -80,6 +80,7 @@ private:
    QAction *allocationCancelAction;
    QAction *doneForNowAction;
    QAction *calendarPreferencesAction;
+   QAction *timeDisplayFormatAction = nullptr;
    PersistentTaskController *controller;
    PersistentTaskModel *model;
    QSortFilterProxyModel *proxy;

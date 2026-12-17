@@ -154,12 +154,16 @@ Stage coverage: Stage B core; Stage E atomic deadline/allocation coordination (T
 | T02.17 | R02.3 | Deadline clearing |
 | T02.18 | R02.3 | Time clearing |
 | T02.19 | R02.3 | Unrelated edit preservation |
-| T02.20 | R02.3 | Fixed default, choose the zone before interpreting the local input and recompute UTC on date edit |
-| T02.21 | R02.3 | Separate dependent Region/City selectors, city search/filtering, full IANA identity restoration, recent zones, date-specific offset/DST detail, floating explanation and original-zone tooltip |
+| T02.20 | R02.3 | Fixed default for a new timed deadline; explicit date/time edits resolve in the selected zone |
+| T02.21 | R02.3 | Separate dependent Region/City selectors, city search/filtering, full IANA identity restoration, recent-zone restoration, keyboard input, date-specific offset/DST state, floating explanation and original-zone tooltip |
 | T02.22 | R02.2 | Date-only actual-sort expiration and safe range edges |
 | T02.23 | R02.1 | Fixed UTC authoritative even when conversion changes the displayed date |
 | T02.24 | R02.2 | Explicit occurrence required for fixed folds and fixed gaps rejected |
 | T02.25 | R02.2 | Floating fold chooses earliest and gap advances instant without altering displayed wall time |
+| T02.26 | R02.3 | Changing an established fixed deadline zone preserves the exact instant and converts local date/time across midnight; selecting a zone for a new deadline retains its entered wall time |
+| T02.27 | R02.3 | Date-specific DST status and offset refresh, Denver 2027 gap/fold, occurrence restoration, Kathmandu UTC+05:45 and dataset-zone changes preserving fixed instant/original zone |
+| T02.28 | R02.3 | 12/24-hour shared preference and AM/PM display, minute-only editor/display, explicit truncation, midnight versus unset, legacy sub-minute comparisons without rewriting stored values, unrelated timestamp precision, and preserving legacy sub-minute values when only the date changes |
+| T02.29 | R07.1 | Time display preference resolves and revision-saves in the per-user application scope without schema changes |
 
 ## T03 — Allocation integrity
 

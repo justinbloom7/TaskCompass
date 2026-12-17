@@ -33,12 +33,20 @@ QString offsetText(std::chrono::seconds offset) {
    return QString("UTC%1%2:%3").arg(minutes < 0 ? "−" : "+")
       .arg(magnitude / 60, 2, 10, QLatin1Char('0')).arg(magnitude % 60, 2, 10, QLatin1Char('0'));
 }
+QString timeFormat(bool use24HourTime) { return use24HourTime ? QStringLiteral("HH:mm") : QStringLiteral("h:mm AP"); }
+QString dstText(taskcompass::ZoneOffset offset) {
+   return offset.daylightSaving ? QStringLiteral("Daylight saving time is in effect")
+                                : QStringLiteral("Daylight saving time is not in effect");
+}
 }
 
 DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::string calendarZoneValue,
                                        std::shared_ptr<const taskcompass::TimeZoneRules> timeZoneRules,
+                                       bool use24HourTimeValue, std::vector<std::string> recentZones,
                                        QWidget *parent)
-   : QDialog(parent), calendarZone(std::move(calendarZoneValue)), rules(std::move(timeZoneRules)) {
+   : QDialog(parent), calendarZone(std::move(calendarZoneValue)), rules(std::move(timeZoneRules)),
+     use24HourTime(use24HourTimeValue) {
+   initialDeadlineHasTime = initial.dueTime.has_value();
    setWindowTitle("Task Deadline");
    resize(520, 310);
    auto *layout = new QVBoxLayout(this);
@@ -54,7 +62,7 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
    timeEnabled->setObjectName("deadlineTimeEnabled");
    time = new QTimeEdit(this);
    time->setObjectName("deadlineTime");
-   time->setDisplayFormat("HH:mm:ss.zzz");
+   time->setDisplayFormat(timeFormat(use24HourTime));
    time->setTime(QTime(9, 0));
    mode = new QComboBox(this);
    mode->setObjectName("deadlineTimeMode");
@@ -68,6 +76,9 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
    cityFilter = new QLineEdit(this);
    cityFilter->setObjectName("deadlineTimeZoneSearch");
    cityFilter->setPlaceholderText("Filter cities or time-zone names");
+   recentZone = new QComboBox(this);
+   recentZone->setObjectName("deadlineRecentTimeZones");
+   recentZone->addItem("Choose a recent time zone…", QString());
    selectedZoneId = QString::fromStdString(calendarZone);
    for (const auto &id : QTimeZone::availableTimeZoneIds()) {
       const auto value = QString::fromLatin1(id);
@@ -88,6 +99,14 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
    for (const auto &item : availableZones) {
       if (region->findData(item.region) < 0) { region->addItem(item.region, item.region); }
    }
+   for (const auto &zone : recentZones) {
+      const auto identifier = QString::fromStdString(zone);
+      if (taskcompass::validIanaZoneName(zone)
+          && std::ranges::any_of(availableZones, [&](const auto &item) { return item.identifier == identifier; })
+          && recentZone->findData(identifier) < 0) {
+         recentZone->addItem(identifier, identifier);
+      }
+   }
    fold = new QComboBox(this);
    fold->setObjectName("deadlineFoldOccurrence");
    fold->addItem("First occurrence", 0);
@@ -102,8 +121,9 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
       const auto parsed = *initial.dueTime;
       auto local = taskcompass::CivilDateTime{*initial.dueDate, parsed};
       if (initial.dueTimeMode == taskcompass::DueTimeMode::FIXED && initial.dueTimeZone && rules) {
-         local = taskcompass::civilAt(*rules, *initial.dueTimeZone,
-            taskcompass::joinUtc({*initial.dueDate, parsed}));
+         fixedInstant = taskcompass::joinUtc({*initial.dueDate, parsed});
+         fixedInstantEstablished = true;
+         local = taskcompass::civilAt(*rules, *initial.dueTimeZone, *fixedInstant);
          selectedZoneId = QString::fromStdString(*initial.dueTimeZone);
       } else if (initial.dueTimeMode == taskcompass::DueTimeMode::FLOATING) {
          mode->setCurrentIndex(1);
@@ -121,13 +141,28 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
    const int regionIndex = region->findData(initialRegion);
    region->setCurrentIndex(regionIndex >= 0 ? regionIndex : 0);
    populateCities();
+   const int recentIndex = recentZone->findData(selectedZoneId);
+   if (recentIndex >= 0) { recentZone->setCurrentIndex(recentIndex); }
+   if (fixedInstantEstablished && rules) {
+      try {
+         const taskcompass::CivilDateTime local{civilDate(date->date()),
+            std::chrono::milliseconds(time->time().msecsSinceStartOfDay())};
+         const auto occurrences = taskcompass::resolveLocalTime(*rules, selectedZoneId.toStdString(), local).occurrences;
+         if (occurrences.size() > 1) {
+            const auto occurrence = std::find(occurrences.begin(), occurrences.end(), *fixedInstant);
+            if (occurrence != occurrences.end()) { fold->setCurrentIndex(static_cast<int>(std::distance(occurrences.begin(), occurrence))); }
+         }
+      } catch (const std::exception &) { }
+   }
    const bool fixedEnabled = timeEnabled->isChecked() && dateEnabled->isChecked() && mode->currentIndex() == 0;
    region->setEnabled(fixedEnabled);
    city->setEnabled(fixedEnabled);
    cityFilter->setEnabled(fixedEnabled);
+   recentZone->setEnabled(fixedEnabled && recentZone->count() > 1);
    form->addRow(dateEnabled, date);
    form->addRow(timeEnabled, time);
    form->addRow("Time behavior", mode);
+   form->addRow("Recent zones", recentZone);
    form->addRow("Region", region);
    form->addRow("City", city);
    form->addRow("Filter cities", cityFilter);
@@ -145,12 +180,14 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
       time->setEnabled(enabled); mode->setEnabled(enabled);
       const bool fixed = enabled && dateEnabled->isChecked() && mode->currentIndex() == 0;
       region->setEnabled(fixed); city->setEnabled(fixed); cityFilter->setEnabled(fixed);
+      recentZone->setEnabled(fixed && recentZone->count() > 1);
       if (enabled && mode->currentIndex() != 1) { mode->setCurrentIndex(0); }
       updatePreview();
    });
    connect(mode, &QComboBox::currentIndexChanged, this, [this](int index) {
       const bool fixed = dateEnabled->isChecked() && timeEnabled->isChecked() && index == 0;
       region->setEnabled(fixed); city->setEnabled(fixed); cityFilter->setEnabled(fixed);
+      recentZone->setEnabled(fixed && recentZone->count() > 1);
       fold->setVisible(index == 0);
       updatePreview();
    });
@@ -161,18 +198,74 @@ DeadlineEditDialog::DeadlineEditDialog(taskcompass::Deadline initial, std::strin
       populateCities();
       updatePreview();
    });
+   connect(recentZone, &QComboBox::currentIndexChanged, this, [this](int index) {
+      const auto identifier = recentZone->itemData(index).toString();
+      if (identifier.isEmpty()) { return; }
+      const auto parts = identifier.split('/');
+      const auto regionName = parts.size() > 1 ? parts.front() : QString("Other");
+      const int regionIndex = region->findData(regionName);
+      if (regionIndex < 0) { return; }
+      cityFilter->clear();
+      region->setCurrentIndex(regionIndex);
+      const int cityIndex = city->findData(identifier);
+      if (cityIndex > 0) { city->setCurrentIndex(cityIndex); }
+   });
    connect(city, &QComboBox::currentIndexChanged, this, [this](int index) {
       const auto identifier = city->itemData(index).toString();
       if (!identifier.isEmpty()) {
+         const auto oldZone = selectedZoneId.toStdString();
+         std::optional<taskcompass::CalendarInstant> instant;
+         if (fixedInstantEstablished && mode->currentIndex() == 0) {
+            instant = fixedInstant;
+            if (fixedLocalEdited) {
+               try {
+                  const taskcompass::CivilDateTime local{civilDate(date->date()),
+                     std::chrono::milliseconds(time->time().msecsSinceStartOfDay())};
+                  const auto resolution = taskcompass::resolveLocalTime(*rules, oldZone, local);
+                  if (!resolution.occurrences.empty()) {
+                     const auto choice = resolution.occurrences.size() > 1
+                        ? static_cast<std::size_t>(fold->currentData().toInt()) : std::size_t{0};
+                     if (choice < resolution.occurrences.size()) { instant = resolution.occurrences[choice]; }
+                     else { instant.reset(); }
+                  } else { instant.reset(); }
+               } catch (const std::exception &) { instant.reset(); }
+            }
+         }
          selectedZoneId = identifier;
          zoneSelectionPending = false;
+         const QSignalBlocker recentBlocker(recentZone);
+         recentZone->setCurrentIndex(std::max(0, recentZone->findData(identifier)));
+         if (instant && rules) {
+            try {
+               const auto converted = taskcompass::civilAt(*rules, identifier.toStdString(), *instant);
+               const QSignalBlocker dateBlocker(date);
+               const QSignalBlocker timeBlocker(time);
+               date->setDate(qDate(converted.date));
+               const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(converted.time).count();
+               time->setTime(QTime(0, 0).addMSecs(static_cast<int>(millis)));
+               fixedInstant = instant;
+               fixedLocalEdited = false;
+               const auto target = taskcompass::resolveLocalTime(*rules, identifier.toStdString(), converted);
+               if (target.occurrences.size() > 1) {
+                  const auto occurrence = std::find(target.occurrences.begin(), target.occurrences.end(), *instant);
+                  if (occurrence != target.occurrences.end()) {
+                     const QSignalBlocker foldBlocker(fold);
+                     fold->setCurrentIndex(static_cast<int>(std::distance(target.occurrences.begin(), occurrence)));
+                  }
+               }
+            } catch (const std::exception &) { fixedInstant.reset(); }
+         }
       }
       updatePreview();
    });
    connect(cityFilter, &QLineEdit::textChanged, this, [this]() { populateCities(); });
-   connect(date, &QDateEdit::dateChanged, this, &DeadlineEditDialog::updatePreview);
-   connect(time, &QTimeEdit::timeChanged, this, &DeadlineEditDialog::updatePreview);
-   connect(fold, &QComboBox::currentIndexChanged, this, &DeadlineEditDialog::updatePreview);
+   connect(date, &QDateEdit::dateChanged, this, [this]() { fixedLocalEdited = true; updatePreview(); });
+   connect(time, &QTimeEdit::timeChanged, this, [this]() {
+      fixedLocalEdited = true;
+      deadlineTimeEdited = true;
+      updatePreview();
+   });
+   connect(fold, &QComboBox::currentIndexChanged, this, [this]() { fixedLocalEdited = true; updatePreview(); });
    connect(buttons, &QDialogButtonBox::accepted, this, [this]() { if (capture()) { accept(); } });
    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
    fold->setVisible(timeEnabled->isChecked() && mode->currentIndex() == 0);
@@ -199,6 +292,7 @@ void DeadlineEditDialog::populateCities() {
 }
 
 void DeadlineEditDialog::updatePreview() {
+   const auto displayTime = time->time().toString(timeFormat(use24HourTime));
    if (!dateEnabled->isChecked()) {
       feedback->setText("No deadline. Clearing the date also clears any time, mode and zone.");
       fold->setVisible(false);
@@ -210,8 +304,8 @@ void DeadlineEditDialog::updatePreview() {
       return;
    }
    if (mode->currentIndex() == 1) {
-      feedback->setText(QString("Floating time keeps %1 as a wall-clock time and interprets it in the dataset calendar zone (%2). It is not a fixed instant.")
-                        .arg(time->time().toString("HH:mm:ss"), QString::fromStdString(calendarZone)));
+      feedback->setText(QString("Floating time keeps %1 as a wall-clock time in dataset calendar zone %2. It is not a fixed instant.")
+                        .arg(displayTime, QString::fromStdString(calendarZone)));
       fold->setVisible(false);
       return;
    }
@@ -239,15 +333,19 @@ void DeadlineEditDialog::updatePreview() {
          fold->setVisible(true);
          const auto firstOffset = rules->offsetAt(zoneId, resolution.occurrences.front());
          const auto secondOffset = rules->offsetAt(zoneId, resolution.occurrences.back());
-         feedback->setText(QString("Ambiguous daylight-saving fold. Select the intended occurrence: %1 (%2) or %3 (%4).")
-            .arg(time->time().toString("HH:mm:ss"), offsetText(firstOffset.total),
-                 time->time().toString("HH:mm:ss"), offsetText(secondOffset.total)));
+         const bool secondSelected = fold->currentData().toInt() == 1;
+         const auto selectedOffset = secondSelected ? secondOffset : firstOffset;
+         feedback->setText(QString("Ambiguous local time in %1. Selected: %2 occurrence at %3 (%4; %5). First occurrence: %6 (%7; %8). Second occurrence: %9 (%10; %11).")
+            .arg(QString::fromStdString(zoneId), secondSelected ? QStringLiteral("Second") : QStringLiteral("First"),
+                 displayTime, offsetText(selectedOffset.total), dstText(selectedOffset), displayTime,
+                 offsetText(firstOffset.total), dstText(firstOffset), displayTime,
+                 offsetText(secondOffset.total), dstText(secondOffset)));
          return;
       }
       fold->setVisible(false);
       const auto offset = rules->offsetAt(zoneId, resolution.occurrences.front());
-      feedback->setText(QString("Fixed instant: %1 %2 in %3.").arg(time->time().toString("HH:mm:ss"),
-         offsetText(offset.total), QString::fromStdString(zoneId)));
+      feedback->setText(QString("%1 in %2 (%3). %4.").arg(displayTime, QString::fromStdString(zoneId),
+         offsetText(offset.total), dstText(offset)));
    } catch (const std::exception &error) {
       fold->setVisible(false);
       feedback->setText(QString("Time-zone rules are unavailable: %1").arg(QString::fromUtf8(error.what())));
@@ -259,8 +357,11 @@ bool DeadlineEditDialog::capture() {
       taskcompass::Deadline next;
       if (dateEnabled->isChecked()) { next.dueDate = civilDate(date->date()); }
       if (dateEnabled->isChecked() && timeEnabled->isChecked()) {
-         const auto local = taskcompass::CivilDateTime{*next.dueDate,
-            std::chrono::milliseconds(time->time().msecsSinceStartOfDay())};
+         const auto preserveSubminute = initialDeadlineHasTime && !deadlineTimeEdited;
+         const auto enteredTime = time->time();
+         const auto milliseconds = preserveSubminute ? enteredTime.msecsSinceStartOfDay()
+            : QTime(enteredTime.hour(), enteredTime.minute()).msecsSinceStartOfDay();
+         const auto local = taskcompass::CivilDateTime{*next.dueDate, std::chrono::milliseconds(milliseconds)};
          if (mode->currentIndex() == 1) {
             next.dueTime = local.time;
             next.dueTimeMode = taskcompass::DueTimeMode::FLOATING;
@@ -268,11 +369,28 @@ bool DeadlineEditDialog::capture() {
             if (zoneSelectionPending) { throw std::invalid_argument("Choose a city in the selected region."); }
             const auto zoneId = selectedZoneId.toStdString();
             if (!rules || !taskcompass::validIanaZoneName(zoneId)) { throw std::invalid_argument("Choose a valid IANA zone."); }
+            if (fixedInstantEstablished && fixedInstant && !fixedLocalEdited) {
+               const auto utc = taskcompass::splitUtc(*fixedInstant);
+               next = {utc.date, utc.time, taskcompass::DueTimeMode::FIXED, zoneId};
+               taskcompass::validateDeadline(next);
+               result = next;
+               return true;
+            }
             const auto localResolution = taskcompass::resolveLocalTime(*rules, zoneId, local);
             if (localResolution.occurrences.empty()) { throw std::invalid_argument("The selected fixed local time falls in a daylight-saving gap."); }
             const std::optional<std::size_t> occurrence = localResolution.occurrences.size() > 1
                ? std::optional(static_cast<std::size_t>(fold->currentData().toInt())) : std::nullopt;
-            next = taskcompass::fixedDeadline(*rules, zoneId, local, occurrence);
+            if (preserveSubminute) {
+               const auto index = occurrence.value_or(0);
+               if (index >= localResolution.occurrences.size()) {
+                  throw std::invalid_argument("The selected local time occurrence is unavailable.");
+               }
+               const auto utc = taskcompass::splitUtc(localResolution.occurrences[index]);
+               next = {utc.date, utc.time, taskcompass::DueTimeMode::FIXED, zoneId};
+               taskcompass::validateDeadline(next);
+            } else {
+               next = taskcompass::fixedDeadline(*rules, zoneId, local, occurrence);
+            }
          }
       }
       taskcompass::validateDeadline(next);

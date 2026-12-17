@@ -36,6 +36,7 @@
 #include <QTableView>
 #include <QTextEdit>
 #include <QTimer>
+#include <QStringList>
 #include <QDateEdit>
 #include <QTimeEdit>
 #include <QApplication>
@@ -72,6 +73,11 @@ QString subtreeImpact(const taskcompass::WorkspaceSnapshot &snapshot, const task
    }
    return QString("Subtree: %1 descendant organizations and %2 tasks (%3 completed), including archived items; independent of current filters.")
       .arg(static_cast<qulonglong>(descendants)).arg(static_cast<qulonglong>(tasks)).arg(static_cast<qulonglong>(completed));
+}
+QString formatDeadlineTime(taskcompass::TimeOfDay time, bool use24HourTime) {
+   const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(time).count();
+   return QTime(0, 0).addMSecs(static_cast<int>(milliseconds))
+      .toString(use24HourTime ? QStringLiteral("HH:mm") : QStringLiteral("h:mm AP"));
 }
 }
 
@@ -312,6 +318,10 @@ PersistentTaskWindow::PersistentTaskWindow(PersistentTaskController::SessionFact
    });
    calendarPreferencesAction = view->addAction("Calendar Preferences...", this, &PersistentTaskWindow::editCalendarPreferences);
    calendarPreferencesAction->setObjectName("calendarPreferencesAction");
+   timeDisplayFormatAction = view->addAction("Use 24-hour time");
+   timeDisplayFormatAction->setObjectName("use24HourTimeAction");
+   timeDisplayFormatAction->setCheckable(true);
+   connect(timeDisplayFormatAction, &QAction::toggled, controller, &PersistentTaskController::saveTimeDisplayFormat);
    calendarZoneAction = calendarPreferencesAction; // Keep the historical member name as an internal compatibility alias.
    auto *help = menuBar()->addMenu("&Help");
    help->addAction("&About", QKeySequence("F1"), this, [this]() {
@@ -436,6 +446,12 @@ void PersistentTaskWindow::refresh() {
    const bool enabled = controller->isReady() && !controller->isBusy();
    const auto task = selectedTask();
    model->setWritable(enabled);
+   model->setUse24HourTime(controller->use24HourTime());
+   if (timeDisplayFormatAction) {
+      const QSignalBlocker timeFormatBlocker(timeDisplayFormatAction);
+      timeDisplayFormatAction->setChecked(controller->use24HourTime());
+      timeDisplayFormatAction->setEnabled(enabled);
+   }
    organizationModel->setReparentingEnabled(enabled && navigationMode->currentIndex() == 0);
    const bool schema4 = renderedWorkspace.schemaVersion == 4;
    const bool contextsEnabled = enabled && renderedWorkspace.schemaVersion >= 3;
@@ -577,7 +593,7 @@ void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::Task
          }
          QString value = QString::fromStdString(taskcompass::formatWorkDate(displayDate));
          if (displayTime) {
-            value += " " + QString::fromStdString(taskcompass::formatTimeOfDay(*displayTime));
+         value += " " + formatDeadlineTime(*displayTime, controller->use24HourTime());
             value += editedDeadline->dueTimeMode == taskcompass::DueTimeMode::FLOATING ? " (floating)" : " (fixed)";
             if (editedDeadline->dueTimeZone) { value += " · " + QString::fromStdString(*editedDeadline->dueTimeZone); }
          } else { value += " (date only)"; }
@@ -585,8 +601,23 @@ void PersistentTaskWindow::editTask(bool create, std::optional<taskcompass::Task
       };
       connect(deadlineButton, &QPushButton::clicked, &dialog, [this, &dialog, &editedDeadline, updateDeadline]() {
          const auto initial = *editedDeadline;
-         DeadlineEditDialog editor(initial, controller->workspace().calendarZone, timeZoneRules, &dialog);
-         if (editor.exec() == QDialog::Accepted && editor.value()) { editedDeadline = *editor.value(); updateDeadline(); }
+         std::vector<std::string> recentZones;
+         const auto savedRecentZones = settings.value("recentDeadlineZones").toStringList();
+         for (const auto &zone : savedRecentZones) { recentZones.push_back(zone.toStdString()); }
+         DeadlineEditDialog editor(initial, controller->workspace().calendarZone, timeZoneRules,
+                                   controller->use24HourTime(), std::move(recentZones), &dialog);
+         if (editor.exec() == QDialog::Accepted && editor.value()) {
+            editedDeadline = *editor.value();
+            if (editedDeadline->dueTimeZone) {
+               auto zones = settings.value("recentDeadlineZones").toStringList();
+               const auto selected = QString::fromStdString(*editedDeadline->dueTimeZone);
+               zones.removeAll(selected);
+               zones.prepend(selected);
+               while (zones.size() > 8) { zones.removeLast(); }
+               settings.setValue("recentDeadlineZones", zones);
+            }
+            updateDeadline();
+         }
       });
       form->addRow("Task type", type);
       form->addRow("Deadline", deadlineSummary);

@@ -5,6 +5,14 @@
 #include <charconv>
 
 namespace taskcompass {
+namespace {
+TimeOfDay minutePrecision(TimeOfDay value) {
+   return std::chrono::floor<std::chrono::minutes>(value);
+}
+CalendarInstant minutePrecision(CalendarInstant value) {
+   return std::chrono::floor<std::chrono::minutes>(value);
+}
+}
 
 void validateDeadline(const Deadline &deadline) {
    const auto &[date, time, mode, zone] = deadline;
@@ -73,6 +81,7 @@ std::string formatTimeOfDay(TimeOfDay value) {
 
 Deadline fixedDeadline(const TimeZoneRules &rules, std::string_view zone, CivilDateTime local,
                        std::optional<std::size_t> occurrence) {
+   local.time = minutePrecision(local.time);
    if (!validCivilDate(local.date) || !validTimeOfDay(local.time)) {
       throw std::invalid_argument("Invalid local deadline date or time.");
    }
@@ -104,12 +113,14 @@ std::optional<ResolvedDeadline> resolveDeadline(const TimeZoneRules &rules, std:
    }
    if (mode == DueTimeMode::FIXED) {
       const auto instant = joinUtc({*date, *time});
-      const auto displayed = civilAt(rules, calendarZone, instant);
-      return ResolvedDeadline{displayed.date, displayed.time, instant};
+      auto displayed = civilAt(rules, calendarZone, instant);
+      displayed.time = minutePrecision(displayed.time);
+      return ResolvedDeadline{displayed.date, displayed.time, minutePrecision(instant)};
    }
-   const auto local = resolveLocalTime(rules, calendarZone, {*date, *time});
+   const auto displayedTime = minutePrecision(*time);
+   const auto local = resolveLocalTime(rules, calendarZone, {*date, displayedTime});
    const auto instant = local.occurrences.empty() ? *local.firstAfterGap : local.occurrences.front();
-   return ResolvedDeadline{*date, *time, instant};
+   return ResolvedDeadline{*date, displayedTime, minutePrecision(instant)};
 }
 
 bool ResolvedDeadline::overdueAt(CalendarInstant instant, bool completed) const {

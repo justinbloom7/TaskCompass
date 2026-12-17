@@ -121,6 +121,18 @@ void deadlineStates(const FixtureRules &rules) {
    require(displayedEast.displayedDate == date && displayedEast.displayedTime == 0ms);
    require(displayedWest.displayedDate == 2023y/December/31 && displayedWest.displayedTime == 13h + 15min);
    require(displayedEast.dueAt == displayedWest.dueAt && displayedEast.dueAt < daily.dueAt);
+   const Deadline legacyPrecision{date, 14h + 2min + 37s + 812ms, DueTimeMode::FIXED, "UTC"};
+   const auto newlyEntered = fixedDeadline(rules, "UTC", {date, 14h + 2min + 37s + 812ms});
+   require(newlyEntered.dueTime == 14h + 2min);
+   const auto minuteComparison = resolveDeadline(rules, "UTC", legacyPrecision).value();
+   require(minuteComparison.displayedTime == 14h + 2min
+           && minuteComparison.dueAt == joinUtc({date, 14h + 2min})
+           && legacyPrecision.dueTime == 14h + 2min + 37s + 812ms);
+   const Deadline legacyFloating{date, 14h + 2min + 37s + 812ms, DueTimeMode::FLOATING, {}};
+   const auto floatingComparison = resolveDeadline(rules, "UTC", legacyFloating).value();
+   require(floatingComparison.displayedTime == 14h + 2min
+           && floatingComparison.dueAt == joinUtc({date, 14h + 2min})
+           && legacyFloating.dueTime == 14h + 2min + 37s + 812ms);
    const Deadline imported{date, 0ms, DueTimeMode::FIXED, "Unavailable/Original"};
    require(resolveDeadline(rules, "UTC", imported)->dueAt == joinUtc({date, 0ms}));
 

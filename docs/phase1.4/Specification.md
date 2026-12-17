@@ -37,7 +37,11 @@ coverage IDs to individual behaviors.
   Midnight is valid. Fixed UTC components together are authoritative, without
   a second timestamp or original wall-clock representation. Convert together
   across calendar-zone and midnight boundaries. Floating wall time is retained
-  and interpreted in the dataset zone.
+  and interpreted in the dataset zone. Deadline entry is minute-precision:
+  explicitly entered fixed or floating times store zero seconds and
+  milliseconds. Existing higher-precision values are not bulk rewritten;
+  deadline resolution, sorting and overdue comparisons use the containing
+  minute so hidden seconds do not affect visible ordering or comparisons.
 - **R02.2** Use date-specific zone rules. Reject nonexistent fixed local times
   with feedback and require explicit occurrence for fixed folds. Resolve
   floating gaps to the first valid instant after the gap and folds to the
@@ -48,14 +52,27 @@ coverage IDs to individual behaviors.
   instant calculation for date-only deadlines as well.
 - **R02.3** Editor offers optional date and time, fixed (default on enabling
   time) and floating modes, separate dependent Region and City IANA selectors,
-  city search/filtering, recent zones,
+  city search/filtering and recent zones (recent choices are machine-local;
+  the selected full IANA identifier remains stored on the deadline),
   date-specific offset/DST details, “Same in any time zone” for floating, and
-  original fixed-zone details in tooltip or equivalent. Choose fixed zone
-  before interpreting local input. Date edits recompute fixed UTC using
-  intended local time and chosen zone. Clearing time preserves date and clears
-  mode/zone. Clearing date clears all fields. Preserve deadlines during
-  unrelated edits. Deadline edits and consequential allocations are atomic and
-  undoable.
+  original fixed-zone details in tooltip or equivalent. The deadline time
+  editor and task deadline display use a configurable 12-hour/24-hour format;
+  default to 12-hour and save the choice in the shared per-user application
+  preference scope. Display deadline times to the minute. Explicit time entry
+  truncates seconds and milliseconds toward the start of the minute; midnight
+  remains distinct from an unset time. Existing untouched higher-precision
+  values remain stored until explicitly edited.
+
+  For a new timed deadline, choose the fixed zone before interpreting local
+  input. Editing its date or time resolves the entered local date/time in the
+  selected zone. Changing the zone of an established fixed deadline preserves
+  its stored instant and converts the displayed local date and time, including
+  across midnight. Changing the dataset calendar zone preserves both that
+  fixed instant and its selected deadline zone. Floating deadlines retain
+  their wall-clock date/time when the dataset zone changes. Clearing time
+  preserves date and clears mode/zone. Clearing date clears all fields.
+  Preserve deadlines during unrelated edits. Deadline edits and consequential
+  allocations are atomic and undoable.
 
 ## R03 — Unified task and allocation integrity (C, D)
 

@@ -28,6 +28,7 @@ struct DateRange {
 struct ZoneOffset {
    std::chrono::seconds total;
    std::chrono::seconds daylight;
+   bool daylightSaving = false;
 };
 
 struct ZoneTransition {

@@ -23,6 +23,7 @@ public:
    void execute(const taskcompass::AllocationCommand &command);
    void execute(const taskcompass::DoneForNowCommand &command);
    void savePlanning(const taskcompass::DatasetPlanning &planning, std::int64_t expectedRevision);
+   void saveTimeDisplayFormat(bool use24HourTime);
    void undo();
    void redo();
    bool isBusy() const;
@@ -34,6 +35,7 @@ public:
    const std::vector<taskcompass::Task> &tasks() const;
    const taskcompass::WorkspaceSnapshot &workspace() const;
    const taskcompass::DatasetPlanning &planning() const;
+   bool use24HourTime() const;
 
 signals:
    void changed();
@@ -51,6 +53,7 @@ private:
    std::vector<taskcompass::Task> currentTasks;
    taskcompass::WorkspaceSnapshot currentWorkspace;
    taskcompass::DatasetPlanning currentPlanning;
+   bool currentUse24HourTime = false;
    QString undoText;
    QString redoText;
    bool busy = false;

@@ -19,7 +19,8 @@ class QTimeEdit;
 class DeadlineEditDialog : public QDialog {
 public:
    DeadlineEditDialog(taskcompass::Deadline initial, std::string calendarZone,
-                      std::shared_ptr<const taskcompass::TimeZoneRules> rules, QWidget *parent = nullptr);
+                      std::shared_ptr<const taskcompass::TimeZoneRules> rules, bool use24HourTime = false,
+                      std::vector<std::string> recentZones = {}, QWidget *parent = nullptr);
    std::optional<taskcompass::Deadline> value() const;
 
 private:
@@ -41,9 +42,16 @@ private:
    std::vector<ZoneChoice> availableZones;
    QComboBox *region;
    QComboBox *city;
+   QComboBox *recentZone;
    QLineEdit *cityFilter;
    QString selectedZoneId;
    bool zoneSelectionPending = false;
+   bool fixedInstantEstablished = false;
+   bool fixedLocalEdited = false;
+   bool deadlineTimeEdited = false;
+   bool initialDeadlineHasTime = false;
+   std::optional<taskcompass::CalendarInstant> fixedInstant;
+   bool use24HourTime = false;
    QComboBox *fold;
    QLabel *feedback;
    std::optional<taskcompass::Deadline> result;

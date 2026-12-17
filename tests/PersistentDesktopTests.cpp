@@ -61,6 +61,59 @@ PersistentTaskController::SessionFactory factory() {
       return session;
    };
 }
+
+class MemoryDesktopPreferences final : public taskcompass::PreferenceRepository {
+public:
+   struct State {
+      taskcompass::ApplicationUser identity{taskcompass::DEFAULT_APPLICATION_USER_ID, "Default", 1000, 1000, {}, 1};
+      taskcompass::DatasetPlanning settings;
+      std::vector<taskcompass::UserPreference> rows;
+   };
+   std::shared_ptr<State> state;
+   MemoryDesktopPreferences() : state(std::make_shared<State>()) {
+      state->settings.datasetId = uuid(); state->settings.calendarZone = "America/Denver";
+      state->settings.firstWeekday = 7; state->settings.workingDayMask = 31;
+      state->settings.updatedAt = 1000; state->settings.localRevision = 1;
+   }
+   explicit MemoryDesktopPreferences(std::shared_ptr<State> sharedState) : state(std::move(sharedState)) {}
+   std::string datasetId() const { return state->settings.datasetId; }
+   taskcompass::ApplicationUser defaultUser() override { return state->identity; }
+   std::optional<taskcompass::ApplicationUser> user(const std::string &id) override {
+      return id == state->identity.id ? std::optional(state->identity) : std::nullopt;
+   }
+   std::vector<taskcompass::UserPreference> preferences(const std::string &userId) override {
+      std::vector<taskcompass::UserPreference> result;
+      for (const auto &row : state->rows) { if (row.userId == userId && !row.deletedAt) { result.push_back(row); } }
+      return result;
+   }
+   void writePreferences(const std::vector<taskcompass::PreferenceMutation> &mutations) override {
+      for (const auto &mutation : mutations) {
+         auto found = std::ranges::find_if(state->rows, [&](const auto &row) {
+            return row.userId == mutation.value.userId && row.scope == mutation.value.scope
+               && row.key == mutation.value.key && !row.deletedAt;
+         });
+         if (mutation.expectedRevision == 0) {
+            if (found != state->rows.end()) { throw std::runtime_error("Duplicate desktop preference."); }
+            state->rows.push_back(mutation.value);
+         } else {
+            if (found == state->rows.end() || found->localRevision != mutation.expectedRevision) {
+               throw std::runtime_error("Stale desktop preference revision.");
+            }
+            *found = mutation.value;
+         }
+      }
+   }
+   taskcompass::DatasetPlanning planning(const std::string &datasetId) override {
+      if (datasetId != state->settings.datasetId) { throw std::runtime_error("Wrong dataset preference target."); }
+      return state->settings;
+   }
+   taskcompass::DatasetPlanning updatePlanning(const taskcompass::DatasetPlanning &value,
+                                               std::int64_t expectedRevision) override {
+      if (state->settings.localRevision != expectedRevision) { throw std::runtime_error("Stale planning revision."); }
+      state->settings = value;
+      return state->settings;
+   }
+};
 }
 
 class PersistentDesktopTests : public QObject {
@@ -110,7 +163,19 @@ private slots:
       const auto allocationId0 = model.data(model.index(0, 0), PersistentTaskModel::ALLOCATION_ID_ROLE).toString();
       const auto allocationId1 = model.data(model.index(1, 0), PersistentTaskModel::ALLOCATION_ID_ROLE).toString();
       QVERIFY(allocationId0 != allocationId1);
-      QCOMPARE(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString(), QString("2025-12-31 17:00:00.000 (fixed) · America/New_York"));
+      QCOMPARE(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString(), QString("2025-12-31 5:00 PM (fixed) · America/New_York"));
+      QVERIFY(model.data(model.index(0, PersistentTaskModel::CREATED_COLUMN)).toString().endsWith(".000"));
+      model.setUse24HourTime(true);
+      QCOMPARE(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString(), QString("2025-12-31 17:00 (fixed) · America/New_York"));
+      model.setUse24HourTime(false);
+      const auto persistedInstant = taskcompass::joinUtc({taskcompass::parseWorkDate(*workspace.tasks.front().dueDate),
+         taskcompass::parseTimeOfDay(*workspace.tasks.front().dueTime)});
+      workspace.calendarZone = "Asia/Tokyo";
+      model.replaceWorkspace(workspace);
+      QCOMPARE(taskcompass::joinUtc({taskcompass::parseWorkDate(*workspace.tasks.front().dueDate),
+         taskcompass::parseTimeOfDay(*workspace.tasks.front().dueTime)}), persistedInstant);
+      QCOMPARE(workspace.tasks.front().dueTimeZone, std::optional<std::string>("America/New_York"));
+      QVERIFY(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString().contains("2026-01-01 10:00 AM (fixed) · America/New_York"));
       QSignalSpy resets(&model, &QAbstractItemModel::modelAboutToBeReset);
       workspace.tasks.front().title = "Task renamed";
       ++workspace.tasks.front().localRevision;
@@ -183,17 +248,27 @@ private slots:
       QVERIFY(foldDialog.value());
       QCOMPARE(foldDialog.value()->dueTimeMode, std::optional(taskcompass::DueTimeMode::FIXED));
       QCOMPARE(foldDialog.value()->dueTimeZone, std::optional<std::string>("America/New_York"));
+      const auto expectedEnteredLocal = taskcompass::fixedDeadline(*rules, "America/New_York",
+         {taskcompass::CivilDate{std::chrono::year{2026}/std::chrono::November/std::chrono::day{1}},
+          std::chrono::hours(1) + std::chrono::minutes(30)}, 1);
+      QCOMPARE(taskcompass::joinUtc({*foldDialog.value()->dueDate, *foldDialog.value()->dueTime}),
+         taskcompass::joinUtc({*expectedEnteredLocal.dueDate, *expectedEnteredLocal.dueTime}));
 
       DeadlineEditDialog floating({}, "America/Los_Angeles", rules);
       floating.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2026, 3, 8));
       floating.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
       floating.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
-      floating.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(9, 15));
+      floating.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(9, 15, 47, 612));
       floating.findChild<QComboBox *>("deadlineTimeMode")->setCurrentIndex(1);
       floating.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
       QVERIFY(floating.value());
       QCOMPARE(floating.value()->dueTimeMode, std::optional(taskcompass::DueTimeMode::FLOATING));
       QCOMPARE(floating.value()->dueTime, std::optional<taskcompass::TimeOfDay>(std::chrono::hours(9) + std::chrono::minutes(15)));
+      const auto originalFloatingView = taskcompass::resolveDeadline(*rules, "America/Denver", *floating.value());
+      const auto otherCalendarView = taskcompass::resolveDeadline(*rules, "Asia/Tokyo", *floating.value());
+      QVERIFY(originalFloatingView && otherCalendarView);
+      QCOMPARE(originalFloatingView->displayedDate, otherCalendarView->displayedDate);
+      QCOMPARE(originalFloatingView->displayedTime, otherCalendarView->displayedTime);
    }
 
    void deadlineZoneSelectorsFilterKeyboardSafelyAndPreserveIdentity() {
@@ -255,6 +330,24 @@ private slots:
       QCOMPARE(dialog.value()->dueTimeZone, std::optional<std::string>("Asia/Kathmandu"));
    }
 
+   void recentDeadlineZoneRestoresDependentRegionAndCity() {
+      auto rules = std::make_shared<taskcompass::QtTimeZoneRules>();
+      DeadlineEditDialog dialog({}, "America/Denver", rules, false,
+         {"Asia/Kathmandu", "America/New_York"});
+      auto *recent = dialog.findChild<QComboBox *>("deadlineRecentTimeZones");
+      auto *region = dialog.findChild<QComboBox *>("deadlineTimeZoneRegion");
+      auto *city = dialog.findChild<QComboBox *>("deadlineTimeZoneCity");
+      QVERIFY(recent && region && city);
+      QVERIFY(!recent->isEnabled());
+      dialog.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      dialog.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
+      QVERIFY(recent->isEnabled());
+      recent->setCurrentIndex(recent->findData("Asia/Kathmandu"));
+      QCOMPARE(region->currentData().toString(), QString("Asia"));
+      QCOMPARE(city->currentData().toString(), QString("Asia/Kathmandu"));
+      QCOMPARE(dialog.findChild<QLabel *>("deadlineZoneFeedback")->text().contains("UTC+05:45"), true);
+   }
+
    void deadlinePreviewContainsUnavailableZoneRuleErrors() {
       auto rules = std::make_shared<ThrowingTimeZoneRules>();
       DeadlineEditDialog dialog({}, "America/Denver", rules);
@@ -263,6 +356,197 @@ private slots:
       const auto message = dialog.findChild<QLabel *>("deadlineZoneFeedback")->text();
       QVERIFY(message.contains("Time-zone rules are unavailable"));
       QVERIFY(message.contains("Synthetic unavailable zone"));
+   }
+
+   void fixedDeadlineZoneConversionPreservesInstantAcrossMidnight() {
+      auto rules = std::make_shared<taskcompass::QtTimeZoneRules>();
+      const auto date = taskcompass::CivilDate{std::chrono::year{2026}/std::chrono::December/std::chrono::day{20}};
+      const auto initial = taskcompass::fixedDeadline(*rules, "America/Denver",
+         {date, std::chrono::hours(23) + std::chrono::minutes(30)});
+      const auto expectedInstant = taskcompass::joinUtc({*initial.dueDate, *initial.dueTime});
+      DeadlineEditDialog dialog(initial, "America/Denver", rules);
+      auto *dateEdit = dialog.findChild<QDateEdit *>("deadlineDate");
+      auto *timeEdit = dialog.findChild<QTimeEdit *>("deadlineTime");
+      auto *city = dialog.findChild<QComboBox *>("deadlineTimeZoneCity");
+      auto *feedback = dialog.findChild<QLabel *>("deadlineZoneFeedback");
+      city->setCurrentIndex(city->findData("America/New_York"));
+      QCOMPARE(dateEdit->date(), QDate(2026, 12, 21));
+      QCOMPARE(timeEdit->time().toString("h:mm AP"), QString("1:30 AM"));
+      QVERIFY(feedback->text().contains("America/New_York"));
+      QVERIFY(feedback->text().contains("UTC−05:00"));
+      QVERIFY(feedback->text().contains("not in effect"));
+      dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(dialog.value());
+      QCOMPARE(taskcompass::joinUtc({*dialog.value()->dueDate, *dialog.value()->dueTime}), expectedInstant);
+      QCOMPARE(dialog.value()->dueTimeZone, std::optional<std::string>("America/New_York"));
+
+      DeadlineEditDialog edited(initial, "America/Denver", rules);
+      edited.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2026, 12, 21));
+      edited.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(22, 0));
+      const auto editedInstant = taskcompass::fixedDeadline(*rules, "America/Denver",
+         {taskcompass::CivilDate{std::chrono::year{2026}/std::chrono::December/std::chrono::day{21}},
+          std::chrono::hours(22)});
+      auto *editedCity = edited.findChild<QComboBox *>("deadlineTimeZoneCity");
+      editedCity->setCurrentIndex(editedCity->findData("America/New_York"));
+      QCOMPARE(edited.findChild<QDateEdit *>("deadlineDate")->date(), QDate(2026, 12, 22));
+      QCOMPARE(edited.findChild<QTimeEdit *>("deadlineTime")->time().toString("h:mm AP"), QString("12:00 AM"));
+      edited.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(edited.value());
+      QCOMPARE(taskcompass::joinUtc({*edited.value()->dueDate, *edited.value()->dueTime}),
+               taskcompass::joinUtc({*editedInstant.dueDate, *editedInstant.dueTime}));
+   }
+
+   void deadlinePreviewReportsDateSpecificDstAndFoldOffsets() {
+      auto rules = std::make_shared<taskcompass::QtTimeZoneRules>();
+      DeadlineEditDialog summer({}, "America/Denver", rules);
+      summer.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      summer.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
+      summer.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2027, 3, 14));
+      summer.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(3, 30));
+      const auto summerText = summer.findChild<QLabel *>("deadlineZoneFeedback")->text();
+      QVERIFY(summerText.contains("America/Denver"));
+      QVERIFY(summerText.contains("UTC−06:00"));
+      QVERIFY(summerText.contains("in effect"));
+
+      DeadlineEditDialog gap({}, "America/Denver", rules);
+      gap.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      gap.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
+      gap.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2027, 3, 14));
+      gap.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(2, 30));
+      QVERIFY(gap.findChild<QLabel *>("deadlineZoneFeedback")->text().contains("gap"));
+      gap.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(!gap.value());
+
+      DeadlineEditDialog foldDialog({}, "America/Denver", rules);
+      foldDialog.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      foldDialog.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
+      foldDialog.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2027, 11, 7));
+      foldDialog.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(1, 30));
+      const auto foldText = foldDialog.findChild<QLabel *>("deadlineZoneFeedback")->text();
+      QVERIFY(foldText.contains("UTC−06:00"));
+      QVERIFY(foldText.contains("UTC−07:00"));
+      QVERIFY(foldText.contains("Daylight saving time is in effect"));
+      QVERIFY(foldText.contains("Daylight saving time is not in effect"));
+      const auto occurrences = taskcompass::resolveLocalTime(*rules, "America/Denver",
+         {taskcompass::CivilDate{std::chrono::year{2027}/std::chrono::November/std::chrono::day{7}},
+          std::chrono::hours(1) + std::chrono::minutes(30)}).occurrences;
+      foldDialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(foldDialog.value());
+      QCOMPARE(taskcompass::joinUtc({*foldDialog.value()->dueDate, *foldDialog.value()->dueTime}), occurrences.at(0));
+      DeadlineEditDialog reopenedFirst(*foldDialog.value(), "America/Denver", rules);
+      QCOMPARE(reopenedFirst.findChild<QComboBox *>("deadlineFoldOccurrence")->currentData().toInt(), 0);
+      auto *fold = reopenedFirst.findChild<QComboBox *>("deadlineFoldOccurrence");
+      fold->setCurrentIndex(1);
+      QVERIFY(reopenedFirst.findChild<QLabel *>("deadlineZoneFeedback")->text().contains("Selected: Second"));
+      reopenedFirst.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(reopenedFirst.value());
+      QCOMPARE(taskcompass::joinUtc({*reopenedFirst.value()->dueDate, *reopenedFirst.value()->dueTime}), occurrences.at(1));
+      DeadlineEditDialog reopenedSecond(*reopenedFirst.value(), "America/Denver", rules);
+      QCOMPARE(reopenedSecond.findChild<QComboBox *>("deadlineFoldOccurrence")->currentData().toInt(), 1);
+   }
+
+   void deadlineUsesSharedDisplayPreferenceAndMinutePrecision() {
+      auto rules = std::make_shared<taskcompass::QtTimeZoneRules>();
+      DeadlineEditDialog twelveHour({}, "Asia/Kathmandu", rules);
+      auto *clock = twelveHour.findChild<QTimeEdit *>("deadlineTime");
+      QCOMPARE(clock->displayFormat(), QString("h:mm AP"));
+      twelveHour.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      twelveHour.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
+      twelveHour.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2026, 12, 20));
+      clock->setTime(QTime(12, 0, 47, 812));
+      const auto preview = twelveHour.findChild<QLabel *>("deadlineZoneFeedback")->text();
+      QVERIFY(preview.contains("Asia/Kathmandu"));
+      QVERIFY(preview.contains("UTC+05:45"));
+      QVERIFY(preview.contains("Daylight saving time is not in effect"));
+      twelveHour.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(twelveHour.value());
+      QCOMPARE(twelveHour.value()->dueTime,
+         std::optional<taskcompass::TimeOfDay>(std::chrono::hours(6) + std::chrono::minutes(15)));
+
+      DeadlineEditDialog twentyFour({}, "America/Denver", rules, true);
+      auto *twentyFourClock = twentyFour.findChild<QTimeEdit *>("deadlineTime");
+      QCOMPARE(twentyFourClock->displayFormat(), QString("HH:mm"));
+      QCOMPARE(QTime(0, 0).toString("h:mm AP"), QString("12:00 AM"));
+      QCOMPARE(QTime(12, 0).toString("h:mm AP"), QString("12:00 PM"));
+      QCOMPARE(QTime(13, 30).toString("HH:mm"), QString("13:30"));
+
+      DeadlineEditDialog midnight({}, "America/Denver", rules);
+      midnight.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      midnight.findChild<QCheckBox *>("deadlineTimeEnabled")->setChecked(true);
+      midnight.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2026, 12, 20));
+      midnight.findChild<QTimeEdit *>("deadlineTime")->setTime(QTime(0, 0));
+      midnight.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(midnight.value() && midnight.value()->dueTime);
+      const auto midnightLocal = taskcompass::civilAt(*rules, "America/Denver",
+         taskcompass::joinUtc({*midnight.value()->dueDate, *midnight.value()->dueTime}));
+      const auto expectedMidnightDate = taskcompass::CivilDate{std::chrono::year{2026}/std::chrono::December/std::chrono::day{20}};
+      QCOMPARE(midnightLocal.date, expectedMidnightDate);
+      QCOMPARE(midnightLocal.time, taskcompass::TimeOfDay::zero());
+
+      taskcompass::Deadline precise;
+      precise.dueDate = taskcompass::CivilDate{std::chrono::year{2026}/std::chrono::December/std::chrono::day{20}};
+      precise.dueTime = std::chrono::hours(19) + std::chrono::minutes(5) + std::chrono::seconds(23) + std::chrono::milliseconds(456);
+      precise.dueTimeMode = taskcompass::DueTimeMode::FIXED;
+      precise.dueTimeZone = "Asia/Kathmandu";
+      DeadlineEditDialog unchanged(precise, "America/Denver", rules);
+      unchanged.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(unchanged.value());
+      QCOMPARE(unchanged.value()->dueTime, precise.dueTime);
+
+      DeadlineEditDialog dateEdited(precise, "America/Denver", rules);
+      const auto oldLocalDate = dateEdited.findChild<QDateEdit *>("deadlineDate")->date();
+      dateEdited.findChild<QDateEdit *>("deadlineDate")->setDate(oldLocalDate.addDays(1));
+      dateEdited.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(dateEdited.value());
+      QCOMPARE(dateEdited.value()->dueTime->count() % 60000, precise.dueTime->count() % 60000);
+
+      DeadlineEditDialog timeEdited(precise, "America/Denver", rules);
+      auto *timeClock = timeEdited.findChild<QTimeEdit *>("deadlineTime");
+      const auto entered = timeClock->time();
+      timeClock->setTime(QTime(entered.hour(), entered.minute(), 41, 999));
+      timeEdited.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(timeEdited.value());
+      QCOMPARE(timeEdited.value()->dueTime->count() % 60000, std::int64_t{0});
+
+      DeadlineEditDialog dateOnly({}, "America/Denver", rules);
+      dateOnly.findChild<QCheckBox *>("deadlineDateEnabled")->setChecked(true);
+      dateOnly.findChild<QDateEdit *>("deadlineDate")->setDate(QDate(2026, 12, 20));
+      dateOnly.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+      QVERIFY(dateOnly.value());
+      QVERIFY(dateOnly.value()->dueDate);
+      QVERIFY(!dateOnly.value()->dueTime);
+   }
+
+   void timeDisplayPreferencePersistsInSharedApplicationScope() {
+      auto preferences = std::make_shared<MemoryDesktopPreferences>();
+      PersistentTaskController controller([preferences]() {
+         auto session = std::make_unique<PersistentTaskSession>();
+         session->repository = std::make_unique<MemoryTaskRepository>();
+         session->service = std::make_unique<taskcompass::TaskService>(*session->repository, uuid(),
+            []() { return 1000; }, uuid);
+         session->preferenceRepository = std::make_unique<MemoryDesktopPreferences>(*preferences);
+         auto *repository = session->preferenceRepository.get();
+         session->preferences = std::make_unique<taskcompass::PreferenceService>(*repository, uuid);
+         session->datasetId = preferences->datasetId();
+         return session;
+      });
+      controller.reload();
+      QTRY_VERIFY_WITH_TIMEOUT(controller.isReady(), 2000);
+      QVERIFY(!controller.use24HourTime());
+      controller.saveTimeDisplayFormat(true);
+      QTRY_VERIFY_WITH_TIMEOUT(controller.isReady() && !controller.isBusy() && controller.use24HourTime(), 2000);
+      const auto rows = preferences->preferences(taskcompass::DEFAULT_APPLICATION_USER_ID);
+      QCOMPARE(rows.size(), std::size_t{1});
+      QCOMPARE(rows.front().scope, (taskcompass::PreferenceScope{{}, "taskcompass"}));
+      QCOMPARE(rows.front().key, std::string("timeDisplayFormat.v1"));
+      QCOMPARE(rows.front().jsonValue, std::string("\"24-hour\""));
+      controller.reload();
+      QTRY_VERIFY_WITH_TIMEOUT(controller.isReady() && !controller.isBusy() && controller.use24HourTime(), 2000);
+      controller.saveTimeDisplayFormat(false);
+      QTRY_VERIFY_WITH_TIMEOUT(controller.isReady() && !controller.isBusy() && !controller.use24HourTime(), 2000);
+      const auto twelveHourRows = preferences->preferences(taskcompass::DEFAULT_APPLICATION_USER_ID);
+      QCOMPARE(twelveHourRows.size(), std::size_t{1});
+      QCOMPARE(twelveHourRows.front().jsonValue, std::string("\"12-hour\""));
    }
 
    void calendarPreferencesRemainDatasetScopedAndAdvisory() {
