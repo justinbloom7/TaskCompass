@@ -149,7 +149,7 @@ private slots:
       task.status = taskcompass::TaskStatus::ACTIVE; task.type = taskcompass::TaskType::CONSUMABLE;
       task.createdAt = task.updatedAt = 1000; task.localRevision = 1;
       task.dueDate = "2026-01-01"; task.dueTime = "01:00:00.000";
-      task.dueTimeMode = taskcompass::DueTimeMode::FIXED; task.dueTimeZone = "America/New_York";
+      task.dueTimeMode = taskcompass::DueTimeMode::FIXED; task.dueTimeZone = "America/Denver";
       workspace.tasks.push_back(task);
       taskcompass::Allocation first;
       first.id = uuid(); first.datasetId = task.datasetId; first.taskId = task.id;
@@ -163,10 +163,10 @@ private slots:
       const auto allocationId0 = model.data(model.index(0, 0), PersistentTaskModel::ALLOCATION_ID_ROLE).toString();
       const auto allocationId1 = model.data(model.index(1, 0), PersistentTaskModel::ALLOCATION_ID_ROLE).toString();
       QVERIFY(allocationId0 != allocationId1);
-      QCOMPARE(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString(), QString("2025-12-31 5:00 PM (fixed) · America/New_York"));
+      QCOMPARE(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString(), QString("2025-12-31 5:00 PM (fixed)"));
       QVERIFY(model.data(model.index(0, PersistentTaskModel::CREATED_COLUMN)).toString().endsWith(".000"));
       model.setUse24HourTime(true);
-      QCOMPARE(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString(), QString("2025-12-31 17:00 (fixed) · America/New_York"));
+      QCOMPARE(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString(), QString("2025-12-31 17:00 (fixed)"));
       model.setUse24HourTime(false);
       const auto persistedInstant = taskcompass::joinUtc({taskcompass::parseWorkDate(*workspace.tasks.front().dueDate),
          taskcompass::parseTimeOfDay(*workspace.tasks.front().dueTime)});
@@ -174,8 +174,9 @@ private slots:
       model.replaceWorkspace(workspace);
       QCOMPARE(taskcompass::joinUtc({taskcompass::parseWorkDate(*workspace.tasks.front().dueDate),
          taskcompass::parseTimeOfDay(*workspace.tasks.front().dueTime)}), persistedInstant);
-      QCOMPARE(workspace.tasks.front().dueTimeZone, std::optional<std::string>("America/New_York"));
-      QVERIFY(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString().contains("2026-01-01 10:00 AM (fixed) · America/New_York"));
+      QCOMPARE(workspace.tasks.front().dueTimeZone, std::optional<std::string>("America/Denver"));
+      QCOMPARE(model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString(), QString("2026-01-01 10:00 AM (fixed)"));
+      QVERIFY(!model.data(model.index(0, PersistentTaskModel::DUE_DATE_COLUMN)).toString().contains("America/Denver"));
       QSignalSpy resets(&model, &QAbstractItemModel::modelAboutToBeReset);
       workspace.tasks.front().title = "Task renamed";
       ++workspace.tasks.front().localRevision;
@@ -562,6 +563,52 @@ private slots:
       QCOMPARE(updated.dailyCapacity, std::optional<std::int64_t>(12));
       QCOMPARE(updated.localRevision, planning.localRevision);
       QVERIFY(dialog.findChild<QLabel *>("calendarPreferencesAdvisory")->text().contains("advisory"));
+   }
+
+   void calendarPreferencesWindowAdvancesPlanningRevision() {
+      const auto datasetId = uuid();
+      auto preferences = std::make_shared<MemoryDesktopPreferences>();
+      preferences->state->settings.datasetId = datasetId;
+      preferences->state->settings.calendarZone = "America/Denver";
+      preferences->state->settings.updatedAt = 1000;
+      preferences->state->settings.localRevision = 1;
+      PersistentTaskWindow window([datasetId, preferences]() {
+         auto session = std::make_unique<PersistentTaskSession>();
+         auto workspace = std::make_unique<MemoryWorkspaceRepository>();
+         workspace->snapshot.schemaVersion = 4;
+         workspace->snapshot.calendarZone = "America/Denver";
+         auto *workspacePointer = workspace.get();
+         session->workspaceRepository = std::move(workspace);
+         session->commands = std::make_unique<taskcompass::CommandService>(
+            *workspacePointer, datasetId, []() { return 2000; }, uuid);
+         session->preferenceRepository = std::make_unique<MemoryDesktopPreferences>(*preferences);
+         auto *preferenceRepository = session->preferenceRepository.get();
+         session->preferences = std::make_unique<taskcompass::PreferenceService>(*preferenceRepository, uuid);
+         session->datasetId = datasetId;
+         return session;
+      }, nullptr, []() { return 2000; });
+      window.show();
+      auto *controller = window.findChild<PersistentTaskController *>();
+      QVERIFY(controller);
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy());
+      auto *action = window.findChild<QAction *>("calendarPreferencesAction");
+      QVERIFY(action && action->isEnabled());
+      QTimer::singleShot(0, []() {
+         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+         QVERIFY(dialog);
+         auto *zone = dialog->findChild<QComboBox *>("calendarPreferencesZone");
+         QVERIFY(zone);
+         zone->setCurrentText("America/New_York");
+         dialog->findChild<QDialogButtonBox *>("calendarPreferencesButtons")
+            ->button(QDialogButtonBox::Save)->click();
+      });
+      action->trigger();
+      QTRY_VERIFY(controller->isReady() && !controller->isBusy()
+                   && controller->planning().localRevision == 2);
+      QCOMPARE(QString::fromStdString(controller->planning().calendarZone), QString("America/New_York"));
+      QCOMPARE(preferences->planning(datasetId).localRevision, std::int64_t{2});
+      QCOMPARE(preferences->planning(datasetId).calendarZone, std::string("America/New_York"));
+      window.close();
    }
 
    void controllerRunsReconciliationAndSavesDatasetPlanning() {

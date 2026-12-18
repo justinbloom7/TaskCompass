@@ -27,7 +27,7 @@ class StageHLinuxAcceptanceTests(unittest.TestCase):
       self.assertEqual(STAGE_H.DATADIR, STAGE_H.FIXTURE_ROOT / "34142" / "data")
       self.assertEqual(STAGE_H.APP, "taskcompass_phase14_app")
 
-   def test_grant_set_is_exact_and_has_no_speculative_preference_write(self):
+   def test_grant_set_is_exact_and_includes_shared_time_preference_writes(self):
       raw = ("GRANT USAGE ON *.* TO `taskcompass_phase14_app`@`127.0.0.1` "
              "IDENTIFIED BY PASSWORD '*REDACTED_HASH*'\n" +
              "\n".join(grant + ";" for grant in STAGE_H.GRANTS) + "\n")
@@ -36,11 +36,14 @@ class StageHLinuxAcceptanceTests(unittest.TestCase):
       self.assertNotIn("DELETE", " ".join(STAGE_H.GRANTS))
       self.assertIn("UserPreference", " ".join(STAGE_H.GRANTS))
       self.assertIn("DatasetPlanning", " ".join(STAGE_H.GRANTS))
-      for table in ("LegacyTaskContext", "ApplicationUser", "UserPreference"):
-         grant = next(value for value in STAGE_H.GRANTS if f"`{table}`" in value)
-         self.assertEqual(grant, STAGE_H.SCHEMA_INSPECTION_GRANTS[
-            ("LegacyTaskContext", "ApplicationUser", "UserPreference").index(table)])
+      preference_grant = next(value for value in STAGE_H.GRANTS if "`UserPreference`" in value)
+      self.assertEqual(preference_grant.split(" ON ", 1)[0], "GRANT SELECT, INSERT, UPDATE")
+      for table, grant in zip(("LegacyTaskContext", "ApplicationUser", "UserPreference"),
+                              STAGE_H.SCHEMA_INSPECTION_GRANTS):
+         self.assertIn(f"`{table}`", grant)
          self.assertEqual(grant.split(" ON ", 1)[0], "GRANT SELECT")
+      previous = next(value for value in STAGE_H.PRIOR_APP_GRANTS if "`UserPreference`" in value)
+      self.assertEqual(previous.split(" ON ", 1)[0], "GRANT SELECT")
 
    def test_grant_verification_rejects_extra_privilege_or_missing_table(self):
       usage = "GRANT USAGE ON *.* TO 'taskcompass_phase14_app'@'127.0.0.1'\n"

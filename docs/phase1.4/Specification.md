@@ -55,7 +55,9 @@ coverage IDs to individual behaviors.
   city search/filtering and recent zones (recent choices are machine-local;
   the selected full IANA identifier remains stored on the deadline),
   date-specific offset/DST details, “Same in any time zone” for floating, and
-  original fixed-zone details in tooltip or equivalent. The deadline time
+  original fixed-zone details in the editor summary or equivalent. The task
+  list's Deadline column displays the effective date/time in the dataset
+  calendar zone and does not append the deadline's own zone. The deadline time
   editor and task deadline display use a configurable 12-hour/24-hour format;
   default to 12-hour and save the choice in the shared per-user application
   preference scope. Display deadline times to the minute. Explicit time entry

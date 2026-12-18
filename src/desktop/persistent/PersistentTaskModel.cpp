@@ -66,9 +66,7 @@ QVariant PersistentTaskModel::data(const QModelIndex &index, int role) const {
          QString value = QString::fromStdString(dateText);
          if (!timeText.empty()) { value += " " + QString::fromStdString(timeText); }
          if (task.dueTimeMode == taskcompass::DueTimeMode::FLOATING) { value += " (floating)"; }
-         if (task.dueTimeMode == taskcompass::DueTimeMode::FIXED && task.dueTimeZone) {
-            value += " (fixed) · " + QString::fromStdString(*task.dueTimeZone);
-         }
+         if (task.dueTimeMode == taskcompass::DueTimeMode::FIXED) { value += " (fixed)"; }
          return value;
       }
       case ALLOCATION_COLUMN:

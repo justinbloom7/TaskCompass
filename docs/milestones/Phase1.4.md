@@ -8838,3 +8838,246 @@ No GUI was launched and no database, account, credential or fixture operation
 was performed. These tests establish correction logic, not owner-visible GUI
 acceptance. H-03 remains FAIL pending a separately approved Linux GUI session.
 Fixed-time checks must pass before floating checks begin; H-04 remains blocked.
+
+### H-03 GUI approval attempt stopped at readiness — 2026-12-17
+
+The owner approved one fresh H-03 Linux GUI session. The exact approved command
+was run once:
+
+`python3 scripts/phase14/stage-h/linux-acceptance.py --launch-gui --remember-credentials`
+
+It exited 1 before launch. The runner reported:
+
+`Stage H acceptance stopped: Fixture process/listener state is ambiguous; preserve evidence and stop: Listener state for port 34142 is indeterminate (ss exit 0): Cannot open netlink socket: Operation not permitted`
+
+This is an environment permission limitation while inspecting listener state,
+not evidence that MariaDB is stopped or that the fixture is defective. The
+readiness adapter failed closed. No GUI, database client, account/grant/password
+operation, application-data write, restart, marker change, restore or cleanup
+was performed in this attempt. No new script-generated run directory was
+reported. A local record of the exact command and output is preserved at
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/h03-preflight-20261217T231940Z/readiness-failure.txt`.
+Earlier account-setup evidence and H-01/H-02 results remain untouched. Do not
+rerun the GUI command or infer that readiness permits a second MariaDB start.
+Any retry requires a narrowly scoped readiness/recovery review and a new owner
+approval if it requires native operations. H-03 remains FAIL; H-04 remains
+NOT RUN; accepted Milestone 1.4 progress remains 65%.
+
+### H-03 Calendar Preferences retest and revision-transition defect — 2026-12-18
+
+The prior GUI session was approved and launched after the restricted netlink
+preflight was retried with host-level listener access. Its evidence remains at
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261217T232248Z-19064`.
+The before/after snapshots show DatasetPlanning remained
+`America/Denver`, revision 1. Therefore that run did not test New York
+conversion. The task itself held the intended Denver-local Dec 20, 2026
+11:30 PM instant (stored as Dec 21 06:30 UTC) with its deadline zone
+`America/Denver`.
+
+A focused retest is preserved at
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261218T051337Z-279169`.
+The owner selected New York in View → Calendar Preferences, but the dialog
+reported: “Planning update has an invalid expected revision transition. Use
+View → Reload after resolving the problem.” Per the stop rule, no Reload or
+retry was performed. Both row snapshot checksums validated; each had 137 SQL
+insert lines and their semantic line sets were identical. DatasetPlanning
+remained `America/Denver`, revision 1. Thus the update was rejected before
+persistence and no partial update occurred. The runner exited 0 after the
+application closed; that is not a PASS for the GUI check. All other records
+and the saved deadline remain preserved.
+
+**Root cause:** `CalendarPreferencesDialog::value()` returns edited planning
+fields with the original revision. The production window passed that unchanged
+revision to `PreferenceService::savePlanning`, whose contract requires
+`value.localRevision == expectedRevision + 1`. The service rejected the
+invalid transition safely. Existing controller tests advanced the revision
+themselves and did not cover the desktop dialog-to-controller path.
+
+**Correction:** `PersistentTaskWindow::editCalendarPreferences()` now advances
+the planning revision exactly once from the current value, sets `updatedAt` to
+the greater of the prior timestamp and current epoch milliseconds, guards an
+invalid or exhausted revision, then submits the update with the captured
+expected revision. Repository optimistic revision checks remain authoritative.
+No schema, migration, account, grant or credential change is involved.
+
+**Focused validation:** The application and `PersistentDesktopTests` rebuilt
+successfully. `QT_QPA_PLATFORM=offscreen
+./build/PersistentDesktopTests calendarPreferencesWindowAdvancesPlanningRevision`
+passed. It drives the production View → Calendar Preferences action, chooses
+`America/New_York`, clicks Save, and verifies the in-memory shared planning
+repository contains New York at revision 2. Native verification of corrected
+UI persistence and resulting deadline display remains outstanding. The
+acceptance checklist now requires choosing the exact zone suggestion and
+reopening the dialog to verify persistence before judging the Deadline column.
+The previous failed attempt and all evidence remain unchanged.
+
+The owner requested a retest. The next focused GUI run should update only
+DatasetPlanning from the current recorded revision and verify the saved zone
+plus unchanged fixed deadline instant/display. Do not edit the deadline. If
+the dialog reports a revision error or the value does not persist, stop and
+preserve the new evidence.
+
+### H-03 focused Calendar Preferences retest and Deadline-column presentation — 2026-12-18
+
+After the revision-transition correction, the owner-requested focused GUI
+retest completed in
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261218T053025Z-292198`.
+The owner reports that the New York preference persisted and the Deadline
+column showed the converted effective time as expected, with one presentation
+complaint: the column still appended `America/Denver`, which appeared to
+contradict the New York effective time. The row-only snapshots confirm the
+dataset-zone change was the only row change: DatasetPlanning advanced from
+`America/Denver` revision 1 to `America/New_York` revision 2; 137 SQL row
+statements were present before and after, with one removed old planning row
+and one inserted new planning row. Before and after snapshot checksums
+verified (`cbbc8c65fe9135e66692e8eb5a9be7968ba65d45d661a241ff56a8709775351d`
+and `f906e8ffa11b3663c370bddf75583a59e32f5c878f999c3647cb1117cb0040c2`).
+The Task row was unchanged. The owner did not report any deadline edit in this
+retest. Preserve both earlier rejected-save evidence and this successful
+planning-update evidence.
+
+**Presentation correction:** The Task list Deadline column now displays the
+effective local date and time in the dataset calendar zone and keeps only the
+`(fixed)` mode marker; it no longer appends the deadline's own IANA zone. The
+deadline's selected zone remains available in the deadline editor summary and
+selector. The mode marker does not change stored semantics or the effective
+time. This is a display-only correction.
+
+**Focused validation:** `cmake --build build --parallel 2 --target
+PersistentDesktopTests TaskCompass` passed, as did
+`QT_QPA_PLATFORM=offscreen ./build/PersistentDesktopTests
+schema4ModelUsesAllocationIdentityAndTaskState`. The test now uses a fixed
+deadline whose own zone is `America/Denver` while the dataset zone differs,
+verifies the table shows the effective time without any IANA suffix in both
+12- and 24-hour formats, and confirms the saved instant/zone remain unchanged
+when the dataset zone changes. `git diff --check` passed. This is offline
+validation only; the corrected no-suffix GUI display has not yet received
+owner-visible verification. H-03 remains incomplete until its remaining
+interactive checks are reconciled; H-04 remains NOT RUN and accepted Milestone
+1.4 progress stays 65%.
+
+`./scripts/environment-report.sh` passed and recorded
+`build/validation-notes/environment-2026-12-18T053821.215334_0000-421d3c14.json`
+(CentOS Stream 9, Qt Widgets 6.10.3; database server not queried).
+
+**Approval Requested — one fresh Linux GUI check of the display-only fix.**
+Use the existing verified fixture, runtime account and protected credentials
+through the numbered Stage H runner, with its fresh pre-session backup and
+before/after row snapshot. Do not edit the deadline or change Calendar
+Preferences; expected database row delta is zero. Verify the effective time
+remains **Dec 21, 2026, 1:30 AM** for the New York dataset zone, while the
+Deadline column has no `America/Denver` suffix. Close the application to
+finalize evidence. On any discrepancy, stop and preserve evidence without
+retry, reload, repair or cleanup.
+
+**Approved display-check execution — 2026-12-18:** The owner approved and the
+runner completed one session in
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261218T054014Z-299960`.
+The runner exited 0 after the application closed. Both before/after row
+snapshot checksums validate; each contains 137 row statements and the semantic
+row sets are identical (zero added or removed lines). DatasetPlanning remains
+`America/New_York`, revision 2. No application-data changes occurred. The
+owner reports that the effective time was correct and the zone suffix was
+gone. Record the focused no-suffix Deadline-column check as PASS. This does
+not mark the remaining H-03 checks PASS.
+
+### H-03 shared 24-hour preference grant correction — 2026-12-18
+
+**Owner report and diagnosis:** During the active approved H-03 GUI session,
+the owner selected **View → Use 24-hour time** and received “Atomic preference
+write lost its expected revision.” The preserved session evidence is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261218T054539Z-304112`.
+Its verified grant record showed SELECT-only access to `UserPreference`; its
+after-snapshot contained no preference row, so this toggle was not saved. The
+same session contained other user-performed H-03 Task, CommandRecord,
+LocalChange and DatasetPlanning updates; those are preserved and were not
+replayed or reverted.
+
+The repository used one condition for both SQL execution failure and a
+successful write affecting zero rows. That masked the denied INSERT as a
+revision conflict. The SQL failure path now reports a redacted database error
+code separately, while the zero-row path retains the stale-revision message.
+The Stage H account runner's exact grant plan now includes SELECT, INSERT and
+UPDATE on `UserPreference` for the shared time-display preference. Its guarded
+grant-only operation checks the exact old grant set, fixture identity and
+existing protected app/reader credentials; journals before the single GRANT;
+verifies exact resulting grants and runtime authentication; compares row-only
+snapshots; and blocks replay after any uncertain write.
+
+**Focused validation:** `python3 tests/StageHLinuxAcceptanceTests.py` passed
+(18 tests); Python byte compilation and `git diff --check` passed. The first
+native invocation stopped before fixture access because sandbox netlink
+inspection was indeterminate. The next invocation stopped before recording
+`STARTED` and before executing GRANT because the new evidence writer indexed a
+reader identity dictionary as a list. Both failures are preserved; neither
+changed grants or application rows. After correcting the pre-write evidence
+format, the approved command
+`python3 scripts/phase14/stage-h/linux-acceptance.py --add-time-display-preference-write-grants`
+completed successfully under host-level readiness inspection. PASS evidence:
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/time-display-preference-grants-20261218T061451Z-326574`.
+It verified only the new `INSERT, UPDATE` privileges in addition to the prior
+SELECT grant, successful app authentication, and identical before/after row
+snapshot hashes
+`2e87ef5607639c36cdb0ccf0dd40b8747534338fc9bf3d68d46e69a877f768bf`
+(119902 bytes). The first pre-write partial evidence directory and earlier
+GUI failure remain preserved. No password, account identity or other grant was
+changed.
+
+**Current acceptance:** H-01 PASS and H-02 PASS remain preserved. The
+no-suffix Deadline-column display subcheck remains owner-reported PASS. The
+24-hour preference write and its 12/24-hour display checks are NOT RUN/PENDING
+GUI retest; no preference row was created by the failed attempt. The GUI
+session ended after its after-snapshot was captured. Continue H-03 in a fresh
+acceptance session on the same port 34142 fixture, using the updated build and
+protected credentials. Do not replay any earlier Task or Calendar Preferences
+changes, and do not run H-04 until H-03 is accepted. Accepted Milestone 1.4
+progress remains 65%.
+
+### H-03 owner-reported corrective acceptance results and H-04 preparation — 2026-12-18
+
+**Superseding current status:** The owner reports the corrective H-03 GUI
+session completed **68/68 PASS, 0 FAIL, 0 BLOCKED, 0 NOT RUN**. This
+supersedes the preceding note that the 24-hour preference check was pending:
+the owner completed the 12/24-hour preference checks after the approved
+UserPreference grant correction. H-03 is recorded as owner-reported PASS;
+H-01 and H-02 remain previously accepted PASS. H-04–H-11 remain NOT RUN.
+Accepted Milestone 1.4 progress remains 65%; Stage H is not formally accepted.
+
+The owner-reported H-03 results cover separate Region/City controls, dependent
+city choices, filtering, keyboard safety, zone restoration, date-dependent
+offset/DST indication, fixed DST gap/fold handling, Kathmandu's fractional
+offset, recent-zone restoration, fixed-instant conversion across deadline
+zones and dataset-calendar-zone changes, 12/24-hour preference persistence,
+minute precision, noon/midnight, floating wall-clock preservation and
+floating gap/fold behavior. No observations or blockers were reported. Do not
+repeat the accepted H-01/H-02 or these H-03 checks unless a demonstrated
+regression requires targeted verification.
+
+The owner-reported checklist arrived while the application runner session
+`account-setup-20261218T061823Z-329428` was still running. The owner then
+closed the application normally; its process exited and the runner finalized
+the after-snapshot. Preserve the resulting session evidence. The owner report
+is not replaced by a claim of agent-observed GUI behavior.
+
+**H-04 prepared, not started:** The acceptance checklist now tests the D-08
+user-visible reuse path with an existing Unallocated row: move/reuse it across
+Contexts, schedule it, then add a second explicitly requested dated commitment;
+verify duplicate rejection, Task-level title propagation, allocation-level
+priority isolation, and an unchanged organizational Task count despite two
+Allocations. The focused automated `AllocationCreateCommandTests` and
+`CommandServiceTests` cover deterministic matching-context, contextless and
+other-context selection order, which cannot be freshly constructed as multiple
+Unallocated rows through ordinary Add Allocation actions. The revised manual
+sequence is in `docs/phase1.4/AcceptanceHLinux.md`. This documentation update
+does not mark H-04 PASS or authorize new testing. H-04 may continue in a new
+session on the same approved isolated port 34142 fixture. No H-01/H-02 rerun is
+needed. The runner exited 0 and finalized its after-snapshot at
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261218T061823Z-329428`.
+Both raw snapshot hashes validate. There were 103 row statements before and
+120 after: 8 CommandRecord inserts, 8 LocalChange inserts, 1 UserPreference
+insert, and one changed Task and DatasetPlanning row; no Task was added or
+removed. The saved `timeDisplayFormat.v1` value is `12-hour`, revision 8, which
+matches the owner's report that the preferred display was restored. The
+before/after snapshot SHA-256 values are
+`2e87ef5607639c36cdb0ccf0dd40b8747534338fc9bf3d68d46e69a877f768bf` and
+`1e3de7f1ff6ed6e45a4d673ae26f80c6df62982f8c91ac9e5310d270ba747476`.

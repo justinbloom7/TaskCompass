@@ -46,7 +46,7 @@ TABLE_PRIVILEGES = {
    "DatasetPlanning": "SELECT, UPDATE",
    "LegacyTaskContext": "SELECT",
    "ApplicationUser": "SELECT",
-   "UserPreference": "SELECT",
+   "UserPreference": "SELECT, INSERT, UPDATE",
 }
 GRANTS = tuple(
    f"GRANT {privileges} ON `{SCHEMA}`.`{table}` TO '{APP}'@'127.0.0.1'"
@@ -59,6 +59,10 @@ PRE_GRANT_TABLE_PRIVILEGES = {
 PRE_GRANTS = tuple(
    f"GRANT {privileges} ON `{SCHEMA}`.`{table}` TO '{APP}'@'127.0.0.1'"
    for table, privileges in PRE_GRANT_TABLE_PRIVILEGES.items()
+)
+PRIOR_APP_GRANTS = tuple(
+   grant.replace("SELECT, INSERT, UPDATE", "SELECT") if "`UserPreference`" in grant else grant
+   for grant in GRANTS
 )
 SCHEMA4_TABLES = tuple(sorted(table.lower() for table in {
    "SchemaMigration", "Dataset", "Task", "CommandRecord", "LocalChange",
@@ -526,6 +530,76 @@ def add_schema_inspection_grants(args) -> int:
    return 0
 
 
+def add_time_display_preference_grants(args) -> int:
+   db, provision, credential_module = fixture_modules()
+   ensure_private_evidence_root()
+   journal = EVIDENCE / "time-display-preference-grants.jsonl"
+   require(not journal.is_symlink(), "Unsafe preference-grant journal; preserve it and stop.")
+   events = read_events(journal)
+   require(not events, "Preference-grant operation already has a checkpoint; inspect it and do not replay.")
+
+   report = subprocess.run([str(REPO / "scripts/environment-report.sh")], cwd=REPO,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           encoding="utf-8", check=False)
+   require(report.returncode == 0, "Environment report failed; grant operation did not start.")
+   print(report.stdout.rstrip(), flush=True)
+   target = db.Instance(FIXTURE_ROOT, PORT)
+   target.guard()
+   identity = validate_fixture(db, target)
+   target.identify(admin=True)
+   store = credential_module.CredentialStore(EVIDENCE / "credential-cache")
+   credentials = store.preflight(
+      FIXTURE_LABEL, (APP, READER), lambda account, secret: target.identify(account, secret),
+      remember=False)
+   app_password, reader_password = credentials[APP], credentials[READER]
+   reader_identity = validate_fixture_with_reader(db, target, provision, reader_password)
+   app_identity = target.identify(APP, app_password)
+   raw_before = command_output(target, "SHOW GRANTS;", account=APP, secret=app_password)
+   grants_before = verify_app_grants(raw_before, expected_grants=PRIOR_APP_GRANTS)
+   before_path = EVIDENCE / "evidence" / "account-setup-20261218T054539Z-304112" / "schema4-rows-after.sql"
+   require(before_path.is_file() and not before_path.is_symlink(),
+           "The completed GUI session after-snapshot is missing; preserve and stop.")
+   require(verify_gui_snapshot(before_path) == hashlib.sha256(before_path.read_bytes()).hexdigest(),
+           "The completed GUI session after-snapshot checksum is invalid; preserve and stop.")
+
+   evidence = create_evidence_dir("time-display-preference-grants")
+   rows_before = evidence / "schema4-rows-before.sql"
+   target.dump(READER, reader_password, rows_before, rows_only=True)
+   rows_before_hash = hashlib.sha256(rows_before.read_bytes()).hexdigest()
+   write_evidence_text(rows_before.with_suffix(rows_before.suffix + ".sha256"), rows_before_hash + "\n", encoding="ascii")
+   write_evidence_text(evidence / "fixture-identity.json", json.dumps(identity, indent=2) + "\n")
+   write_evidence_text(evidence / "reader-identity.json", json.dumps(reader_identity, indent=2) + "\n")
+   write_redacted(evidence / "app-grants-before.txt", grants_before)
+   write_evidence_text(evidence / "environment-report.stdout", report.stdout)
+   grant = f"GRANT INSERT, UPDATE ON `{SCHEMA}`.`UserPreference` TO '{APP}'@'127.0.0.1';"
+   append_event(journal, "STARTED", evidenceDirectory=str(evidence), port=PORT, schema=SCHEMA,
+                datadir=str(DATADIR), account=f"{APP}@127.0.0.1",
+                appGrantSha256=hashlib.sha256(grants_before.encode("utf-8")).hexdigest(),
+                rowsBeforeSha256=rows_before_hash)
+
+   print("Stage H preference grant: applying only INSERT and UPDATE on UserPreference.", flush=True)
+   command_output(target, grant, admin=True, schema=False)
+   raw_after = command_output(target, "SHOW GRANTS;", account=APP, secret=app_password)
+   grants_after = verify_app_grants(raw_after)
+   app_identity_after = target.identify(APP, app_password)
+   require(app_identity_after[3:5] == [f"{APP}@127.0.0.1", SCHEMA],
+           "Runtime account authentication or schema identity changed after the grant; preserve and stop.")
+   write_redacted(evidence / "app-grants-after.txt", grants_after)
+   rows_after = evidence / "schema4-rows-after.sql"
+   target.dump(READER, reader_password, rows_after, rows_only=True)
+   rows_after_hash = hashlib.sha256(rows_after.read_bytes()).hexdigest()
+   write_evidence_text(rows_after.with_suffix(rows_after.suffix + ".sha256"), rows_after_hash + "\n", encoding="ascii")
+   require(rows_after_hash == rows_before_hash,
+           f"Application rows changed during the grant operation; preserve evidence and stop: {evidence}")
+   append_event(journal, "COMPLETE", evidenceDirectory=str(evidence), port=PORT,
+                account=f"{APP}@127.0.0.1", rowsUnchanged=True,
+                runtimeIdentityVerified=True,
+                rowsSha256=rows_after_hash,
+                grantSha256=hashlib.sha256(grants_after.encode("utf-8")).hexdigest())
+   print(f"PASS: only the approved UserPreference INSERT/UPDATE grant was added; app authentication, exact grants and unchanged rows verified. Evidence: {evidence}", flush=True)
+   return 0
+
+
 def reset_reader_password(args) -> int:
    db, provision, credential_module = fixture_modules()
    target = db.Instance(FIXTURE_ROOT, PORT)
@@ -824,6 +898,7 @@ def main() -> int:
    mode.add_argument("--offline-plan", action="store_true")
    mode.add_argument("--execute-account-setup", action="store_true")
    mode.add_argument("--add-schema-inspection-select-grants", action="store_true")
+   mode.add_argument("--add-time-display-preference-write-grants", action="store_true")
    mode.add_argument("--reset-reader-password", action="store_true")
    mode.add_argument("--verify-account-data-preservation", action="store_true")
    mode.add_argument("--launch-gui", action="store_true")
@@ -842,6 +917,8 @@ def main() -> int:
          return setup_account(args)
       if args.add_schema_inspection_select_grants:
          return add_schema_inspection_grants(args)
+      if args.add_time_display_preference_write_grants:
+         return add_time_display_preference_grants(args)
       if args.reset_reader_password:
          return reset_reader_password(args)
       if args.verify_account_data_preservation:

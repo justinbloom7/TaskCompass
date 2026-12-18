@@ -108,6 +108,9 @@ rejected, folds require an occurrence choice, and floating time is interpreted
 in the dataset calendar zone. Fixed-zone editing uses separate dependent Region
 and City selectors with city filtering; the full IANA identifier remains the
 stored value, and offset/DST feedback is calculated for the selected date.
+The task list Deadline column shows the effective date and time in the dataset
+calendar zone without repeating the deadline's own zone; the editor summary
+retains that selected IANA zone.
 
 Dataset Calendar Preferences are stored in DatasetPlanning. Working days,
 dataset capacity and Context capacity are advisory only. The 12-hour/24-hour

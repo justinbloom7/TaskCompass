@@ -241,19 +241,17 @@ The Stage H production read/write path requires these table operations:
 | WorkEntry | SELECT, INSERT, UPDATE | Work History, recording and correction/voiding |
 | CommandRecord, LocalChange | SELECT, INSERT | Operation outcome checks, undo/redo receipts and local-change history |
 | DatasetPlanning | SELECT, UPDATE | Shared Calendar Preferences with revision checks |
+| UserPreference | SELECT, INSERT, UPDATE | Shared per-user/application time-display preference |
 
 The app does not require DELETE, DDL, grant authority, migration writes or
-LegacyTaskContext access. It constructs a PreferenceService but the Stage H
-window calls only its DatasetPlanning operations; it calls neither
-ApplicationUser nor UserPreference repository operations. SELECT-only on
-UserPreference would permit reads but not preference creation, revisioned
-updates or tombstones. Since Stage H exposes no UserPreference UI, the exact
-Stage H minimum omits both UserPreference and ApplicationUser privileges. Any
-later UI using shared user/application preference scopes needs a separate
-privilege review. This was the initial grant proposal; the startup failure
-later established that the migration runner also inspects the complete
-schema-4 table set and requires `SHOW CREATE TABLE` access. The final approved
-grant set is documented in the addendum below.
+LegacyTaskContext access. `ApplicationUser` remains SELECT-only. Stage H's
+shared 12/24-hour display preference is stored in the application scope of
+`UserPreference`; saving it requires INSERT for the first value and UPDATE for
+subsequent revisions/tombstones. The original runtime grant set incorrectly
+left this table SELECT-only. The owner approved adding only INSERT and UPDATE
+for this isolated fixture after the GUI reported a preference-write error.
+The migration runner also inspects the complete schema-4 table set and requires
+`SHOW CREATE TABLE` access; the final grants are listed in the addenda below.
 
 ```sql
 GRANT SELECT ON `taskcompass_phase14_test`.`SchemaMigration` TO 'taskcompass_phase14_app'@'127.0.0.1';
@@ -506,10 +504,16 @@ checks pass.
    Reopen and change only the deadline zone to `America/New_York`. Confirm the
    displayed value converts to **2026-12-21 1:30 AM**, the selected zone is
    `America/New_York`, and the fixed instant is unchanged. Save/reopen to
-   verify date rollover and zone persistence. Separately change only the
-   dataset Calendar Preferences zone; confirm the fixed instant and its
-   selected `America/New_York` zone remain unchanged while the task's dataset
-   calendar display converts appropriately.
+   verify date rollover and zone persistence in the editor summary. The task
+   list Deadline column shows the effective dataset-zone time and must not
+   append the original deadline zone. Separately change only the
+   dataset Calendar Preferences zone; in the editable **Dataset time zone**
+   field, choose the exact `America/Denver` suggestion and save, reopen the
+   dialog to confirm it persisted, then choose and save the exact
+   `America/New_York` suggestion. Reopen once more and verify New York is
+   still selected before judging the task list. Confirm the fixed instant and
+   its selected `America/New_York` deadline zone remain unchanged while the
+   task's dataset calendar display converts appropriately.
 7. **Display preference and precision.** In View, enable `Use 24-hour time`;
    verify the deadline editor and task deadline display use `13:30` rather than
    `1:30 PM`, then switch back to the preferred 12-hour format. Set a new time
@@ -557,27 +561,92 @@ that does not mark their new GUI verification PASS. The consolidated
 corrective checklist above is the continuation procedure. All H-04–H-11 remain
 NOT RUN.
 
+**Approved session attempt — 2026-12-17:** The owner approved one run of
+`python3 scripts/phase14/stage-h/linux-acceptance.py --launch-gui --remember-credentials`.
+It stopped before launch because listener inspection on port 34142 was
+indeterminate (`ss` could not open the netlink socket: Operation not
+permitted). The readiness adapter failed closed; this does not establish
+whether MariaDB is running. No database or GUI operation occurred. The exact
+output is preserved at
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/h03-preflight-20261217T231940Z/readiness-failure.txt`.
+Do not repeat the command until the readiness permission issue and safe
+recovery path have been reviewed and a new execution is approved.
+
+**Later owner-reported result — 2026-12-18:** After the planning revision
+transition was corrected, the owner saved `America/New_York`, reopened
+Calendar Preferences and confirmed it persisted. The owner reports the task's
+Deadline column showed the expected converted effective time, while the
+original `America/Denver` suffix beside it was misleading. The before/after
+snapshots at
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261218T053025Z-292198`
+confirm DatasetPlanning advanced from Denver revision 1 to New York revision
+2; the Task row was unchanged. The table now omits the original zone suffix
+and keeps `(fixed)`; the selected IANA zone remains visible in the editor
+summary. The owner has since confirmed the effective time was correct and the
+original-zone suffix was gone. Record this focused no-suffix display check as
+PASS. H-03 remains incomplete; do not infer
+the unreported gap/fold, Kathmandu, display preference or floating GUI checks
+as PASS.
+
+**Display-only GUI check execution — 2026-12-18:** The approved session ran
+and closed with runner exit 0 at
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261218T054014Z-299960`.
+Its before/after row snapshots validate and are semantically identical
+(137 statements; zero changed rows); DatasetPlanning remains New York at
+revision 2. The owner confirms the effective time was correct and the suffix
+was absent; this focused display check is PASS.
+
 ## H-04 — Multiple commitments
 
-**Precondition.** Two contexts, one task with an Unallocated row, and a second
-eligible Unallocated row in a different context.
+**Precondition.** Two active Contexts and an active, organizationally owned
+Consumable Task with one ongoing Unallocated Allocation. A fresh GUI task can
+create at most one reusable Unallocated row through normal actions; deterministic
+selection among several candidates is covered by focused automated tests.
 
-1. Create Contexts `H-04 Context A` and `H-04 Context B`. Add commitments
-   through the task action, verifying matching-context,
-   contextless, then other-context Unallocated reuse. Exhaust reusable rows,
-   add one explicitly requested commitment, then try a duplicate.
-2. Edit the task title and change one allocation priority.
-3. Compare the organizational task count before and after adding multiple
-   commitments for this same Task. Confirm it contributes one organizational
-   task, while its separate Allocations remain distinct commitments.
+1. Create Contexts `H-04 Context A` and `H-04 Context B`. Record the Task's
+   current organizational count. In the owned-task view, select the test Task
+   and use Task → Add Allocation to request Context B while its existing row is
+   Unallocated. Verify the existing row is reused and moved to Context B; no
+   extra outstanding row remains in Context A.
+2. Schedule that Allocation for **2026-12-20**. Add a second explicitly
+   requested Allocation for the same Task in Context B on **2026-12-21**.
+   Verify two distinct commitments are visible for the same Task.
+3. Edit the Task title and verify both Allocation rows show the new title.
+   Change one Allocation's priority and verify the other Allocation is
+   unchanged.
+4. Try to add the same Task/Context/date commitment again. Verify duplicate
+   rejection and that both existing commitments remain intact.
+5. Compare the organizational Task count before and after these operations.
+   It must remain unchanged even though the Task has two Allocations.
 
-**Expected.** Reused identity is updated to the requested context/date; remaining
-rows stay unchanged; a new row is created only after reusable rows are exhausted
-and the user explicitly adds a commitment. Duplicate rejection leaves state
-intact; title updates all rows and priority only the selected row. Multiple
-commitments for one Task do not increase its organizational task count.
+**Expected.** The initial Unallocated identity is reused across Contexts; an
+additional Allocated commitment is created only after the first is scheduled
+and the user explicitly requests another. Duplicate rejection leaves state
+intact. Task edits affect every representation of the Task, priority affects
+only the selected Allocation, and the organizational count remains deduplicated
+by Task identity. Deterministic matching-context, contextless and other-context
+tie-break cases are covered by `AllocationCreateCommandTests` and
+`CommandServiceTests`.
 
 **Observations.** ____________________
+
+**H-04 manual count check:** Record the selected task's organizational count
+before creating commitments. Create the two named Contexts through the Contexts
+menu. Use an active owned Consumable Task with one ongoing Unallocated row. If
+none exists, create one from its organizational view and select Context A in
+the New Task dialog. Use Task → Add Allocation to request Context B while the
+row is still Unallocated; verify it reuses the existing row and updates its
+Context rather than leaving a phantom Context A commitment. Schedule that row
+for 2026-12-20. Then add a second explicitly requested allocation for the same
+Task, Context B, date 2026-12-21. Verify two distinct commitment rows, edit the
+Task title and confirm both rows update, then change one priority and confirm
+the other is unchanged. Record the organizational task count again; it must
+remain unchanged because both rows belong to one Task. Finally attempt the
+same Task/Context/date commitment a second time; verify the duplicate is
+rejected and both rows remain intact. The deterministic matching-context,
+contextless and other-context tie-break cases are covered by focused
+`AllocationCreateCommandTests` and `CommandServiceTests`; the GUI check covers
+reuse behavior and the user-visible deduplicated count.
 
 ## H-05 — Scheduling and history
 
@@ -763,3 +832,117 @@ The session ended before H-01 could be completed. H-01 remains BLOCKED pending
 one fresh GUI session on the same fixture to create the Project-owned task and
 continue the acceptance checklist. That launch requires separate approval;
 all saved H-01 entries and their history remain preserved.
+
+## 2026-12-18 — 24-hour preference write failure and grant correction
+
+The owner reports that choosing **View → Use 24-hour time** produced “Atomic
+preference write lost its expected revision.” The captured GUI-session evidence
+is `build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261218T054539Z-304112`.
+Its pre-session and after-session row snapshot checksums validate. The after
+snapshot contains no `UserPreference` row, so the display-format preference was
+not persisted. The same session's row delta includes user-directed Task,
+CommandRecord, LocalChange and DatasetPlanning changes from the H-03 checks;
+those records are preserved and must not be replayed or reverted.
+
+The verified grants in that session show only SELECT on `UserPreference`.
+The preference repository reads the existing value, then uses INSERT when no
+preference exists and UPDATE for a later revision. Its old combined check
+reported every SQL execution failure as an expected-revision loss, masking a
+missing runtime privilege. The application error is corrected to distinguish
+SQL execution failure from a successful write that affects no row. Offline
+focused checks passed before the approved grant operation.
+
+**Owner authorization — 2026-12-18:** The owner approved adding only INSERT
+and UPDATE on `taskcompass_phase14_test.UserPreference` to the existing
+`taskcompass_phase14_app@127.0.0.1` account on isolated port 34142. No other
+account or privilege change is authorized. The runner's dedicated
+`--add-time-display-preference-write-grants` operation verifies the fixture and
+existing grants, requires the existing protected app/reader credentials,
+journals before the one GRANT, verifies exact final grants and authentication,
+and compares row-only snapshots to prove application data did not change. An
+uncertain journal blocks replay. One sandbox attempt stopped before database
+access because netlink inspection was denied. A subsequent host-level attempt
+hit an evidence serializer `KeyError` before the journal's `STARTED` event and
+before the GRANT; that pre-write failure is preserved. The corrected guarded
+operation then passed using
+`--add-time-display-preference-write-grants`. Evidence is
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/time-display-preference-grants-20261218T061451Z-326574`.
+The exact resulting grant set includes SELECT, INSERT and UPDATE on
+`UserPreference`, and the runtime account authenticated successfully after the
+change. Before/after row-only snapshots have the same SHA-256
+`2e87ef5607639c36cdb0ccf0dd40b8747534338fc9bf3d68d46e69a877f768bf` (119902
+bytes each), proving the grant operation changed no application rows. No
+preference write was replayed. H-03's 24-hour preference checks remain NOT RUN;
+the owner must resume GUI acceptance and explicitly retry the preference
+toggle there.
+
+## Owner-reported H-03 corrective GUI retest — 2026-12-18
+
+The owner reports H-03 complete: **68/68 PASS, 0 FAIL, 0 BLOCKED, 0 NOT RUN**.
+The report covers Region/City dependent selection, filtering and keyboard
+stability; date-specific offsets/DST; fixed DST gap rejection and both fold
+occurrences; Kathmandu's fractional offset and recent-zone restoration; fixed
+instant preservation across deadline-zone conversion; independent dataset
+calendar-zone conversion; shared 12/24-hour display preference; minute
+precision, midnight/noon; floating wall-clock preservation across calendar
+zone changes; and floating gap/fold behavior. H-01 and H-02 remain accepted
+PASS. H-04–H-11 remain NOT RUN. This is owner-reported interactive evidence;
+the runner also exited 0 and finalized the after-snapshot in
+`build-phase14-native-resume.H0VIHFwa/stage-h/evidence/account-setup-20261218T061823Z-329428`.
+Both snapshot hashes validate. The row comparison reports 103 before and 120
+after: 8 CommandRecord and 8 LocalChange inserts, one UserPreference insert,
+one DatasetPlanning replacement and one Task replacement; no Task was added
+or removed. The stored `timeDisplayFormat.v1` is `12-hour` at revision 8,
+consistent with the owner reporting restoration of the preferred 12-hour
+display. Before SHA-256 is
+`2e87ef5607639c36cdb0ccf0dd40b8747534338fc9bf3d68d46e69a877f768bf`; after
+SHA-256 is `1e3de7f1ff6ed6e45a4d673ae26f80c6df62982f8c91ac9e5310d270ba747476`.
+No H-04 operations are included in these H-03 results.
+
+Owner-reported item results (all PASS):
+
+1. **Region, City and search:** Separate selectors; America restricts its City
+   choices; Denver filtering; filtering does not change the selected zone;
+   clearing restores the City list; keyboard navigation and filter typing do
+   not crash; saving/reopening America/Denver retains Region and City.
+2. **Date-dependent DST:** Complete IANA identifier shown; Dec 20, 2026 noon
+   is UTC−07:00 with DST explicitly off; Jul 15, 2027 noon is UTC−06:00 with
+   DST explicitly on; offset/DST preview updates when the deadline date changes.
+3. **Fixed DST gap/fold:** Denver Mar 14, 2027 2:30 AM explains the gap and
+   cannot be saved. Denver Nov 7, 2027 1:30 AM offers both occurrences: first
+   UTC−06:00/DST on, second UTC−07:00/DST off. Each occurrence remains selected
+   after save and reopen.
+4. **Fractional offsets/recent zones:** Asia/Kathmandu can be found and shows
+   UTC+05:45 with DST off; Dec 20, 2026 noon saves/reopens with date, time and
+   zone retained; recent zones appear; selecting America/Denver from recents
+   updates Region and City.
+5. **Fixed instant, deadline-zone conversion:** Denver Dec 20, 2026 11:30 PM
+   changes to New York Dec 21 1:30 AM with the same instant, survives
+   save/reopen, and converts back to the original Denver value on selection.
+6. **Fixed instant, dataset calendar zone:** Denver calendar shows Dec 20
+   11:30 PM; New York calendar shows Dec 21 1:30 AM; the editor retains the
+   deadline's Denver zone and Dec 20 11:30 PM value; restoring the Denver
+   calendar zone restores the effective display.
+7. **Time format/precision:** Default 12-hour AM/PM (unless already preferred);
+   no seconds/milliseconds exposed; 1:30 PM saves/reopens; enabling the shared
+   24-hour preference shows 13:30 in editor and task display; disabling returns
+   to 1:30 PM; midnight shows 12:00 AM, noon 12:00 PM; format changes do not
+   modify the deadline.
+8. **Floating wall-clock preservation:** Floating mode is selectable and
+   explained; fixed-zone controls are unavailable; Dec 20, 2026 11:30 PM saves
+   and reopens; changing the dataset zone Denver→New York leaves the floating
+   value unchanged; restoring Denver also leaves it unchanged.
+9. **Floating DST transitions:** Denver floating Mar 14, 2027 2:30 AM saves
+   and reopens through the gap; floating Nov 7, 2027 1:30 AM requires no fixed
+   fold choice and saves/reopens with the same wall-clock value.
+
+**H-04 preparation:** The checklist now gives a GUI-reproducible sequence for
+reusing an existing Unallocated Allocation across Contexts, adding a second
+explicit dated commitment after scheduling the first, testing duplicate
+rejection, confirming Task edits propagate, confirming Allocation priority
+is isolated, and comparing organizational Task counts before/after. The
+deterministic matching-context/contextless/other-context selection order is
+already covered by focused `AllocationCreateCommandTests` and
+`CommandServiceTests`; it is not represented as GUI-tested. No implementation
+or automated validation was rerun for this documentation-only checklist
+update. H-04 is prepared but not started.

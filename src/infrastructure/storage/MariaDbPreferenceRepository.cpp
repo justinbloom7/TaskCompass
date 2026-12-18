@@ -174,7 +174,14 @@ void MariaDbPreferenceRepository::writePreferences(const std::vector<PreferenceM
             write.addBindValue(QString::fromStdString(value.userId));
             write.addBindValue(QVariant::fromValue<qlonglong>(mutation.expectedRevision));
          }
-         require(write.exec() && write.numRowsAffected() == 1, "Atomic preference write lost its expected revision.");
+         if (!write.exec()) {
+            const auto error = write.lastError();
+            throw std::runtime_error("Preference SQL write failed (database error code "
+                                     + error.nativeErrorCode().toStdString()
+                                     + "); verify the runtime grant and preserve the current state.");
+         }
+         require(write.numRowsAffected() == 1,
+                 "Atomic preference write affected no row at its expected revision; reload before retrying.");
       }
       require(database.commit(), "Preference commit outcome is unknown; reload values before another write.");
    } catch (...) { database.rollback(); throw; }

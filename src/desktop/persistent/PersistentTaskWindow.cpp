@@ -1181,7 +1181,15 @@ void PersistentTaskWindow::editCalendarPreferences() {
    CalendarPreferencesDialog dialog(controller->planning(), this);
    if (dialog.exec() != QDialog::Accepted) { return; }
    const auto before = controller->planning();
-   try { controller->savePlanning(dialog.value(), before.localRevision); }
+   if (before.localRevision <= 0 || before.localRevision == std::numeric_limits<std::int64_t>::max()) {
+      QMessageBox::warning(this, "Calendar Preferences", "The dataset planning revision cannot advance safely.");
+      return;
+   }
+   auto updated = dialog.value();
+   updated.localRevision = before.localRevision + 1;
+   updated.updatedAt = std::max(before.updatedAt,
+      static_cast<taskcompass::Timestamp>(QDateTime::currentMSecsSinceEpoch()));
+   try { controller->savePlanning(updated, before.localRevision); }
    catch (const std::exception &error) { QMessageBox::warning(this, "Calendar Preferences", QString::fromUtf8(error.what())); }
 }
 
